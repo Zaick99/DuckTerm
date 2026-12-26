@@ -147,6 +147,7 @@ async fn tcp(p: Profile, sink: &mut Sink, mut rx: UnboundedReceiver<Cmd>) -> Res
     let (mut rd, mut wr) = stream.into_split();
     let mut telnet = (p.kind == Kind::Telnet).then(|| telnet::Telnet::new(sink.shared.size()));
     let mut script = Script::new(&p.steps);
+    let mut login = Login::new(&p);
     if let Some(b) = script.start() {
         wr.write_all(&b).await.map_err(|e| e.to_string())?;
     }
@@ -163,7 +164,9 @@ async fn tcp(p: Profile, sink: &mut Sink, mut rx: UnboundedReceiver<Cmd>) -> Res
                     None => &buf[..n],
                 };
                 sink.feed(data);
-                reply.extend(script.feed(data));
+                let mut say = script.feed(data);
+                say.extend(login.feed(data));
+                reply.extend(if telnet.is_some() { telnet::escape(&say) } else { line_endings(&say) });
                 if !reply.is_empty() {
                     wr.write_all(&reply).await.map_err(|e| e.to_string())?;
                 }
@@ -171,14 +174,17 @@ async fn tcp(p: Profile, sink: &mut Sink, mut rx: UnboundedReceiver<Cmd>) -> Res
             c = rx.recv() => {
                 let bytes = match c {
                     None | Some(Cmd::Close) => return Ok(()),
-                    Some(Cmd::Input(b)) => match &telnet {
-                        Some(t) => {
-                            // Senza eco remoto (NVT puro) quello che si scrive va mostrato qui.
-                            if t.local_echo() { sink.feed(&echo(&b)); }
-                            telnet::escape(&b)
+                    Some(Cmd::Input(b)) => {
+                        if b != b"\r" { login.stop(); }
+                        match &telnet {
+                            Some(t) => {
+                                // Senza eco remoto (NVT puro) quello che si scrive va mostrato qui.
+                                if t.local_echo() { sink.feed(&echo(&b)); }
+                                telnet::escape(&b)
+                            }
+                            None => { sink.feed(&echo(&b)); line_endings(&b) }
                         }
-                        None => { sink.feed(&echo(&b)); line_endings(&b) }
-                    },
+                    }
                     Some(Cmd::Resize(s)) => telnet.as_mut().map(|t| t.resize(s)).unwrap_or_default(),
                 };
                 wr.write_all(&bytes).await.map_err(|e| format!("Connessione interrotta: {e}"))?;
@@ -261,6 +267,85 @@ impl Script {
     }
 }
 
+/// Utente e password salvati, dove il protocollo non ha un'autenticazione sua: si scrivono
+/// quando la riga in corso li chiede, ognuno una volta sola. Se sono sbagliati non si insiste,
+/// o l'account finirebbe bloccato.
+pub(crate) struct Login {
+    user: Option<String>,
+    password: Option<zeroize::Zeroizing<String>>,
+    line: Vec<u8>,
+    until: std::time::Instant,
+}
+
+impl Login {
+    const USER: &[&str] = &["login:", "username:", "user name:", "user:", "user id:", "userid:", "utente:"];
+    const PASSWORD: &[&str] = &["password:", "passwd:", "passcode:"];
+
+    pub fn new(p: &Profile) -> Self {
+        let some = |s: &str| (!s.is_empty()).then(|| s.to_string());
+        Self {
+            user: some(&p.user),
+            password: some(&p.password).map(Into::into),
+            line: vec![],
+            // Più tardi un «Password:» è di un altro programma.
+            until: std::time::Instant::now() + std::time::Duration::from_secs(90),
+        }
+    }
+
+    /// Chi scrive a mano fa da sé.
+    pub fn stop(&mut self) {
+        (self.user, self.password) = (None, None);
+    }
+
+    pub fn feed(&mut self, data: &[u8]) -> Vec<u8> {
+        if self.user.is_none() && self.password.is_none() {
+            return vec![];
+        }
+        if std::time::Instant::now() > self.until {
+            self.stop();
+            return vec![];
+        }
+        self.line.extend_from_slice(data);
+        if let Some(at) = self.line.iter().rposition(|b| matches!(b, b'\n' | b'\r')) {
+            self.line.drain(..=at);
+        }
+        let cut = self.line.len().saturating_sub(256);
+        self.line.drain(..cut);
+        let text = plain(&self.line).to_lowercase();
+        let ends = |list: &[&str]| list.iter().any(|w| text.trim_end().ends_with(w));
+        let said = if ends(Self::PASSWORD) {
+            // Chiesta la password, l'utente non serve più.
+            self.user = None;
+            self.password.take().map(|p| p.as_bytes().to_vec())
+        } else if ends(Self::USER) {
+            self.user.take().map(String::into_bytes)
+        } else {
+            None
+        };
+        let Some(mut out) = said else { return vec![] };
+        self.line.clear();
+        out.push(b'\r');
+        out
+    }
+}
+
+/// Il testo senza le sequenze di controllo: un prompt può essere colorato.
+fn plain(b: &[u8]) -> String {
+    let mut out = String::new();
+    let text = String::from_utf8_lossy(b);
+    let mut it = text.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\x1b' {
+            if it.next_if_eq(&'[').is_some() {
+                while it.next().is_some_and(|c| !('@'..='~').contains(&c)) {}
+            }
+        } else if !c.is_control() {
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn unescape(s: &str) -> Vec<u8> {
     let mut out = String::new();
     let mut it = s.chars();
@@ -309,6 +394,24 @@ mod tests {
         assert_eq!(s.feed(b"gin: "), b"root\r");
         assert_eq!(s.feed(b"Password: "), b"aA\\\r");
         assert!(s.feed(b"login: Password:").is_empty(), "ogni passo vale una volta");
+    }
+
+    #[test]
+    fn login_answers_each_prompt_once() {
+        let p = Profile { user: "admin".into(), password: "s3 gr".into(), ..Profile::of(Kind::Telnet) };
+        let mut l = Login::new(&p);
+        assert!(l.feed(b"Benvenuto, last login: ieri\r\nUser Access Verification\r\n\r\nUser").is_empty());
+        assert_eq!(l.feed(b"name: "), b"admin\r");
+        assert!(l.feed(b"admin\r\n").is_empty());
+        assert_eq!(l.feed(b"\x1b[1mPassword:\x1b[0m "), b"s3 gr\r");
+        assert!(l.feed(b"\r\nLogin incorrect\r\nlogin: ").is_empty(), "un tentativo solo");
+        assert!(l.feed(b"\r\nPassword: ").is_empty());
+        // Un apparato che chiede la sola password.
+        let mut l = Login::new(&p);
+        assert_eq!(l.feed(b"\r\nPassword: "), b"s3 gr\r");
+        let mut l = Login::new(&p);
+        l.stop();
+        assert!(l.feed(b"login: ").is_empty());
     }
 
     #[test]

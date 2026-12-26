@@ -205,6 +205,18 @@ fn solid(ui: &mut Ui, text: &str, fill: Color32, down: Color32, fg: Color32) -> 
     r.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// Lo stesso, per la barra.
+pub fn small_primary(ui: &mut Ui, p: &Palette, text: &str) -> Response {
+    let b = egui::Button::new(RichText::new(text).size(12.0).color(p.on_accent)).fill(p.accent).stroke(Stroke::NONE).min_size(vec2(0.0, 22.0));
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = 0.0;
+        ui.spacing_mut().button_padding = vec2(10.0, 2.0);
+        ui.add(b)
+    })
+    .inner
+    .on_hover_cursor(CursorIcon::PointingHand)
+}
+
 pub fn soft(ui: &mut Ui, text: &str) -> Response {
     ui.add(egui::Button::new(text).min_size(Vec2::new(0.0, HEIGHT)))
 }

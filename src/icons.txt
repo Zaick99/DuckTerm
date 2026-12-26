@@ -37,87 +37,251 @@ apple|Apple|000000
 macos|macOS|000000
 windows|Windows|0078D4
 windows11|Windows 11|0078D4
-truenas|TrueNAS|0095D5
-openmediavault|openmediavault|5DACDF
-unraid|Unraid|F15A2C
-synology|Synology|B5B5B6
-qnap|QNAP|0C2E82
 reactos|ReactOS|0088CC
 lineageos|LineageOS|167C80
-openwrt|OpenWrt|00B5E2
-pfsense|pfSense|212121
-opnsense|OPNsense|E44A20
 @Rete
 cisco|Cisco|1BA0D7
+meraki|Meraki|
 mikrotik|MikroTik|293239
 ubiquiti|Ubiquiti|0559C9
+unifi|UniFi|
+omada|Omada|
+junipernetworks|Juniper Networks|84B135
+aruba|Aruba|FF8400
 fortinet|Fortinet|EE3124
 paloaltonetworks|Palo Alto Networks|F04E23
+check-point|Check Point|
+sonicwall|SonicWall|FF791A
+sophos|Sophos|
+citrix|Citrix|452170
+f5|F5|E4002B
 tplink|TP-Link|4ACBD6
 netgear|NETGEAR|2C262D
 huawei|Huawei|FF0000
+nokia|Nokia|005AFF
+ericsson|Ericsson|0082F0
+avm|AVM|E2001A
 hp|HP|0096D6
+hpe|HPE|
 dell|Dell|007DB8
 lenovo|Lenovo|E2231A
 asus|ASUS|000000
 supermicro|Supermicro|151F6D
-f5|F5|E4002B
-avm|AVM|E2001A
-wireguard|WireGuard|88171A
-openvpn|OpenVPN|EA7E20
-tailscale|Tailscale|242424
-zerotier|ZeroTier|FFB441
+openwrt|OpenWrt|00B5E2
+pfsense|pfSense|212121
+opnsense|OPNsense|E44A20
+firewalla|Firewalla|C8332D
 cloudflare|Cloudflare|F38020
+akamai|Akamai|0096D6
+fastly|Fastly|FF282D
 pihole|Pi-hole|96060C
 adguard|AdGuard|68BC71
+technitium|Technitium|
+powerdns|PowerDNS|E48102
+coredns|CoreDNS|
+unbound|Unbound|
 netbox|NetBox|00857D
 wireshark|Wireshark|1679A7
 snort|Snort|F6A7AA
+@VPN e accesso remoto
+wireguard|WireGuard|88171A
+openvpn|OpenVPN|EA7E20
+tailscale|Tailscale|242424
+headscale|Headscale|
+zerotier|ZeroTier|FFB441
+netbird|NetBird|F67731
+pangolin|Pangolin|F36118
+nebula|Nebula|2CADFE
+twingate|Twingate|101010
+openziti|OpenZiti|
+nordvpn|NordVPN|4687FF
+protonvpn|Proton VPN|66DEB1
+mullvad|Mullvad|294D73
+guacamole|Apache Guacamole|
+teleport|Teleport|522FCC
+jumpserver|JumpServer|1AB696
+rustdesk|RustDesk|024EFF
+teamviewer|TeamViewer|050A52
+anydesk|AnyDesk|EF443B
+remmina|Remmina|
+tacticalrmm|Tactical RMM|
+idrac|Dell iDRAC|0080BD
+ilo|HPE iLO|
+@Monitoraggio
+zabbix|Zabbix|
+grafana|Grafana|F46800
+prometheus|Prometheus|E6522C
+nagios|Nagios|4E8AFA
+icinga|Icinga|06062C
+checkmk|Checkmk|15D1A0
+librenms|LibreNMS|
+prtg|PRTG|
+solarwinds|SolarWinds|FF6300
+cacti|Cacti|
+datadog|Datadog|632CA6
+newrelic|New Relic|1CE783
+dynatrace|Dynatrace|1496FF
+netdata|Netdata|00AB44
+elastic|Elastic|005571
+kibana|Kibana|005571
+logstash|Logstash|005571
+splunk|Splunk|000000
+graylog|Graylog|FF3633
+loki|Loki|
+telegraf|Telegraf|020A48
+thanos|Thanos|6D41FF
+victoriametrics|VictoriaMetrics|621773
+jaeger|Jaeger|66CFE3
+opentelemetry|OpenTelemetry|000000
+signoz|SigNoz|
+sentry|Sentry|362D59
+pagerduty|PagerDuty|06AC38
+opsgenie|Opsgenie|172B4D
+uptimekuma|Uptime Kuma|5CDD8B
+@Sicurezza e identità
+wazuh|Wazuh|3586F9
+crowdsec|CrowdSec|
+crowdstrike|CrowdStrike|F10000
+trendmicro|Trend Micro|D71921
+kaspersky|Kaspersky|006D5C
+bitdefender|Bitdefender|ED1C24
+malwarebytes|Malwarebytes|0D3ECC
+mcafee|McAfee|C01818
+microsoft-defender|Microsoft Defender|
+tenable|Tenable|0B2044
+qualys|Qualys|ED2E26
+greenbone|Greenbone|
+snyk|Snyk|4C4A73
+trivy|Trivy|1904DA
+metasploit|Metasploit|2596CD
+burpsuite|Burp Suite|FF6633
+owasp|OWASP|000000
+authentik|Authentik|FD4B2D
+keycloak|Keycloak|
+authelia|Authelia|113155
+okta|Okta|007DC1
+auth0|Auth0|EB5424
+duo|Duo|71CC4B
+zitadel|Zitadel|
+freeipa|FreeIPA|
+openldap|OpenLDAP|
+lldap|LLDAP|222222
+entra-id|Entra ID (Active Directory)|
+vaultwarden|Vaultwarden|000000
+bitwarden|Bitwarden|175DDC
+1password|1Password|145FE4
+lastpass|LastPass|D32D27
+keepassxc|KeePassXC|6CAC4D
+passbolt|Passbolt|D40101
+openssl|OpenSSL|721412
 @Virtualizzazione e cloud
 proxmox|Proxmox|E57000
 vmware|VMware|607078
+vmware-esxi|VMware ESXi|
+xcp-ng|XCP-ng|
+xen-orchestra|Xen Orchestra|
+xen|Xen|000000
 qemu|QEMU|FF6600
 virtualbox|VirtualBox|2F61B4
 hyperv|Hyper-V|0078D4
+nutanix|Nutanix|024DA1
+openstack|OpenStack|ED1944
+apachecloudstack|Apache CloudStack|2AA5DC
 docker|Docker|6172FF
 podman|Podman|892CA0
+linuxcontainers|Linux Containers|333333
+incus|Incus|
 kubernetes|Kubernetes|326CE5
 k3s|K3s|FFC61C
+redhatopenshift|Red Hat Open Shift|EE0000
 rancher|Rancher|0075A8
+harvester|Harvester|
 portainer|Portainer|13BEF9
 helm|Helm|0F1689
 containerd|containerd|575757
-openstack|OpenStack|ED1944
-nutanix|Nutanix|024DA1
-vagrant|Vagrant|1868F2
-terraform|Terraform|844FBA
-opentofu|OpenTofu|FFDA18
-ansible|Ansible|EE0000
-puppet|Puppet|FFAE1A
-chef|Chef|F09820
-saltproject|Salt Project|57BCAD
-packer|Packer|02A8EF
-consul|Consul|F24C53
-vault|Vault|FFEC6E
-nomad|Nomad|00CA8E
+istio|Istio|466BB0
+linkerd|Linkerd|2BEDA7
+cilium|Cilium|F8C517
+argo|Argo|EF7B4D
+harbor|Harbor|
+kasm|Kasm|
+cockpit|Cockpit|2A7AE2
+webmin|Webmin|7DA0D0
+cpanel|cPanel|FF6C2C
+plesk|Plesk|52BBE6
+ispconfig|ISPConfig|CD181F
+coolify|Coolify|6B16ED
+dokploy|Dokploy|000000
 amazonwebservices|Amazon Web Services|FF9900
 azure|Azure|0078D4
 googlecloud|Google Cloud|4285F4
+ibm|IBM|FFFFFF
+oracle|Oracle|EA1B22
+alibabacloud|Alibaba Cloud|FF6A00
 digitalocean|DigitalOcean|0080FF
+linode|Linode|
 hetzner|Hetzner|D50C2D
 ovh|OVH|123F6D
 vultr|Vultr|007BFC
 scaleway|Scaleway|4F0599
-oracle|Oracle|EA1B22
-alibabacloud|Alibaba Cloud|FF6A00
-@Web e dati
-nginx|NGINX|009639
-apache|Apache|7C297D
-apachetomcat|Apache Tomcat|F8DC75
-caddy|Caddy|1F88C0
-traefikproxy|Traefik Proxy|24A1C1
-haproxy|HAProxy|169BD6
-envoyproxy|Envoy Proxy|AC6199
+upcloud|UpCloud|7B00FF
+contabo|Contabo|00AAEB
+ionos|Ionos|003D8F
+netlify|Netlify|000000
+vercel|Vercel|000000
+@Archiviazione e backup
+truenas|TrueNAS|0095D5
+synology|Synology|B5B5B6
+qnap|QNAP|0C2E82
+unraid|Unraid|F15A2C
+openmediavault|openmediavault|5DACDF
+netapp|NetApp|0067C5
+ceph|Ceph|EF5C55
+rook|Rook|2AC6EA
+minio|MinIO|C72E49
+veeam|Veeam|00B336
+acronis|Acronis|
+veritas|Veritas|B1181E
+proxmox-backup-server|Proxmox Backup Server|E87100
+borgbackup|BorgBackup|00DD00
+duplicati|Duplicati|1E3A8A
+kopia|Kopia|2F81FF
+syncthing|Syncthing|0891D1
+rclone|Rclone|3F79AD
+@Automazione e sviluppo
+ansible|Ansible|EE0000
+awx|AWX|
+semaphore|Semaphore|
+terraform|Terraform|844FBA
+opentofu|OpenTofu|FFDA18
+pulumi|Pulumi|8A3391
+puppet|Puppet|FFAE1A
+chef|Chef|F09820
+saltproject|Salt Project|57BCAD
+vagrant|Vagrant|1868F2
+packer|Packer|02A8EF
+consul|Consul|F24C53
+vault|Vault|FFEC6E
+nomad|Nomad|00CA8E
+rundeck|Rundeck|F73F39
+git|Git|F03C2E
+github|GitHub|181717
+gitlab|GitLab|FC6D26
+gitea|Gitea|609926
+forgejo|Forgejo|FB923C
+bitbucket|Bitbucket|0052CC
+jenkins|Jenkins|D24939
+azure-devops|Azure DevOps|
+teamcity|TeamCity|000000
+bamboo|Bamboo|0052CC
+circleci|CircleCI|343434
+drone|Drone|212121
+woodpecker-ci|Woodpecker CI|000000
+sonarqube|SonarQube|4E9BCD
+nexus|Sonatype Nexus|
+jfrog|JFrog|40BE46
+n8n|n8n|FF91AC
+nodered|Node-RED|8F0000
 php|PHP|777BB4
 nodedotjs|Node.js|5FA04E
 python|Python|3776AB
@@ -128,75 +292,150 @@ openjdk|OpenJDK|000000
 dotnet|.NET|512BD4
 django|Django|092E20
 flask|Flask|3BABC3
+gnubash|GNU Bash|4EAA25
+powershell|PowerShell|5391FE
+tmux|tmux|1BB91F
+zsh|Zsh|F15A24
+vim|Vim|019733
+arduino|Arduino|00878F
+espressif|Espressif|E7352C
+nvidia|NVIDIA|76B900
+ollama|Ollama|000000
+openai|OpenAI|000000
+anthropic|Anthropic|191919
+huggingface|Hugging Face|FFD21E
+jupyter|Jupyter|F37626
+@Web
+nginx|NGINX|009639
+nginxproxymanager|Nginx Proxy Manager|F15833
+apache|Apache|7C297D
+apachetomcat|Apache Tomcat|F8DC75
+caddy|Caddy|1F88C0
+traefikproxy|Traefik Proxy|24A1C1
+haproxy|HAProxy|169BD6
+envoyproxy|Envoy Proxy|AC6199
+kong|Kong|003459
+lighttpd|Lighttpd|
 wordpress|WordPress|21759B
 nextcloud|Nextcloud|0082C9
 owncloud|ownCloud|041E42
 drupal|Drupal|0678BE
 joomla|Joomla|5091CD
 ghost|Ghost|15171A
+mediawiki|MediaWiki|
+@Dati
 mysql|MySQL|4479A1
 mariadb|MariaDB|003545
 postgresql|PostgreSQL|4169E1
 sqlite|SQLite|003B57
+microsoftsqlserver|SQL Server|CC2927
 mongodb|MongoDB|47A248
 redis|Redis|FF4438
+valkey|Valkey|12377A
 elasticsearch|Elasticsearch|005571
 opensearch|OpenSearch|005EB8
+apachesolr|Apache Solr|D9411E
 apachecassandra|Apache Cassandra|1287B1
+scylladb|ScyllaDB|6CD5E7
+cockroachlabs|Cockroach Labs|6933FF
+timescale|Timescale|FDB515
 couchdb|CouchDB|E42528
+couchbase|Couchbase|EA2328
+arangodb|ArangoDB|DDDF72
 influxdb|InfluxDB|22ADF6
 clickhouse|ClickHouse|FFCC01
 neo4j|Neo4j|4581C3
-microsoftsqlserver|SQL Server|CC2927
+duckdb|DuckDB|FFF000
+supabase|Supabase|3FCF8E
+snowflake|Snowflake|29B5E8
+databricks|Databricks|FF3621
 memcached|Memcached|2D9A93
-minio|MinIO|C72E49
+etcd|etcd|419EDA
 rabbitmq|RabbitMQ|FF6600
 apachekafka|Apache Kafka|231F20
+natsdotio|NATS.io|27AAE1
 eclipsemosquitto|Eclipse Mosquitto|3C5280
-@Servizi
-git|Git|F03C2E
-github|GitHub|181717
-gitlab|GitLab|FC6D26
-gitea|Gitea|609926
-forgejo|Forgejo|FB923C
-jenkins|Jenkins|D24939
-sonarqube|SonarQube|4E9BCD
-grafana|Grafana|F46800
-prometheus|Prometheus|E6522C
-checkmk|Checkmk|15D1A0
-kibana|Kibana|005571
-logstash|Logstash|005571
-splunk|Splunk|000000
-graylog|Graylog|FF3633
-uptimekuma|Uptime Kuma|5CDD8B
+apacheairflow|Apache Airflow|017CEE
+apachespark|Apache Spark|E25A1C
+apachehadoop|Apache Hadoop|66CCFF
+metabase|Metabase|509EE3
+apachesuperset|Apache Superset|20A6C9
+powerbi|Power BI|
+qlik|Qlik|009848
+pgadmin|pgAdmin|
+phpmyadmin|phpMyAdmin|6C78AF
+adminer|Adminer|34567C
+dbeaver|DBeaver|382923
+@Azienda
+microsoft-exchange|Exchange|
+microsoft-365|Microsoft 365|
+microsoft-teams|Microsoft Teams|
+microsoft-sharepoint|SharePoint|
+microsoft-intune|Microsoft Intune|
+slack|Slack|
+zoom|Zoom|0B5CFF
+webex|Webex|
+discord|Discord|5865F2
+mattermost|Mattermost|0058CC
+rocketdotchat|Rocket.Chat|F5455C
+element|Element|0DBD8B
+zulip|Zulip|6492FE
+matrix|Matrix|000000
+mumble|Mumble|000000
+teamspeak|TeamSpeak|4B69B6
+jitsi|Jitsi|97979A
+bigbluebutton|BigBlueButton|283274
+3cx|3CX|
+freepbx|FreePBX|
+asterisk|Asterisk|F68F1E
+zimbra|Zimbra|
+mailcow|Mailcow|
+postfix|Postfix|
+roundcube|Roundcube|37BEFF
+protonmail|Proton Mail|6D4AFF
+sap|SAP|0FAAFF
+odoo|Odoo|714B67
+erpnext|ERPNext|0089FF
+dolibarr|Dolibarr|263C5C
+salesforce|Salesforce|
+hubspot|HubSpot|FF7A59
+zendesk|Zendesk|03363D
+glpi|GLPI|00AAF9
+osticket|osTicket|FD8E3B
+zammad|Zammad|
+itop|iTop|
+jira|Jira|0052CC
+confluence|Confluence|172B4D
+redmine|Redmine|B32024
+openproject|OpenProject|0770B8
+trello|Trello|0052CC
+asana|Asana|F06A6A
+notion|Notion|000000
+bookstack|BookStack|0288D1
+wikijs|Wiki.js|
+dokuwiki|DokuWiki|
+outline|Outline|000000
+paperlessngx|Paperless-ngx|17541F
+@Casa e dispositivi
 homeassistant|Home Assistant|18BCF2
+frigate|Frigate|000000
+hikvision|Hikvision|DB1820
+reolink|Reolink|1EA3EB
+axis|Axis|
+siemens|Siemens|009999
+schneiderelectric|Schneider Electric|3DCD58
+apc|APC|D01F4D
+zebratechnologies|Zebra Technologies|000000
+epson|Epson|003399
+brother|Brother|
+lexmark|Lexmark|
+kyocera|Kyocera|DF0522
+ricoh|Ricoh|CF3E2F
+cups|CUPS|000000
 plex|Plex|EBAF00
 jellyfin|Jellyfin|00A4DC
 emby|Emby|52B54B
 immich|Immich|4250AF
-authentik|Authentik|FD4B2D
-vaultwarden|Vaultwarden|000000
-bitwarden|Bitwarden|175DDC
-openssl|OpenSSL|721412
-veeam|Veeam|00B336
-asterisk|Asterisk|F68F1E
-mumble|Mumble|000000
-teamspeak|TeamSpeak|4B69B6
-matrix|Matrix|000000
-rocketdotchat|Rocket.Chat|F5455C
-mattermost|Mattermost|0058CC
-jira|Jira|0052CC
-confluence|Confluence|172B4D
-odoo|Odoo|714B67
-protonmail|Proton Mail|6D4AFF
-vim|Vim|019733
-gnubash|GNU Bash|4EAA25
-powershell|PowerShell|5391FE
-tmux|tmux|1BB91F
-zsh|Zsh|F15A24
-arduino|Arduino|00878F
-espressif|Espressif|E7352C
-nvidia|NVIDIA|76B900
 @Generiche
 server|Server|FF9F2E
 server-cog|Server gestito|FF9F2E

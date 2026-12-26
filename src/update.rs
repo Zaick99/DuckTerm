@@ -1,0 +1,438 @@
+//! Gli aggiornamenti: si guarda l'ultima release su GitHub, si scarica il file di questo sistema,
+//! se ne controlla l'impronta e lo si prepara accanto al programma. Il cambio vero è una
+//! rinomina, fatta uscendo o riavviando: una sessione aperta non viene mai interrotta da sola.
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+use sha2::{Digest, Sha256};
+
+pub const PAGE: &str = "https://github.com/Zaick99/DuckTerm/releases/latest";
+const EVERY: Duration = Duration::from_secs(24 * 3600);
+/// Nessun pacchetto ci si avvicina: oltre, non è uno dei nostri.
+const LIMIT: u64 = 200 * 1024 * 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct Version(u32, u32, u32);
+
+impl Version {
+    pub fn parse(s: &str) -> Option<Self> {
+        let mut n = s.strip_prefix('v').unwrap_or(s).split('.').map(|p| if p.len() < 7 && p.bytes().all(|b| b.is_ascii_digit()) { p.parse().ok() } else { None });
+        let v = Version(n.next()??, n.next()??, n.next()??);
+        n.next().is_none().then_some(v)
+    }
+}
+
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}.{}", self.0, self.1, self.2)
+    }
+}
+
+/// Come è installato questo DuckTerm, e quindi come si cambia.
+#[derive(Clone, PartialEq, Debug)]
+pub enum How {
+    /// Un eseguibile solo, in una cartella in cui si può scrivere.
+    File(PathBuf),
+    /// L'applicazione di macOS.
+    Bundle(PathBuf),
+    /// Il pacchetto Debian: lo cambia dpkg, con la password di amministratore.
+    Deb,
+    /// Non si può da qui, e perché.
+    ByHand(&'static str),
+}
+
+#[derive(Clone, PartialEq, Debug, Default)]
+pub enum State {
+    #[default]
+    Idle,
+    Checking,
+    Latest,
+    Downloading(Version),
+    /// Pronto: il file da mettere al posto di quello in uso.
+    Ready(Version, How, PathBuf),
+    ByHand(Version, &'static str),
+    Failed(String),
+}
+
+/// Da dove arrivano le versioni.
+struct Source {
+    latest: String,
+    files: String,
+    https: bool,
+}
+
+fn source() -> Source {
+    // Solo nelle build di prova: in quelle pubblicate l'indirizzo non si cambia.
+    #[cfg(debug_assertions)]
+    if let Ok(u) = std::env::var("DUCKTERM_UPDATE_URL") {
+        return Source { latest: format!("{u}/latest"), files: u, https: false };
+    }
+    Source {
+        latest: "https://api.github.com/repos/Zaick99/DuckTerm/releases/latest".into(),
+        files: "https://github.com/Zaick99/DuckTerm/releases/download".into(),
+        https: true,
+    }
+}
+
+/// Il percorso del programma, letto all'avvio: dopo il cambio il sistema indica il file vecchio.
+fn exe() -> Option<&'static PathBuf> {
+    static EXE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    EXE.get_or_init(|| std::env::current_exe().and_then(|e| e.canonicalize()).ok()).as_ref()
+}
+
+fn writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".duckterm-{}", std::process::id()));
+    let ok = std::fs::File::create(&probe).is_ok();
+    let _ = std::fs::remove_file(probe);
+    ok
+}
+
+fn how() -> How {
+    if cfg!(target_os = "android") {
+        return How::ByHand("Su Android si installa dalla pagina di download");
+    }
+    let Some(exe) = exe() else { return How::ByHand("Non si trova il file del programma") };
+    if cfg!(target_os = "macos") {
+        let Some(app) = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")) else {
+            return How::ByHand("DuckTerm non è dentro la sua applicazione");
+        };
+        if app.starts_with("/Volumes") || app.to_string_lossy().contains("/AppTranslocation/") {
+            return How::ByHand("Sposta DuckTerm nella cartella Applicazioni e riaprilo");
+        }
+        return match app.parent().is_some_and(writable) {
+            true => How::Bundle(app.into()),
+            false => How::ByHand("Non si può scrivere nella cartella di DuckTerm"),
+        };
+    }
+    if cfg!(target_os = "linux") && run("dpkg-query", &["-S".as_ref(), exe.as_os_str()]).is_ok() {
+        return How::Deb;
+    }
+    match exe.parent().is_some_and(writable) {
+        true => How::File(exe.clone()),
+        false => How::ByHand("Non si può scrivere nella cartella di DuckTerm"),
+    }
+}
+
+fn asset(v: Version, how: &How) -> Option<String> {
+    let arch = std::env::consts::ARCH;
+    Some(match how {
+        How::Bundle(_) => format!("DuckTerm-{v}-macos.dmg"),
+        How::Deb => format!("DuckTerm-{v}-linux-{}.deb", if arch == "aarch64" { "arm64" } else { "amd64" }),
+        How::File(_) if cfg!(windows) => if arch == "aarch64" { "DuckTerm-arm64.exe" } else { "DuckTerm.exe" }.into(),
+        How::File(_) => format!("DuckTerm-{v}-linux-{arch}.tar.gz"),
+        How::ByHand(_) => return None,
+    })
+}
+
+fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<String, String> {
+    let out = std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).output().map_err(|e| format!("{program}: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        let e = String::from_utf8_lossy(&out.stderr);
+        Err(format!("{program}: {}", e.trim().lines().last().unwrap_or("non riuscito")))
+    }
+}
+
+fn agent(https: bool) -> ureq::Agent {
+    use ureq::tls::{RootCerts, TlsConfig};
+    // Con le autorità del sistema funziona anche dietro il proxy di un'azienda.
+    #[cfg(not(target_os = "android"))]
+    let roots = RootCerts::PlatformVerifier;
+    #[cfg(target_os = "android")]
+    let roots = RootCerts::WebPki;
+    // Per scaricare un file pubblico, di cui si controlla l'impronta, lo scambio classico basta;
+    // l'altro motore vorrebbe CMake e NASM su ogni sistema.
+    #[allow(deprecated)]
+    let crypto = Arc::new(rustls::crypto::ring::default_provider());
+    let tls = TlsConfig::builder().root_certs(roots).unversioned_rustls_crypto_provider(crypto).build();
+    ureq::Agent::config_builder()
+        .https_only(https)
+        .user_agent("DuckTerm")
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_global(Some(Duration::from_secs(1800)))
+        .tls_config(tls)
+        .build()
+        .new_agent()
+}
+
+fn text(a: &ureq::Agent, url: &str) -> Result<String, String> {
+    a.get(url).call().map_err(|e| e.to_string())?.body_mut().with_config().limit(1024 * 1024).read_to_string().map_err(|e| e.to_string())
+}
+
+/// L'impronta attesa per un file, dall'elenco pubblicato insieme alla release.
+fn expected(sums: &str, name: &str) -> Option<String> {
+    sums.lines().find_map(|l| {
+        let (hash, file) = l.split_once(char::is_whitespace)?;
+        let hex = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+        (hex && file.trim_start_matches([' ', '*']) == name).then(|| hash.to_lowercase())
+    })
+}
+
+fn download(a: &ureq::Agent, url: &str, to: &Path, want: &str) -> Result<(), String> {
+    let part = to.with_extension(format!("part{}", std::process::id()));
+    let go = || -> Result<(), String> {
+        let mut r = a.get(url).call().map_err(|e| e.to_string())?;
+        let mut from = r.body_mut().as_reader().take(LIMIT);
+        let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+        let (mut hash, mut buf) = (Sha256::new(), vec![0u8; 64 * 1024]);
+        loop {
+            let n = from.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            hash.update(&buf[..n]);
+            file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        }
+        file.sync_all().map_err(|e| e.to_string())?;
+        let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        if got != want {
+            return Err("l'impronta del file scaricato non corrisponde: non lo installo".into());
+        }
+        std::fs::rename(&part, to).map_err(|e| e.to_string())
+    };
+    let r = go();
+    let _ = std::fs::remove_file(&part);
+    r
+}
+
+/// Il nuovo programma deve partire e dire la versione promessa, prima di prendere il posto di questo.
+fn speaks(program: &Path, v: Version) -> Result<(), String> {
+    let said = run(&program.to_string_lossy(), &["-V".as_ref()])?;
+    if said.trim() == format!("DuckTerm {v}") { Ok(()) } else { Err("il file scaricato non è la versione attesa".into()) }
+}
+
+/// Mette la versione nuova accanto a quella in uso, sullo stesso disco: resterà solo da rinominare.
+fn prepare(v: Version, how: &How, got: &Path) -> Result<PathBuf, String> {
+    let err = |e: std::io::Error| e.to_string();
+    match how {
+        How::File(exe) => {
+            let next = exe.with_file_name(if cfg!(windows) { "DuckTerm.new.exe" } else { ".DuckTerm.new" });
+            if cfg!(windows) {
+                std::fs::copy(got, &next).map_err(err)?;
+            } else {
+                let dir = got.with_extension("d");
+                std::fs::create_dir_all(&dir).map_err(err)?;
+                let member = format!("DuckTerm-{v}/bin/DuckTerm");
+                run("tar", &["-xzf".as_ref(), got.as_os_str(), "-C".as_ref(), dir.as_os_str(), member.as_ref()])?;
+                let r = std::fs::copy(dir.join(&member), &next).map_err(err);
+                let _ = std::fs::remove_dir_all(&dir);
+                r?;
+                speaks(&next, v)?;
+            }
+            let _ = std::fs::remove_file(got);
+            Ok(next)
+        }
+        How::Bundle(app) => {
+            let next = app.with_file_name(".DuckTerm-nuovo.app");
+            if next.exists() {
+                std::fs::remove_dir_all(&next).map_err(err)?;
+            }
+            let mount = got.with_extension("mnt");
+            std::fs::create_dir_all(&mount).map_err(err)?;
+            run("hdiutil", &["attach".as_ref(), "-nobrowse".as_ref(), "-readonly".as_ref(), "-mountpoint".as_ref(), mount.as_os_str(), got.as_os_str()])?;
+            let copied = run("ditto", &[mount.join("DuckTerm.app").as_os_str(), next.as_os_str()]);
+            let _ = run("hdiutil", &["detach".as_ref(), "-force".as_ref(), mount.as_os_str()]);
+            copied?;
+            run("codesign", &["--verify".as_ref(), "--deep".as_ref(), next.as_os_str()])?;
+            speaks(&next.join("Contents/MacOS/DuckTerm"), v)?;
+            let _ = std::fs::remove_file(got);
+            Ok(next)
+        }
+        How::Deb | How::ByHand(_) => Ok(got.into()),
+    }
+}
+
+/// Mette la versione nuova al posto di questa. Se qualcosa va storto torna quella di prima.
+pub fn apply(how: &How, next: &Path) -> Result<(), String> {
+    let swap = |target: &Path, old: &Path| -> Result<(), String> {
+        std::fs::rename(target, old).map_err(|e| e.to_string())?;
+        std::fs::rename(next, target).map_err(|e| {
+            let _ = std::fs::rename(old, target);
+            e.to_string()
+        })
+    };
+    match how {
+        // Windows non sovrascrive un programma aperto, ma lo lascia rinominare.
+        How::File(exe) if cfg!(windows) => swap(exe, &exe.with_file_name(format!("DuckTerm.old-{}.exe", std::process::id()))),
+        How::File(exe) => std::fs::rename(next, exe).map_err(|e| e.to_string()),
+        How::Bundle(app) => {
+            let old = app.with_file_name(format!(".DuckTerm-vecchio-{}.app", std::process::id()));
+            swap(app, &old)?;
+            let _ = std::fs::remove_dir_all(old);
+            Ok(())
+        }
+        How::Deb => run("pkexec", &["dpkg".as_ref(), "-i".as_ref(), next.as_os_str()]).map(drop),
+        How::ByHand(why) => Err((*why).into()),
+    }
+}
+
+pub fn restart(how: &How) {
+    let _ = match how {
+        How::Bundle(app) => std::process::Command::new("open").arg("-n").arg(app).spawn(),
+        _ => match exe() {
+            Some(e) => std::process::Command::new(e).spawn(),
+            None => return,
+        },
+    };
+}
+
+fn look(from: &Source, how: How, mine: Version, dir: &Path, tell: &dyn Fn(State)) -> Result<State, String> {
+    let a = agent(from.https);
+    let json: serde_json::Value = serde_json::from_str(&text(&a, &from.latest)?).map_err(|e| e.to_string())?;
+    let v = json["tag_name"].as_str().and_then(Version::parse).ok_or("risposta di GitHub non riconosciuta")?;
+    if v <= mine {
+        return Ok(State::Latest);
+    }
+    let name = match (&how, asset(v, &how)) {
+        (How::ByHand(why), _) => return Ok(State::ByHand(v, why)),
+        (_, Some(n)) => n,
+        _ => return Ok(State::Latest),
+    };
+    tell(State::Downloading(v));
+    let base = format!("{}/v{v}", from.files);
+    let want = expected(&text(&a, &format!("{base}/SHA256SUMS.txt"))?, &name).ok_or("manca l'impronta del file")?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let got = dir.join(&name);
+    download(&a, &format!("{base}/{name}"), &got, &want)?;
+    let next = prepare(v, &how, &got)?;
+    Ok(State::Ready(v, how, next))
+}
+
+#[derive(Default)]
+pub struct Updater {
+    state: Arc<Mutex<State>>,
+    last: Option<Instant>,
+}
+
+impl Updater {
+    pub fn new() -> Self {
+        // Si legge adesso, finché il file è quello da cui si è partiti.
+        if let Some(dir) = exe().and_then(|e| e.parent()).filter(|_| cfg!(windows)) {
+            for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                if f.file_name().to_string_lossy().starts_with("DuckTerm.old-") {
+                    let _ = std::fs::remove_file(f.path());
+                }
+            }
+        }
+        Self::default()
+    }
+
+    pub fn state(&self) -> State {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Un controllo al giorno, il primo all'avvio.
+    pub fn tick(&mut self, ctx: &egui::Context) {
+        if self.last.is_none_or(|t| t.elapsed() >= EVERY) {
+            self.check(ctx);
+            ctx.request_repaint_after(EVERY);
+        }
+    }
+
+    pub fn check(&mut self, ctx: &egui::Context) {
+        if matches!(self.state(), State::Checking | State::Downloading(_) | State::Ready(..)) {
+            return;
+        }
+        self.last = Some(Instant::now());
+        let (state, ctx) = (self.state.clone(), ctx.clone());
+        let tell = move |s: State| {
+            *state.lock().unwrap_or_else(|e| e.into_inner()) = s;
+            ctx.request_repaint();
+        };
+        tell(State::Checking);
+        let work = move || {
+            let mine = Version::parse(env!("CARGO_PKG_VERSION")).expect("versione del pacchetto");
+            let dir = crate::store::dir().join("update");
+            tell(look(&source(), how(), mine, &dir, &tell).unwrap_or_else(State::Failed));
+        };
+        let _ = std::thread::Builder::new().name("aggiornamenti".into()).spawn(work);
+    }
+
+    pub fn failed(&self, why: String) {
+        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = State::Failed(why);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions() {
+        let v = |s: &str| Version::parse(s);
+        assert!(v("v0.10.0") > v("0.9.9"));
+        assert_eq!(v("v1.2.3").unwrap().to_string(), "1.2.3");
+        for bad in ["", "1.2", "1.2.3.4", "1.2.x", "v1.2.3-rc1", "../../x", "1.2.+3"] {
+            assert_eq!(v(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn sums() {
+        let h = "AB".repeat(32);
+        let list = format!("{h}  DuckTerm.exe\n{h} *DuckTerm-arm64.exe\ncorta  altro\n");
+        assert_eq!(expected(&list, "DuckTerm.exe"), Some(h.to_lowercase()));
+        assert!(expected(&list, "DuckTerm-arm64.exe").is_some());
+        assert_eq!(expected(&list, "altro"), None);
+        assert_eq!(expected(&list, "Term.exe"), None);
+    }
+
+    /// Un giro completo su un server finto: scarica, controlla, prepara e sostituisce.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn whole_round() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("duck-update-{}", std::process::id()));
+        let tree = dir.join("DuckTerm-9.0.0/bin");
+        std::fs::create_dir_all(&tree).unwrap();
+        std::fs::write(tree.join("DuckTerm"), "#!/bin/sh\necho DuckTerm 9.0.0\n").unwrap();
+        std::fs::set_permissions(tree.join("DuckTerm"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let tar = dir.join("a.tar.gz");
+        run("tar", &["-C".as_ref(), dir.as_os_str(), "-czf".as_ref(), tar.as_os_str(), "DuckTerm-9.0.0".as_ref()]).unwrap();
+        let body = std::fs::read(&tar).unwrap();
+        let good: String = Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect();
+        let name = format!("DuckTerm-9.0.0-linux-{}.tar.gz", std::env::consts::ARCH);
+        let serve = |hash: String| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let at = format!("http://{}", l.local_addr().unwrap());
+            let (body, name) = (body.clone(), name.clone());
+            std::thread::spawn(move || {
+                for mut c in l.incoming().flatten() {
+                    let mut buf = [0u8; 4096];
+                    let n = c.read(&mut buf).unwrap_or(0);
+                    let ask = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    let out = if ask.starts_with("GET /latest ") {
+                        br#"{"tag_name":"v9.0.0"}"#.to_vec()
+                    } else if ask.contains("/v9.0.0/SHA256SUMS.txt ") {
+                        format!("{hash}  {name}\n").into_bytes()
+                    } else {
+                        body.clone()
+                    };
+                    let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", out.len());
+                    let _ = c.write_all(&out);
+                }
+            });
+            Source { latest: format!("{at}/latest"), files: at, https: false }
+        };
+        let exe = dir.join("DuckTerm");
+        std::fs::write(&exe, "vecchio").unwrap();
+        let how = How::File(exe.clone());
+        let old = Version(0, 1, 0);
+        let bad = look(&serve("0".repeat(64)), how.clone(), old, &dir.join("d"), &|_| {});
+        assert!(bad.unwrap_err().contains("impronta"));
+        assert_eq!(std::fs::read(&exe).unwrap(), b"vecchio");
+        let from = serve(good);
+        assert_eq!(look(&from, how.clone(), Version(9, 0, 0), &dir.join("d"), &|_| {}), Ok(State::Latest));
+        let Ok(State::Ready(v, how, next)) = look(&from, how, old, &dir.join("d"), &|_| {}) else { panic!("non pronto") };
+        assert_eq!(v, Version(9, 0, 0));
+        assert_eq!(std::fs::read(&exe).unwrap(), b"vecchio", "prima dell'uscita non si tocca");
+        apply(&how, &next).unwrap();
+        speaks(&exe, v).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

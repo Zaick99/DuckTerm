@@ -372,6 +372,9 @@ impl Group {
                     if busy {
                         let t = zeroize::Zeroizing::new(std::mem::take(&mut self.input));
                         self.reply(&t);
+                    } else if wipes(&self.input) {
+                        self.input.clear();
+                        self.runs.clear();
                     } else if !self.input.trim().is_empty() && !members.is_empty() {
                         let t = std::mem::take(&mut self.input);
                         if capture::risky(&t) {
@@ -466,6 +469,11 @@ impl Group {
         }
         self.input = self.history.get(self.recall).cloned().unwrap_or_default();
     }
+}
+
+/// `clear` riguarda questa console: alle macchine non arriva, e su uno switch sarebbe un altro comando.
+fn wipes(command: &str) -> bool {
+    matches!(command.trim().to_ascii_lowercase().as_str(), "clear" | "cls")
 }
 
 fn tally(r: &Run) -> [usize; 4] {
@@ -579,4 +587,15 @@ pub fn as_text(r: &Run) -> String {
         }
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wipes;
+
+    #[test]
+    fn clear_wipes_only_alone() {
+        assert!(wipes("clear") && wipes(" CLS "));
+        assert!(!wipes("clear mac address-table") && !wipes("clear counters"));
+    }
 }

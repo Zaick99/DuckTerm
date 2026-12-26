@@ -262,6 +262,8 @@ pub struct Settings {
     pub dress: bool,
     /// Un suono leggero ai clic e quando si apre, si chiude o si collega qualcosa.
     pub sounds: bool,
+    /// Cerca le versioni nuove e le installa uscendo.
+    pub update: bool,
 }
 
 impl Default for Settings {
@@ -280,6 +282,7 @@ impl Default for Settings {
             grid: true,
             dress: true,
             sounds: true,
+            update: true,
         }
     }
 }

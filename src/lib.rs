@@ -20,6 +20,7 @@ pub mod sshconfig;
 pub mod store;
 pub mod term;
 mod tint;
+mod update;
 pub mod vault;
 mod view;
 

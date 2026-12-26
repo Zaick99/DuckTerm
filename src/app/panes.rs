@@ -112,6 +112,11 @@ impl App {
         self.wins.iter().position(|w| w.root.has(id)).unwrap_or(0)
     }
 
+    /// Una finestra con la sola pagina per collegarsi.
+    pub(super) fn blank(&self, w: &Win) -> bool {
+        w.root.panes().into_iter().all(|id| self.index(id).is_some_and(|i| matches!(self.tabs[i].page, Page::Connect(_))))
+    }
+
     pub(super) fn index(&self, id: u64) -> Option<usize> {
         self.tabs.iter().position(|t| t.id == id)
     }
@@ -319,6 +324,12 @@ impl App {
         match form::show(ui, f, &mut look, grab) {
             Some(Want::Open(q)) => self.open(&ctx, q, Some(i)),
             Some(Want::Save(q)) => self.save_profile(q),
+            Some(Want::SaveOpen(q)) => {
+                self.save_profile(q.clone());
+                if matches!(self.safe, super::Safe::Open(_) | super::Safe::None) {
+                    self.open(&ctx, q, Some(i));
+                }
+            }
             Some(Want::Delete(n)) => self.dialog = Some(super::Dialog::Delete(n)),
             Some(Want::OpenGroup(g)) => self.open_group(&ctx, &g),
             Some(Want::Icon) => self.dialog = Some(super::Dialog::Icon { tab: id, filter: String::new(), focus: true }),

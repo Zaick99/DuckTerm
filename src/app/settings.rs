@@ -8,6 +8,7 @@ use crate::model::ThemeChoice;
 use crate::schemes::{self, Scheme};
 use crate::session::local;
 use crate::store;
+use crate::update::State;
 
 /// Cosa chiede la pagina che non sia una semplice preferenza.
 enum Do {
@@ -25,10 +26,10 @@ pub fn gear(ui: &mut Ui, p: &Palette, on: bool) -> egui::Response {
     let size = if cfg!(target_os = "android") { 40.0 } else { 26.0 };
     let (r, resp) = ui.allocate_exact_size(vec2(size + 8.0, size), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Impostazioni"));
-    if resp.hovered() {
-        ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
+    if on || resp.hovered() {
+        ui.painter().rect_filled(r, duck::CONTROL, if on { p.bg_pressed } else { p.bg_hover });
     }
-    let s = Stroke::new(1.6_f32, if on { p.accent } else if resp.hovered() { p.label } else { p.label_2 });
+    let s = Stroke::new(1.6_f32, p.label);
     let c = r.center();
     for k in 0..8 {
         let d = Vec2::angled(std::f32::consts::TAU * (k as f32 + 0.5) / 8.0);
@@ -37,6 +38,20 @@ pub fn gear(ui: &mut Ui, p: &Palette, on: bool) -> egui::Response {
     ui.painter().circle_stroke(c, 5.0, s);
     ui.painter().circle_filled(c, 1.6, s.color);
     resp.on_hover_text("Impostazioni").on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Il `+`: l'unico tasto arancione della barra, perché è da lì che si comincia.
+pub fn plus(ui: &mut Ui, p: &Palette) -> egui::Response {
+    let size = if cfg!(target_os = "android") { 32.0 } else { 22.0 };
+    let (r, resp) = ui.allocate_exact_size(vec2(size + 14.0, duck::BAR), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Nuova connessione"));
+    let fill = if resp.is_pointer_button_down_on() { p.accent_dark } else { p.accent };
+    let c = r.center();
+    ui.painter().rect_filled(egui::Rect::from_center_size(c, Vec2::splat(if resp.hovered() { size + 2.0 } else { size })), 7, fill);
+    let s = Stroke::new(1.8_f32, p.on_accent);
+    ui.painter().line_segment([c - vec2(5.0, 0.0), c + vec2(5.0, 0.0)], s);
+    ui.painter().line_segment([c - vec2(0.0, 5.0), c + vec2(0.0, 5.0)], s);
+    resp.on_hover_text("Nuova connessione").on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn title(ui: &mut Ui, p: &Palette, text: &str) {
@@ -123,6 +138,8 @@ impl App {
                 row(ui, p, concat!("DuckTerm ", env!("CARGO_PKG_VERSION")), "Preferenze, cassaforte e storia stanno in questa cartella", |ui| {
                     ui.add(egui::Label::new(RichText::new(store::dir().display().to_string()).monospace().color(p.label_2)).truncate());
                 });
+                check(ui, p, &mut self.set.update, "Aggiornamenti automatici", "Una volta al giorno chiede a GitHub se c'è una versione nuova, la scarica e la installa quando chiudi DuckTerm");
+                self.update_row(ui, p);
                 ui.add_space(24.0);
             });
         });
@@ -151,6 +168,26 @@ impl App {
             Some(Do::Import) => self.import(),
             None => {}
         }
+    }
+
+    fn update_row(&mut self, ui: &mut Ui, p: &Palette) {
+        let s = self.updater.state();
+        let note = match &s {
+            State::Idle => String::new(),
+            State::Checking => "Controllo…".into(),
+            State::Latest => "Hai già l'ultima".into(),
+            State::Downloading(v) => format!("Scarico la {v}…"),
+            State::Ready(v, ..) => format!("La {v} è pronta: si installa quando chiudi DuckTerm"),
+            State::ByHand(v, why) => format!("C'è la {v}. {why}"),
+            State::Failed(e) => format!("Non riuscito: {e}"),
+        };
+        row(ui, p, "Versione nuova", &note, |ui| {
+            let busy = matches!(s, State::Checking | State::Downloading(_) | State::Ready(..));
+            if ui.add_enabled(!busy, egui::Button::new("Controlla ora")).clicked() {
+                let ctx = ui.ctx().clone();
+                self.updater.check(&ctx);
+            }
+        });
     }
 
     fn appearance(&mut self, ui: &mut Ui, p: &Palette) {

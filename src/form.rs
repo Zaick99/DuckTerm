@@ -12,13 +12,15 @@ pub struct Form {
     pub p: Profile,
     filter: String,
     more: bool,
+    /// Aprendola, tenerla nella cassaforte con le sue credenziali.
+    keep: bool,
     ports: Option<Vec<(String, String)>>,
     error: Option<&'static str>,
 }
 
 impl Form {
     pub fn new(p: Profile) -> Self {
-        Form { p, filter: String::new(), more: false, ports: None, error: None }
+        Form { p, filter: String::new(), more: false, keep: false, ports: None, error: None }
     }
 
     fn try_open(&mut self) -> Option<Want> {
@@ -33,7 +35,14 @@ impl Form {
             (self.p.user, self.p.host) = (t.user, t.host);
         }
         self.error = self.p.problem();
-        self.error.is_none().then(|| Want::Open(self.p.clone()))
+        if self.error.is_some() {
+            return None;
+        }
+        if self.keep {
+            self.p.name = self.p.title();
+            return Some(Want::SaveOpen(self.p.clone()));
+        }
+        Some(Want::Open(self.p.clone()))
     }
 }
 
@@ -290,6 +299,22 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
         }
     }
 
+    if matches!(f.p.kind, Kind::Telnet | Kind::Serial | Kind::Raw) {
+        ui.columns(2, |c| {
+            line(&mut c[0], p, "Utente", |ui| {
+                let r = ui.add(edit(&mut f.p.user, "scritto quando lo chiede"));
+                enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            });
+            line(&mut c[1], p, "Password", |ui| {
+                let r = ui.add(edit(&mut f.p.password, "scritta quando la chiede").password(true));
+                enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            });
+        });
+        if f.p.kind != Kind::Serial && !f.p.password.is_empty() {
+            duck::caption(ui, p, "Questo collegamento non è cifrato: la password viaggia in chiaro sulla rete.");
+        }
+    }
+
     ui.horizontal_top(|ui| {
         line(ui, p, "Icona", |ui| {
             let r = ui.add(egui::Button::new("").min_size(vec2(44.0, 28.0)));
@@ -318,6 +343,8 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
     if let Some(e) = f.error {
         ui.label(RichText::new(e).color(p.red));
     }
+    let note = if f.p.kind == Kind::Local { "Salva la connessione" } else { "Salva la connessione con le credenziali" };
+    ui.checkbox(&mut f.keep, note).on_hover_text("Aprendola resta nella cassaforte cifrata: la prossima volta basta un clic.");
     ui.horizontal(|ui| {
         if duck::primary(ui, p, "Apri").clicked() || enter {
             want = f.try_open();

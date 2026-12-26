@@ -17,12 +17,13 @@ use crate::history::{self, History};
 use crate::keys;
 use crate::model::{Kind, Profile, Settings, ThemeChoice};
 use crate::session::{Session, local};
+use crate::sound::{self, Sound};
 use crate::term::{Ask, Status};
+use crate::update::{self, How, State, Updater};
 use crate::vault::{self, Vault};
 use crate::view::{self, Find, Out, View};
 use crate::{schemes, store};
 #[cfg(not(target_os = "android"))]
-use crate::sound::{self, Sound};
 use crate::sshconfig;
 
 pub enum Safe {
@@ -33,6 +34,7 @@ pub enum Safe {
     Open(Box<Vault>),
 }
 
+mod frame;
 mod panes;
 mod settings;
 use panes::{Drag, Thing, Win, Zones};
@@ -69,6 +71,7 @@ enum Dialog {
     Icon { tab: u64, filter: String, focus: bool },
     NewGroup { tab: u64, name: String, focus: bool },
     Info(String, String),
+    Update { version: String, admin: bool },
 }
 
 pub struct App {
@@ -99,6 +102,10 @@ pub struct App {
     logo: [egui::TextureHandle; 2],
     title: String,
     heard: Heard,
+    pub(crate) updater: Updater,
+    frame: frame::Win,
+    /// Uscendo, riaprirsi con la versione nuova.
+    restart: bool,
 }
 
 /// Ciò che c'era al fotogramma prima: dalle differenze nascono i suoni.
@@ -114,6 +121,7 @@ struct Heard {
 pub enum Want {
     Open(Profile),
     Save(Profile),
+    SaveOpen(Profile),
     Delete(String),
     OpenGroup(String),
     /// Scegliere l'icona della connessione che si sta scrivendo.
@@ -129,12 +137,17 @@ fn icon() -> egui::IconData {
 
 pub fn options() -> eframe::NativeOptions {
     eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("DuckTerm")
-            .with_app_id("duckterm")
-            .with_icon(icon())
-            .with_inner_size([980.0, 660.0])
-            .with_min_inner_size([360.0, 320.0]),
+        viewport: frame::undecorated(
+            egui::ViewportBuilder::default()
+                .with_title("DuckTerm")
+                .with_app_id("duckterm")
+                .with_icon(icon())
+                .with_inner_size([980.0, 660.0])
+                .with_min_inner_size([360.0, 320.0]),
+        ),
+        // Dimensioni, posizione e se era ingrandita: eframe le salva qui e le riprende all'avvio.
+        persist_window: true,
+        persistence_path: (!cfg!(target_os = "android")).then(|| store::dir().join("window.ron")),
         // Si disegna solo quando cambia qualcosa: aspettare il vsync aggiungerebbe soltanto
         // fino a un fotogramma di ritardo fra il tasto e la lettera.
         glow_options: eframe::egui_glow::GlowConfiguration { vsync: false, ..Default::default() },
@@ -170,6 +183,9 @@ impl App {
             logo: [cc.egui_ctx.load_texture("logo-nero", img(icon()), opt), cc.egui_ctx.load_texture("logo-bianco", img(light), opt)],
             title: String::new(),
             heard: Heard::default(),
+            updater: Updater::new(),
+            frame: frame::Win::new(cc),
+            restart: false,
         };
         app.apply_theme(&cc.egui_ctx);
         app.hist.read_shells();
@@ -216,6 +232,17 @@ impl App {
     }
 
     fn connect_tab(&mut self, kind: Kind) {
+        // Una pagina sola, dietro al `+`: se c'è già si torna lì, e ciò che vi era scritto resta.
+        let ready = self.wins.iter().position(|w| self.blank(w));
+        if let Some(w) = ready {
+            if let Some(i) = self.index(self.wins[w].focus)
+                && let Page::Connect(f) = &mut self.tabs[i].page
+                && f.p.kind != kind
+            {
+                **f = Form::new(Profile::of(kind));
+            }
+            return self.go_win(w);
+        }
         self.push(Page::Connect(Box::new(Form::new(Profile::of(kind)))));
     }
 
@@ -778,14 +805,19 @@ impl App {
     fn top_bar(&mut self, ui: &mut Ui, p: &Palette) {
         let whole = ui.max_rect();
         self.zones.bar = Some(whole);
+        self.grip(ui);
         ui.spacing_mut().interact_size.y = duck::BAR;
         let cell = egui::Vec2::splat(duck::BAR);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+            self.window_buttons(ui, p);
             ui.add_space(4.0);
             let on = matches!(self.tabs.get(self.active), Some(Tab { page: Page::Settings, .. }));
             if settings::gear(ui, p, on).clicked() {
                 self.settings_tab();
+            }
+            if settings::plus(ui, p).clicked() {
+                self.plus();
             }
             ui.scope(|ui| {
                 flat(ui);
@@ -797,6 +829,19 @@ impl App {
                     ui.menu_button("Modifica", |ui| self.menu_edit(ui));
                 });
             });
+            match self.updater.state() {
+                State::Ready(v, how, _) => {
+                    if duck::small_primary(ui, p, "Aggiorna").on_hover_text(format!("DuckTerm {v} è pronto")).clicked() {
+                        self.dialog = Some(Dialog::Update { version: v.to_string(), admin: how == How::Deb });
+                    }
+                }
+                State::ByHand(v, why) => {
+                    if duck::small_primary(ui, p, "Aggiorna").on_hover_text(format!("C'è DuckTerm {v}. {why}")).clicked() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(update::PAGE));
+                    }
+                }
+                _ => {}
+            }
             // L'unica cosa da sapere senza chiederla: questo collegamento non è post-quantum.
             if let Some(t) = self.term()
                 && t.s.shared.kex().is_some_and(|k| !k.post_quantum)
@@ -806,25 +851,27 @@ impl App {
                     .on_hover_text("Il server non offre uno scambio post-quantum: il traffico registrato oggi potrebbe essere letto in futuro.");
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                self.lights(ui);
                 let (r, logo) = ui.allocate_exact_size(cell + vec2(6.0, 0.0), Sense::click());
                 logo.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Connessioni salvate"));
                 egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, egui::Rect::from_center_size(r.center(), vec2(22.0, 22.0)));
                 if logo.on_hover_text("Connessioni salvate").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    match self.tabs.iter().position(|t| matches!(t.page, Page::Connect(_))) {
-                        Some(i) => self.go(i),
-                        None => self.connect_tab(Kind::Ssh),
-                    }
+                    self.plus();
                 }
-                let room = ui.available_width() - duck::BAR;
+                // Resta sempre un po' di barra vuota, da cui prendere la finestra.
+                let room = (ui.available_width() - if cfg!(target_os = "android") { 0.0 } else { 40.0 }).max(0.0);
                 ScrollArea::horizontal().max_width(room).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                     ui.horizontal(|ui| self.tab_strip(ui, p));
                 });
-                flat(ui);
-                if ui.add(Button::new(RichText::new("+").size(17.0).color(p.label_2)).min_size(cell)).on_hover_text("Nuova connessione").clicked() {
-                    self.connect_tab(Kind::Ssh);
-                }
             });
         });
+    }
+
+    fn plus(&mut self) {
+        match self.wins.iter().position(|w| self.blank(w)) {
+            Some(w) => self.go_win(w),
+            None => self.connect_tab(Kind::Ssh),
+        }
     }
 
     fn tab_strip(&mut self, ui: &mut Ui, p: &Palette) {
@@ -844,7 +891,9 @@ impl App {
             }
         }
         for (w, win) in self.wins.iter().enumerate() {
-            let Some(i) = self.index(win.focus) else { continue };
+            // La pagina per collegarsi non è una scheda: è il `+`. In un riquadro accanto ad altri, danno il nome loro.
+            let named = |id: u64| self.index(id).filter(|i| !matches!(self.tabs[*i].page, Page::Connect(_)));
+            let Some(i) = named(win.focus).or_else(|| win.root.panes().into_iter().find_map(named)) else { continue };
             let t = &self.tabs[i];
             let (name, dot, badge) = panes::describe(t, p);
             let more = win.root.panes().len() - 1;
@@ -1270,6 +1319,43 @@ impl App {
                         }
                     });
                 }
+                Dialog::Update { version, admin } => {
+                    ui.heading(format!("DuckTerm {version} è pronto"));
+                    let open = self.tabs.iter().filter(|t| matches!(&t.page, Page::Term(x) if x.s.shared.status() == Status::Open)).count();
+                    if open > 0 {
+                        ui.label(format!("Riavviando si chiudono le sessioni aperte ({open}), con ciò che sta girando."));
+                    }
+                    duck::caption(ui, p, if *admin { "È un pacchetto di sistema: chiederà la password di amministratore." } else { "Se aspetti, si installa da solo quando chiudi DuckTerm." });
+                    ui.horizontal(|ui| {
+                        if duck::primary(ui, p, "Riavvia ora").clicked() {
+                            keep = false;
+                            // La password si chiede con la finestra ancora aperta: annullando non si perde nulla.
+                            let ok = match self.updater.state() {
+                                State::Ready(_, How::Deb, next) => match update::apply(&How::Deb, &next) {
+                                    Ok(()) => {
+                                        self.updater.failed(String::new());
+                                        update::restart(&How::Deb);
+                                        true
+                                    }
+                                    Err(e) => {
+                                        self.info("Aggiornamento non installato", e);
+                                        false
+                                    }
+                                },
+                                _ => {
+                                    self.restart = true;
+                                    true
+                                }
+                            };
+                            if ok {
+                                ctx.send_viewport_cmd(ViewportCommand::Close);
+                            }
+                        }
+                        if duck::soft(ui, "Più tardi").clicked() {
+                            keep = false;
+                        }
+                    });
+                }
                 Dialog::Info(title, text) => {
                     ui.heading(title.as_str());
                     ui.label(text.as_str());
@@ -1435,6 +1521,7 @@ impl eframe::App for App {
     /// Ctrl+C in un terminale è un segnale, in un campo di testo è una copia: decide chi ha
     /// la tastiera, prima che egui veda gli eventi.
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut egui::RawInput) {
+        frame::grab_edges(ctx, raw);
         let in_term = matches!(self.tabs.get(self.active), Some(Tab { id, page: Page::Term(_) }) if ctx.memory(|m| m.has_focus(view::focus_id(*id))));
         let mac = cfg!(target_os = "macos");
         let mut paste = false;
@@ -1468,12 +1555,24 @@ impl eframe::App for App {
         }
     }
 
-    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
-        self.save_history();
+    fn persist_egui_memory(&self) -> bool {
+        false
     }
 
-    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.save_history();
+        if let State::Ready(_, how, next) = self.updater.state() {
+            // Il pacchetto di sistema chiede una password: solo se lo si è chiesto.
+            if (self.restart || how != How::Deb) && update::apply(&how, &next).is_ok() && self.restart {
+                update::restart(&how);
+            }
+        }
+    }
+
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // I tre pulsanti di macOS, in mezzo alla nostra barra; altrove non fa nulla.
+        frame.set_traffic_lights_position(&ctx, egui::Rangef::new(0.0, duck::BAR), 12.0);
         let p = duck::palette(ui.visuals().dark_mode);
         self.poll_safe();
         self.shortcuts(&ctx);
@@ -1531,6 +1630,10 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
 
+        if self.set.update {
+            self.updater.tick(&ctx);
+        }
+        frame::edge_cursor(&ctx);
         self.sounds(&ctx);
 
         let title = match self.tabs.get(self.active).map(|t| &t.page) {

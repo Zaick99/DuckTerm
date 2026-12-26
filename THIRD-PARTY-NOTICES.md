@@ -38,7 +38,9 @@ Martian Mono Project Authors), reduced to one width, under the SIL Open Font Lic
 
 The icons for tabs (`assets/icons.png`) are credited one by one in
 [`assets/icons-credits.md`](assets/icons-credits.md). Devicon uses the MIT licence whose text is
-above, Copyright (c) 2015 konpa. Lucide uses this one:
+above, Copyright (c) 2015 konpa. Dashboard Icons (Copyright (c) 2024 Bjorn Lammers, Meier Lukas,
+Thomas Camlong and Homarr Labs) uses the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0);
+its drawings are rasterised, some reduced to one colour. Lucide uses this one:
 
     ISC License
 

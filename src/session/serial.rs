@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serialport::{DataBits, FlowControl, Parity, SerialPortType, StopBits};
 
-use super::Script;
+use super::{Login, Script};
 use crate::model::Profile;
 use crate::term::{Cmd, Sink, Status};
 
@@ -71,6 +71,7 @@ fn run(p: &Profile, sink: &mut Sink, rx: mpsc::Receiver<Cmd>) -> Result<(), Stri
     sink.shared.set_status(Status::Open);
 
     let mut script = Script::new(&p.steps);
+    let mut login = Login::new(p);
     if let Some(b) = script.start() {
         sink.shared.input(b);
     }
@@ -95,7 +96,8 @@ fn run(p: &Profile, sink: &mut Sink, rx: mpsc::Receiver<Cmd>) -> Result<(), Stri
             Ok(0) => break Ok(()),
             Ok(n) => {
                 sink.feed(&buf[..n]);
-                let r = script.feed(&buf[..n]);
+                let mut r = script.feed(&buf[..n]);
+                r.extend(login.feed(&buf[..n]));
                 if !r.is_empty() {
                     sink.shared.input(r);
                 }

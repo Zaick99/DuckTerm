@@ -1,12 +1,26 @@
 @Sistemi
-linux ubuntu debian redhat fedora centos rockylinux almalinux opensuse suse archlinux manjaro linuxmint kalilinux alpinelinux gentoo nixos raspberrypi zorin popos elementary endeavouros parrotsecurity tails qubesos artixlinux voidlinux slackware solus devuan freebsd openbsd netbsd android apple macos windows windows11 truenas openmediavault unraid synology qnap reactos lineageos openwrt pfsense opnsense
+linux ubuntu debian redhat fedora centos rockylinux almalinux opensuse suse archlinux manjaro linuxmint kalilinux alpinelinux gentoo nixos raspberrypi zorin popos elementary endeavouros parrotsecurity tails qubesos artixlinux voidlinux slackware solus devuan freebsd openbsd netbsd android apple macos windows windows11 reactos lineageos
 @Rete
-cisco mikrotik ubiquiti fortinet paloaltonetworks tplink netgear huawei hp dell lenovo asus supermicro f5 avm wireguard openvpn tailscale zerotier cloudflare pihole adguard netbox wireshark snort
+cisco ~meraki mikrotik ubiquiti ~unifi ~omada junipernetworks ~aruba fortinet paloaltonetworks ~check-point sonicwall ~sophos citrix f5 tplink netgear huawei nokia ericsson avm hp ~hpe dell lenovo asus supermicro openwrt pfsense opnsense firewalla cloudflare akamai fastly pihole adguard ~technitium ~powerdns ~coredns ~unbound netbox wireshark snort
+@VPN e accesso remoto
+wireguard openvpn tailscale ~headscale zerotier ~netbird pangolin nebula ~twingate ~openziti nordvpn protonvpn mullvad ~guacamole ~teleport ~jumpserver rustdesk teamviewer anydesk ~remmina ~tacticalrmm ~idrac ~ilo
+@Monitoraggio
+~zabbix grafana prometheus ~nagios icinga checkmk ~librenms ~prtg ~solarwinds ~cacti datadog newrelic dynatrace netdata elastic kibana logstash splunk graylog ~loki ~telegraf thanos victoriametrics jaeger opentelemetry ~signoz sentry pagerduty opsgenie uptimekuma
+@Sicurezza e identità
+~wazuh ~crowdsec ~crowdstrike trendmicro kaspersky bitdefender malwarebytes mcafee ~microsoft-defender ~tenable qualys ~greenbone snyk trivy metasploit burpsuite owasp authentik ~keycloak authelia okta auth0 ~duo ~zitadel ~freeipa ~openldap ~lldap ~entra-id vaultwarden bitwarden 1password lastpass keepassxc passbolt openssl
 @Virtualizzazione e cloud
-proxmox vmware qemu virtualbox hyperv docker podman kubernetes k3s rancher portainer helm containerd openstack nutanix vagrant terraform opentofu ansible puppet chef saltproject packer consul vault nomad amazonwebservices azure googlecloud digitalocean hetzner ovh vultr scaleway oracle alibabacloud
-@Web e dati
-nginx apache apachetomcat caddy traefikproxy haproxy envoyproxy php nodedotjs python ruby go rust openjdk dotnet django flask wordpress nextcloud owncloud drupal joomla ghost mysql mariadb postgresql sqlite mongodb redis elasticsearch opensearch apachecassandra couchdb influxdb clickhouse neo4j microsoftsqlserver memcached minio rabbitmq apachekafka eclipsemosquitto
-@Servizi
-git github gitlab gitea forgejo jenkins sonarqube grafana prometheus checkmk kibana logstash splunk graylog uptimekuma homeassistant plex jellyfin emby immich authentik vaultwarden bitwarden openssl veeam asterisk mumble teamspeak matrix rocketdotchat mattermost jira confluence odoo protonmail vim gnubash powershell tmux zsh arduino espressif nvidia
+proxmox vmware ~vmware-esxi ~xcp-ng ~xen-orchestra ~xen qemu virtualbox hyperv nutanix openstack apachecloudstack docker podman linuxcontainers ~incus kubernetes k3s redhatopenshift rancher ~harvester portainer helm containerd istio linkerd cilium argo ~harbor ~kasm cockpit webmin cpanel plesk ~ispconfig coolify ~dokploy amazonwebservices azure googlecloud ~ibm oracle alibabacloud digitalocean ~linode hetzner ovh vultr scaleway upcloud contabo ionos netlify vercel
+@Archiviazione e backup
+truenas synology qnap unraid openmediavault netapp ceph rook minio veeam ~acronis veritas ~proxmox-backup-server borgbackup duplicati ~kopia syncthing rclone
+@Automazione e sviluppo
+ansible ~awx ~semaphore terraform opentofu pulumi puppet chef saltproject vagrant packer consul vault nomad rundeck git github gitlab gitea forgejo bitbucket jenkins ~azure-devops teamcity bamboo circleci drone ~woodpecker-ci sonarqube ~nexus jfrog n8n nodered php nodedotjs python ruby go rust openjdk dotnet django flask gnubash powershell tmux zsh vim arduino espressif nvidia ollama ~openai anthropic huggingface jupyter
+@Web
+nginx nginxproxymanager apache apachetomcat caddy traefikproxy haproxy envoyproxy kong ~lighttpd wordpress nextcloud owncloud drupal joomla ghost ~mediawiki
+@Dati
+mysql mariadb postgresql sqlite microsoftsqlserver mongodb redis ~valkey elasticsearch opensearch apachesolr apachecassandra scylladb cockroachlabs timescale couchdb couchbase arangodb influxdb clickhouse neo4j duckdb supabase snowflake databricks memcached etcd rabbitmq apachekafka natsdotio eclipsemosquitto apacheairflow apachespark apachehadoop metabase apachesuperset ~powerbi qlik ~pgadmin phpmyadmin adminer dbeaver
+@Azienda
+~microsoft-exchange ~microsoft-365 ~microsoft-teams ~microsoft-sharepoint ~microsoft-intune ~slack zoom ~webex discord mattermost rocketdotchat element zulip matrix mumble teamspeak jitsi bigbluebutton ~3cx ~freepbx asterisk ~zimbra ~mailcow ~postfix roundcube protonmail sap odoo erpnext dolibarr ~salesforce hubspot zendesk ~glpi ~osticket ~zammad ~itop jira confluence redmine openproject trello asana notion bookstack ~wikijs ~dokuwiki outline paperlessngx
+@Casa e dispositivi
+homeassistant frigate ~hikvision ~reolink ~axis siemens schneiderelectric ~apc zebratechnologies epson ~brother ~lexmark kyocera ~ricoh ~cups plex jellyfin emby immich
 @Generiche
 =server =server-cog =hard-drive =database =router =network =ethernet-port =shield =brick-wall-fire =wifi =radio-tower =cloud =laptop =monitor =smartphone =printer =camera =phone =cpu =terminal =globe =mail =folder =lock =key =house =building-2 =factory =flask-conical =bug =star =heart =zap =flag =triangle-alert =user =users =wrench =cable =usb =plug =battery =thermometer =tv =gamepad-2 =bot

@@ -64,6 +64,12 @@ window, no web engine inside.
 Nothing is signed with a commercial certificate: SmartScreen and Gatekeeper warn on
 the first run. The SHA-256 of every file is in `SHA256SUMS.txt`, next to the downloads.
 
+**It updates itself.** Once a day DuckTerm asks GitHub whether there is a newer version; it sends nothing
+about you or your connections. The new one is downloaded, its SHA-256 checked, and it takes the place of
+the old one when you close the window, or at once with **Aggiorna**. A session is never closed for an
+update. The `.deb` asks for the administrator password; on Android the button opens the download page.
+**Aggiornamenti automatici**, in the settings, turns it off.
+
 ---
 
 ## Everything by dragging
@@ -84,7 +90,7 @@ you want it; the place it will take lights up before you let go.
 
 Holding a tab over another one for half a second opens that one, to drop it inside.
 **Esc** leaves everything as it was. The square in the title enlarges a pane to the whole
-window and back. On a phone, sliding along the bar scrolls it: pull the tab down to move it.
+window and back. The empty part of the bar moves the window. On a phone, sliding along the bar scrolls it: pull the tab down to move it.
 
 ---
 
@@ -134,6 +140,8 @@ has it, `find / -name app.conf` with the servers that have the file.
   by `eza` or `lsd` is left alone, and one switch turns it all off. On Windows only the prompt changes.
   The symbols of [Nerd Fonts](https://www.nerdfonts.com) are built in, so the prompts and `eza` of
   your servers show theirs too.
+- **The window comes back as you left it**: size, position, maximized or not. On Linux with Wayland the
+  position is up to the system.
 - **Soft sounds** on clicks and when a tab opens, closes or connects; typing stays silent, and **Suoni**
   turns them off. On Linux they need `pw-play`, `paplay` or `aplay`.
 
@@ -152,11 +160,11 @@ groups, copy and paste, and the vault, all in one page.
 | | |
 |---|---|
 | **SSH** | password, private key, agent, keyboard-interactive; jump hosts; local, remote and dynamic forwarding; the tab says which key exchange is in use, and **Scambio classico** appears in the bar when it is not post-quantum |
-| **Telnet**, **TCP** | with login scripts: wait for a text, send a line |
-| **Seriale** | speed, bits, parity and flow control (not on Android) |
+| **Telnet**, **TCP** | saved user and password, typed once when the device asks; login scripts: wait for a text, send a line |
+| **Seriale** | speed, bits, parity and flow control, saved user and password (not on Android) |
 | **Locale** | a shell of this computer, or any program |
 
-**240 icons** of systems, network brands and applications tell tabs apart at a glance: **Icona** in
+**472 icons** of systems, network brands and applications tell tabs apart at a glance: **Icona** in
 the connection window, or a right click on the tab. **Importa da ~/.ssh/config**, in the
 menu **☰ › Connessioni**, brings in the hosts you already have.
 

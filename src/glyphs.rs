@@ -1,4 +1,5 @@
-//! Le icone da mettere davanti a una scheda: un atlante solo, bianco, colorato mentre si disegna.
+//! Le icone da mettere davanti a una scheda: un atlante solo. Quelle bianche si
+//! colorano mentre si disegnano; le altre hanno già i colori del marchio.
 
 use std::sync::OnceLock;
 
@@ -13,7 +14,8 @@ const COLS: usize = 16;
 pub struct Glyph {
     pub id: &'static str,
     pub title: &'static str,
-    colour: Color32,
+    /// Nessuno: il disegno ha già i suoi.
+    colour: Option<Color32>,
     section: &'static str,
 }
 
@@ -26,8 +28,8 @@ pub fn all() -> &'static [Glyph] {
             if let Some(s) = l.strip_prefix('@') {
                 section = s;
             } else if let [id, title, hex] = l.split('|').collect::<Vec<_>>()[..] {
-                let v = u32::from_str_radix(hex, 16).unwrap_or(0xFF_FF_FF);
-                out.push(Glyph { id, title, colour: Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8), section });
+                let colour = u32::from_str_radix(hex, 16).ok().map(|v| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8));
+                out.push(Glyph { id, title, colour, section });
             }
         }
         out
@@ -62,7 +64,7 @@ pub fn paint_on(on: &egui::Painter, id: &str, r: Rect) -> bool {
     let (w, h) = (1.0 / COLS as f32, 1.0 / rows as f32);
     let uv = Rect::from_min_size(pos2((i % COLS) as f32 * w, (i / COLS) as f32 * h), vec2(w, h));
     let dark = on.ctx().global_style().visuals.dark_mode;
-    on.image(sheet(on.ctx()).id(), r, uv, readable(all()[i].colour, dark));
+    on.image(sheet(on.ctx()).id(), r, uv, all()[i].colour.map_or(Color32::WHITE, |c| readable(c, dark)));
     true
 }
 

@@ -1,0 +1,318 @@
+//! Una sessione aperta: terminale, stato condiviso e il protocollo che la alimenta.
+
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use eframe::egui;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::runtime::Runtime;
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::watch;
+
+use crate::model::{Kind, Profile, Step};
+use crate::schemes::Scheme;
+use crate::term::{self, Cmd, Screen, Shared, Sink, Status};
+
+pub mod local;
+#[cfg(not(target_os = "android"))]
+pub mod serial;
+mod ssh;
+mod telnet;
+
+pub struct Session {
+    pub profile: Profile,
+    pub screen: Screen,
+    pub shared: Arc<Shared>,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.shared.send(Cmd::Close);
+    }
+}
+
+fn runtime() -> &'static Runtime {
+    static RT: OnceLock<Runtime> = OnceLock::new();
+    RT.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("duck-net")
+            .enable_all()
+            .build()
+            .expect("runtime di rete")
+    })
+}
+
+impl Session {
+    /// `chain`: i salti SSH da attraversare, nell'ordine, prima di `profile`.
+    pub fn open(ctx: &egui::Context, profile: Profile, chain: Vec<Profile>, scrollback: usize, scheme: Arc<Scheme>) -> Session {
+        let (screen, shared) = term::new(ctx, scrollback, scheme);
+        let sink = Sink::new(screen.clone(), shared.clone());
+        match profile.kind {
+            Kind::Local => local::start(&profile, screen.clone(), sink),
+            #[cfg(not(target_os = "android"))]
+            Kind::Serial => serial::start(profile.clone(), sink),
+            #[cfg(target_os = "android")]
+            Kind::Serial => shared.set_status(Status::Closed(Some("Porte seriali non disponibili su Android".into()))),
+            _ => {
+                let (tx, rx) = unbounded_channel();
+                let (stop, stopped) = watch::channel(false);
+                shared.set_writer(move |c| {
+                    // La coda può essere ferma dietro a un incolla che il server non legge.
+                    if matches!(c, Cmd::Close) {
+                        stop.send_replace(true);
+                    }
+                    let _ = tx.send(c);
+                });
+                let p = profile.clone();
+                runtime().spawn(network(p, chain, sink, rx, stopped));
+            }
+        }
+        Session { profile, screen, shared }
+    }
+
+    /// Chiude il collegamento lasciando leggibile lo schermo.
+    pub fn disconnect(&self) {
+        self.shared.send(Cmd::Close);
+        // La pty si spegne senza avvisare nessuno.
+        if self.profile.kind == Kind::Local && self.shared.status() == Status::Open {
+            self.shared.set_status(Status::Closed(None));
+        }
+    }
+}
+
+pub(crate) type Stop = watch::Receiver<bool>;
+
+pub(crate) async fn stopped(s: &mut Stop) {
+    let _ = s.wait_for(|x| *x).await;
+}
+
+async fn network(p: Profile, chain: Vec<Profile>, mut sink: Sink, rx: UnboundedReceiver<Cmd>, stop: Stop) {
+    let shared = sink.shared.clone();
+    let mut late = stop.clone();
+    let end = tokio::select! {
+        r = async {
+            match p.kind {
+                Kind::Ssh => ssh::run(p, chain, &mut sink, rx, stop).await,
+                _ => tcp(p, &mut sink, rx).await,
+            }
+        } => r,
+        // Un host che non risponde più non può tenere aperta la sessione.
+        _ = async {
+            stopped(&mut late).await;
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        } => Ok(()),
+    };
+    match end {
+        Ok(()) => {
+            sink.note("Connessione chiusa");
+            shared.set_status(Status::Closed(None));
+        }
+        Err(e) => {
+            sink.note(&e);
+            shared.set_status(Status::Closed(Some(e)));
+        }
+    }
+}
+
+pub(crate) async fn dial(host: &str, port: u16) -> Result<TcpStream, String> {
+    let t = std::time::Duration::from_secs(15);
+    let s = tokio::time::timeout(t, TcpStream::connect((host.trim(), port)))
+        .await
+        .map_err(|_| format!("{host}:{port} non risponde (15 s)"))?
+        .map_err(|e| format!("{host}:{port}: {e}"))?;
+    let _ = s.set_nodelay(true);
+    Ok(s)
+}
+
+/// Aspetta la chiusura della scheda mentre si è ancora in fase di connessione.
+pub(crate) async fn closed_early(rx: &mut UnboundedReceiver<Cmd>) {
+    while let Some(c) = rx.recv().await {
+        if matches!(c, Cmd::Close) {
+            break;
+        }
+    }
+}
+
+/// Telnet e TCP grezzo: stesso ciclo, con o senza negoziazione.
+async fn tcp(p: Profile, sink: &mut Sink, mut rx: UnboundedReceiver<Cmd>) -> Result<(), String> {
+    sink.note(&format!("Connessione a {}:{}", p.host, p.port));
+    let stream = tokio::select! {
+        s = dial(&p.host, p.port) => s?,
+        _ = closed_early(&mut rx) => return Ok(()),
+    };
+    sink.shared.set_status(Status::Open);
+    let (mut rd, mut wr) = stream.into_split();
+    let mut telnet = (p.kind == Kind::Telnet).then(|| telnet::Telnet::new(sink.shared.size()));
+    let mut script = Script::new(&p.steps);
+    if let Some(b) = script.start() {
+        wr.write_all(&b).await.map_err(|e| e.to_string())?;
+    }
+    let mut buf = vec![0u8; 32 * 1024];
+    let mut out = Vec::new();
+    loop {
+        tokio::select! {
+            n = rd.read(&mut buf) => {
+                let n = n.map_err(|e| format!("Connessione interrotta: {e}"))?;
+                if n == 0 { return Ok(()) }
+                let mut reply = Vec::new();
+                let data: &[u8] = match &mut telnet {
+                    Some(t) => { out.clear(); t.receive(&buf[..n], &mut out, &mut reply); &out }
+                    None => &buf[..n],
+                };
+                sink.feed(data);
+                reply.extend(script.feed(data));
+                if !reply.is_empty() {
+                    wr.write_all(&reply).await.map_err(|e| e.to_string())?;
+                }
+            }
+            c = rx.recv() => {
+                let bytes = match c {
+                    None | Some(Cmd::Close) => return Ok(()),
+                    Some(Cmd::Input(b)) => match &telnet {
+                        Some(t) => {
+                            // Senza eco remoto (NVT puro) quello che si scrive va mostrato qui.
+                            if t.local_echo() { sink.feed(&echo(&b)); }
+                            telnet::escape(&b)
+                        }
+                        None => { sink.feed(&echo(&b)); line_endings(&b) }
+                    },
+                    Some(Cmd::Resize(s)) => telnet.as_mut().map(|t| t.resize(s)).unwrap_or_default(),
+                };
+                wr.write_all(&bytes).await.map_err(|e| format!("Connessione interrotta: {e}"))?;
+            }
+        }
+    }
+}
+
+fn echo(b: &[u8]) -> Vec<u8> {
+    let mut o = Vec::with_capacity(b.len() + 2);
+    for &c in b {
+        match c {
+            b'\r' => o.extend_from_slice(b"\r\n"),
+            0x7f | 0x08 => o.extend_from_slice(b"\x08 \x08"),
+            0x1b => o.extend_from_slice(b"^["),
+            _ => o.push(c),
+        }
+    }
+    o
+}
+
+/// Su una TCP grezza Invio deve essere una riga intera: HTTP e SMTP la vogliono così.
+fn line_endings(b: &[u8]) -> Vec<u8> {
+    let mut o = Vec::with_capacity(b.len() + 2);
+    for &c in b {
+        o.push(c);
+        if c == b'\r' {
+            o.push(b'\n');
+        }
+    }
+    o
+}
+
+/// Gli script di accesso. Conserva la coda di ciò che arriva, così un prompt spezzato fra
+/// due pacchetti viene riconosciuto lo stesso.
+pub(crate) struct Script {
+    steps: std::collections::VecDeque<(Vec<u8>, Vec<u8>)>,
+    tail: Vec<u8>,
+}
+
+impl Script {
+    pub fn new(steps: &[Step]) -> Self {
+        let steps = steps
+            .iter()
+            .filter(|s| !(s.expect.is_empty() && s.send.is_empty()))
+            .map(|s| {
+                let mut send = unescape(&s.send);
+                send.push(b'\r');
+                (unescape(&s.expect), send)
+            })
+            .collect();
+        Self { steps, tail: vec![] }
+    }
+
+    /// I passi iniziali senza testo da aspettare partono subito.
+    pub fn start(&mut self) -> Option<Vec<u8>> {
+        let mut out = vec![];
+        while self.steps.front().is_some_and(|s| s.0.is_empty()) {
+            out.extend(self.steps.pop_front().expect("appena visto").1);
+        }
+        (!out.is_empty()).then_some(out)
+    }
+
+    pub fn feed(&mut self, data: &[u8]) -> Vec<u8> {
+        let mut out = vec![];
+        if self.steps.is_empty() {
+            return out;
+        }
+        self.tail.extend_from_slice(data);
+        while let Some((expect, _)) = self.steps.front() {
+            let Some(at) = self.tail.windows(expect.len()).position(|w| w == expect) else { break };
+            self.tail.drain(..at + expect.len());
+            out.extend(self.steps.pop_front().expect("appena visto").1);
+            out.extend(self.start().unwrap_or_default());
+        }
+        let keep = self.steps.front().map_or(0, |s| s.0.len().saturating_sub(1));
+        let cut = self.tail.len().saturating_sub(keep);
+        self.tail.drain(..cut);
+        out
+    }
+}
+
+fn unescape(s: &str) -> Vec<u8> {
+    let mut out = String::new();
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match it.next() {
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some('t') => out.push('\t'),
+            Some('e') => out.push('\x1b'),
+            Some('a') => out.push('\x07'),
+            Some('b') => out.push('\x08'),
+            Some('x') => {
+                let hex: String = it.clone().take(2).collect();
+                match u8::from_str_radix(&hex, 16) {
+                    Ok(b) if hex.len() == 2 => {
+                        out.push(b as char);
+                        it.nth(1);
+                    }
+                    _ => out.push('x'),
+                }
+            }
+            Some(c) => out.push(c),
+            None => out.push('\\'),
+        }
+    }
+    out.into_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn step(e: &str, s: &str) -> Step {
+        Step { expect: e.into(), send: s.into() }
+    }
+
+    #[test]
+    fn script_matches_across_packets() {
+        let mut s = Script::new(&[step("", "ciao"), step("login:", "root"), step("word:", r"a\x41\\")]);
+        assert_eq!(s.start().unwrap(), b"ciao\r");
+        assert!(s.feed(b"srv lo").is_empty());
+        assert_eq!(s.feed(b"gin: "), b"root\r");
+        assert_eq!(s.feed(b"Password: "), b"aA\\\r");
+        assert!(s.feed(b"login: Password:").is_empty(), "ogni passo vale una volta");
+    }
+
+    #[test]
+    fn script_two_prompts_in_one_packet() {
+        let mut s = Script::new(&[step("a", "1"), step("b", "2")]);
+        assert_eq!(s.feed(b"xaxb"), b"1\r2\r");
+    }
+}

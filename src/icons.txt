@@ -1,0 +1,246 @@
+@Sistemi
+linux|Linux|FCC624
+ubuntu|Ubuntu|E95420
+debian|Debian|A81D33
+redhat|Red Hat|EE0000
+fedora|Fedora|51A2DA
+centos|CentOS|262577
+rockylinux|Rocky Linux|10B981
+almalinux|AlmaLinux|000000
+opensuse|openSUSE|73BA25
+suse|SUSE|0C322C
+archlinux|Arch Linux|1793D1
+manjaro|Manjaro|35BFA4
+linuxmint|Linux Mint|86BE43
+kalilinux|Kali Linux|557C94
+alpinelinux|Alpine Linux|0D597F
+gentoo|Gentoo|54487A
+nixos|NixOS|5277C3
+raspberrypi|Raspberry Pi|A22846
+zorin|Zorin|15A6F0
+popos|Pop!_OS|48B9C7
+elementary|elementary|64BAFF
+endeavouros|EndeavourOS|7F7FFF
+parrotsecurity|Parrot Security|15E0ED
+tails|Tails|56347C
+qubesos|Qubes OS|3874D8
+artixlinux|Artix Linux|10A0CC
+voidlinux|Void Linux|478061
+slackware|Slackware|000000
+solus|Solus|5294E2
+devuan|Devuan|004489
+freebsd|FreeBSD|AB2B28
+openbsd|OpenBSD|F2CA30
+netbsd|NetBSD|FF6600
+android|Android|3DDC84
+apple|Apple|000000
+macos|macOS|000000
+windows|Windows|0078D4
+windows11|Windows 11|0078D4
+truenas|TrueNAS|0095D5
+openmediavault|openmediavault|5DACDF
+unraid|Unraid|F15A2C
+synology|Synology|B5B5B6
+qnap|QNAP|0C2E82
+reactos|ReactOS|0088CC
+lineageos|LineageOS|167C80
+openwrt|OpenWrt|00B5E2
+pfsense|pfSense|212121
+opnsense|OPNsense|E44A20
+@Rete
+cisco|Cisco|1BA0D7
+mikrotik|MikroTik|293239
+ubiquiti|Ubiquiti|0559C9
+fortinet|Fortinet|EE3124
+paloaltonetworks|Palo Alto Networks|F04E23
+tplink|TP-Link|4ACBD6
+netgear|NETGEAR|2C262D
+huawei|Huawei|FF0000
+hp|HP|0096D6
+dell|Dell|007DB8
+lenovo|Lenovo|E2231A
+asus|ASUS|000000
+supermicro|Supermicro|151F6D
+f5|F5|E4002B
+avm|AVM|E2001A
+wireguard|WireGuard|88171A
+openvpn|OpenVPN|EA7E20
+tailscale|Tailscale|242424
+zerotier|ZeroTier|FFB441
+cloudflare|Cloudflare|F38020
+pihole|Pi-hole|96060C
+adguard|AdGuard|68BC71
+netbox|NetBox|00857D
+wireshark|Wireshark|1679A7
+snort|Snort|F6A7AA
+@Virtualizzazione e cloud
+proxmox|Proxmox|E57000
+vmware|VMware|607078
+qemu|QEMU|FF6600
+virtualbox|VirtualBox|2F61B4
+hyperv|Hyper-V|0078D4
+docker|Docker|6172FF
+podman|Podman|892CA0
+kubernetes|Kubernetes|326CE5
+k3s|K3s|FFC61C
+rancher|Rancher|0075A8
+portainer|Portainer|13BEF9
+helm|Helm|0F1689
+containerd|containerd|575757
+openstack|OpenStack|ED1944
+nutanix|Nutanix|024DA1
+vagrant|Vagrant|1868F2
+terraform|Terraform|844FBA
+opentofu|OpenTofu|FFDA18
+ansible|Ansible|EE0000
+puppet|Puppet|FFAE1A
+chef|Chef|F09820
+saltproject|Salt Project|57BCAD
+packer|Packer|02A8EF
+consul|Consul|F24C53
+vault|Vault|FFEC6E
+nomad|Nomad|00CA8E
+amazonwebservices|Amazon Web Services|FF9900
+azure|Azure|0078D4
+googlecloud|Google Cloud|4285F4
+digitalocean|DigitalOcean|0080FF
+hetzner|Hetzner|D50C2D
+ovh|OVH|123F6D
+vultr|Vultr|007BFC
+scaleway|Scaleway|4F0599
+oracle|Oracle|EA1B22
+alibabacloud|Alibaba Cloud|FF6A00
+@Web e dati
+nginx|NGINX|009639
+apache|Apache|7C297D
+apachetomcat|Apache Tomcat|F8DC75
+caddy|Caddy|1F88C0
+traefikproxy|Traefik Proxy|24A1C1
+haproxy|HAProxy|169BD6
+envoyproxy|Envoy Proxy|AC6199
+php|PHP|777BB4
+nodedotjs|Node.js|5FA04E
+python|Python|3776AB
+ruby|Ruby|CC342D
+go|Go|00ADD8
+rust|Rust|000000
+openjdk|OpenJDK|000000
+dotnet|.NET|512BD4
+django|Django|092E20
+flask|Flask|3BABC3
+wordpress|WordPress|21759B
+nextcloud|Nextcloud|0082C9
+owncloud|ownCloud|041E42
+drupal|Drupal|0678BE
+joomla|Joomla|5091CD
+ghost|Ghost|15171A
+mysql|MySQL|4479A1
+mariadb|MariaDB|003545
+postgresql|PostgreSQL|4169E1
+sqlite|SQLite|003B57
+mongodb|MongoDB|47A248
+redis|Redis|FF4438
+elasticsearch|Elasticsearch|005571
+opensearch|OpenSearch|005EB8
+apachecassandra|Apache Cassandra|1287B1
+couchdb|CouchDB|E42528
+influxdb|InfluxDB|22ADF6
+clickhouse|ClickHouse|FFCC01
+neo4j|Neo4j|4581C3
+microsoftsqlserver|SQL Server|CC2927
+memcached|Memcached|2D9A93
+minio|MinIO|C72E49
+rabbitmq|RabbitMQ|FF6600
+apachekafka|Apache Kafka|231F20
+eclipsemosquitto|Eclipse Mosquitto|3C5280
+@Servizi
+git|Git|F03C2E
+github|GitHub|181717
+gitlab|GitLab|FC6D26
+gitea|Gitea|609926
+forgejo|Forgejo|FB923C
+jenkins|Jenkins|D24939
+sonarqube|SonarQube|4E9BCD
+grafana|Grafana|F46800
+prometheus|Prometheus|E6522C
+checkmk|Checkmk|15D1A0
+kibana|Kibana|005571
+logstash|Logstash|005571
+splunk|Splunk|000000
+graylog|Graylog|FF3633
+uptimekuma|Uptime Kuma|5CDD8B
+homeassistant|Home Assistant|18BCF2
+plex|Plex|EBAF00
+jellyfin|Jellyfin|00A4DC
+emby|Emby|52B54B
+immich|Immich|4250AF
+authentik|Authentik|FD4B2D
+vaultwarden|Vaultwarden|000000
+bitwarden|Bitwarden|175DDC
+openssl|OpenSSL|721412
+veeam|Veeam|00B336
+asterisk|Asterisk|F68F1E
+mumble|Mumble|000000
+teamspeak|TeamSpeak|4B69B6
+matrix|Matrix|000000
+rocketdotchat|Rocket.Chat|F5455C
+mattermost|Mattermost|0058CC
+jira|Jira|0052CC
+confluence|Confluence|172B4D
+odoo|Odoo|714B67
+protonmail|Proton Mail|6D4AFF
+vim|Vim|019733
+gnubash|GNU Bash|4EAA25
+powershell|PowerShell|5391FE
+tmux|tmux|1BB91F
+zsh|Zsh|F15A24
+arduino|Arduino|00878F
+espressif|Espressif|E7352C
+nvidia|NVIDIA|76B900
+@Generiche
+server|Server|FF9F2E
+server-cog|Server gestito|FF9F2E
+hard-drive|Disco|FF9F2E
+database|Database|FF9F2E
+router|Router|FF9F2E
+network|Switch|FF9F2E
+ethernet-port|Porta di rete|FF9F2E
+shield|Sicurezza|FF9F2E
+brick-wall-fire|Firewall|FF9F2E
+wifi|Wi-Fi|FF9F2E
+radio-tower|Antenna|FF9F2E
+cloud|Cloud|FF9F2E
+laptop|Portatile|FF9F2E
+monitor|Computer|FF9F2E
+smartphone|Telefono cellulare|FF9F2E
+printer|Stampante|FF9F2E
+camera|Telecamera|FF9F2E
+phone|Telefono|FF9F2E
+cpu|Processore|FF9F2E
+terminal|Terminale|FF9F2E
+globe|Web|FF9F2E
+mail|Posta|FF9F2E
+folder|File|FF9F2E
+lock|Lucchetto|FF9F2E
+key|Chiave|FF9F2E
+house|Casa|FF9F2E
+building-2|Sede|FF9F2E
+factory|Fabbrica|FF9F2E
+flask-conical|Prove|FF9F2E
+bug|Debug|FF9F2E
+star|Stella|FF9F2E
+heart|Cuore|FF9F2E
+zap|Fulmine|FF9F2E
+flag|Bandiera|FF9F2E
+triangle-alert|Produzione|FF9F2E
+user|Utente|FF9F2E
+users|Utenti|FF9F2E
+wrench|Manutenzione|FF9F2E
+cable|Cavo|FF9F2E
+usb|USB|FF9F2E
+plug|Presa|FF9F2E
+battery|Batteria|FF9F2E
+thermometer|Temperatura|FF9F2E
+tv|Schermo|FF9F2E
+gamepad-2|Giochi|FF9F2E
+bot|Bot|FF9F2E

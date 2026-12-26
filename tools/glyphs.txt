@@ -1,0 +1,12 @@
+@Sistemi
+linux ubuntu debian redhat fedora centos rockylinux almalinux opensuse suse archlinux manjaro linuxmint kalilinux alpinelinux gentoo nixos raspberrypi zorin popos elementary endeavouros parrotsecurity tails qubesos artixlinux voidlinux slackware solus devuan freebsd openbsd netbsd android apple macos windows windows11 truenas openmediavault unraid synology qnap reactos lineageos openwrt pfsense opnsense
+@Rete
+cisco mikrotik ubiquiti fortinet paloaltonetworks tplink netgear huawei hp dell lenovo asus supermicro f5 avm wireguard openvpn tailscale zerotier cloudflare pihole adguard netbox wireshark snort
+@Virtualizzazione e cloud
+proxmox vmware qemu virtualbox hyperv docker podman kubernetes k3s rancher portainer helm containerd openstack nutanix vagrant terraform opentofu ansible puppet chef saltproject packer consul vault nomad amazonwebservices azure googlecloud digitalocean hetzner ovh vultr scaleway oracle alibabacloud
+@Web e dati
+nginx apache apachetomcat caddy traefikproxy haproxy envoyproxy php nodedotjs python ruby go rust openjdk dotnet django flask wordpress nextcloud owncloud drupal joomla ghost mysql mariadb postgresql sqlite mongodb redis elasticsearch opensearch apachecassandra couchdb influxdb clickhouse neo4j microsoftsqlserver memcached minio rabbitmq apachekafka eclipsemosquitto
+@Servizi
+git github gitlab gitea forgejo jenkins sonarqube grafana prometheus checkmk kibana logstash splunk graylog uptimekuma homeassistant plex jellyfin emby immich authentik vaultwarden bitwarden openssl veeam asterisk mumble teamspeak matrix rocketdotchat mattermost jira confluence odoo protonmail vim gnubash powershell tmux zsh arduino espressif nvidia
+@Generiche
+=server =server-cog =hard-drive =database =router =network =ethernet-port =shield =brick-wall-fire =wifi =radio-tower =cloud =laptop =monitor =smartphone =printer =camera =phone =cpu =terminal =globe =mail =folder =lock =key =house =building-2 =factory =flask-conical =bug =star =heart =zap =flag =triangle-alert =user =users =wrench =cable =usb =plug =battery =thermometer =tv =gamepad-2 =bot

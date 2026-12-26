@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=DuckTerm
+GenericName=Terminal and SSH client
+Comment=Terminal, SSH, Telnet and serial, with a post-quantum vault
+Exec=DuckTerm
+Icon=duckterm
+Categories=System;TerminalEmulator;Network;
+Keywords=ssh;telnet;serial;terminal;shell;putty;
+StartupWMClass=DuckTerm

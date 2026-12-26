@@ -1,0 +1,308 @@
+//! Come i riquadri si dividono una finestra. Solo geometria: chi sta in un riquadro è un numero.
+
+use eframe::egui::{Pos2, Rect, Vec2, pos2};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Side {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Side {
+    fn stacked(self) -> bool {
+        matches!(self, Side::Top | Side::Bottom)
+    }
+    fn after(self) -> bool {
+        matches!(self, Side::Right | Side::Bottom)
+    }
+    /// Il lato più vicino, misurato in proporzione: in un riquadro largo e basso conta lo stesso.
+    pub fn nearest(r: Rect, at: Pos2) -> Side {
+        let (x, y) = ((at.x - r.left()) / r.width(), (at.y - r.top()) / r.height());
+        [(x, Side::Left), (1.0 - x, Side::Right), (y, Side::Top), (1.0 - y, Side::Bottom)]
+            .into_iter()
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .expect("quattro lati")
+            .1
+    }
+    /// La parte di `r` che un nuovo riquadro occuperebbe da questo lato.
+    pub fn part(self, r: Rect, share: f32) -> Rect {
+        let (w, h) = (r.width() * share, r.height() * share);
+        match self {
+            Side::Left => r.with_max_x(r.left() + w),
+            Side::Right => r.with_min_x(r.right() - w),
+            Side::Top => r.with_max_y(r.top() + h),
+            Side::Bottom => r.with_min_y(r.bottom() - h),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Node {
+    Pane(u64),
+    /// `stacked`: uno sopra l'altro. I pesi contano solo fra loro.
+    Split { stacked: bool, kids: Vec<(Node, f32)> },
+}
+
+/// Il confine fra due riquadri: `path` porta alla divisione, `at` è il primo dei due.
+pub struct Divider {
+    pub path: Vec<usize>,
+    pub at: usize,
+    pub stacked: bool,
+    pub rect: Rect,
+    /// Lo spazio che i pesi della divisione si spartiscono.
+    pub room: f32,
+}
+
+pub const GAP: f32 = 1.0;
+const LEAST: f32 = 90.0;
+
+impl Node {
+    /// Una griglia che riempie tutto: 10 riquadri in un'area larga vengono 4 + 3 + 3.
+    pub fn grid(ids: &[u64], area: Vec2) -> Node {
+        let n = ids.len();
+        // Una console si legge meglio larga: si mira a riquadri larghi una volta e mezza l'altezza.
+        let shape = |cols: usize| {
+            let (w, h) = (area.x / cols as f32, area.y / n.div_ceil(cols) as f32);
+            (w / h / 1.5).ln().abs()
+        };
+        let cols = (1..=n).min_by(|a, b| shape(*a).total_cmp(&shape(*b))).unwrap_or(1);
+        let rows = n.div_ceil(cols);
+        let mut left = ids;
+        let mut out = vec![];
+        for r in 0..rows {
+            let (now, rest) = left.split_at(left.len().div_ceil(rows - r));
+            left = rest;
+            out.push(Self::row(false, now.iter().map(|id| Node::Pane(*id)).collect()));
+        }
+        Self::row(true, out)
+    }
+
+    fn row(stacked: bool, mut kids: Vec<Node>) -> Node {
+        match kids.len() {
+            1 => kids.remove(0),
+            _ => Node::Split { stacked, kids: kids.into_iter().map(|k| (k, 1.0)).collect() },
+        }
+    }
+
+    pub fn has(&self, id: u64) -> bool {
+        match self {
+            Node::Pane(p) => *p == id,
+            Node::Split { kids, .. } => kids.iter().any(|k| k.0.has(id)),
+        }
+    }
+
+    pub fn panes(&self) -> Vec<u64> {
+        match self {
+            Node::Pane(p) => vec![*p],
+            Node::Split { kids, .. } => kids.iter().flat_map(|k| k.0.panes()).collect(),
+        }
+    }
+
+    /// Mette `new` accanto a tutto questo nodo.
+    pub fn beside(&mut self, side: Side, new: Node) {
+        if let Node::Split { stacked, kids } = self
+            && *stacked == side.stacked()
+        {
+            // La nuova fila prende quanto le altre in media.
+            let w = kids.iter().map(|k| k.1).sum::<f32>() / kids.len() as f32;
+            let i = if side.after() { kids.len() } else { 0 };
+            return kids.insert(i, (new, w));
+        }
+        let old = std::mem::replace(self, Node::Pane(0));
+        let mut kids = vec![(old, 1.0), (new, 1.0)];
+        if !side.after() {
+            kids.reverse();
+        }
+        *self = Node::Split { stacked: side.stacked(), kids };
+    }
+
+    /// Divide il riquadro `at` e mette `new` dal lato scelto.
+    pub fn split(&mut self, at: u64, side: Side, new: Node) {
+        match self {
+            Node::Pane(p) if *p == at => self.beside(side, new),
+            Node::Pane(_) => {}
+            Node::Split { stacked, kids } => {
+                let Some(i) = kids.iter().position(|k| k.0.has(at)) else { return };
+                if *stacked == side.stacked() && kids[i].0 == Node::Pane(at) {
+                    let w = kids[i].1 / 2.0;
+                    kids[i].1 = w;
+                    kids.insert(i + usize::from(side.after()), (new, w));
+                } else {
+                    kids[i].0.split(at, side, new);
+                }
+            }
+        }
+    }
+
+    /// Toglie un riquadro; gli altri si allargano. `None` se non resta nulla.
+    pub fn without(self, id: u64) -> Option<Node> {
+        match self {
+            Node::Pane(p) => (p != id).then_some(Node::Pane(p)),
+            Node::Split { stacked, kids } => {
+                let mut kids: Vec<_> = kids.into_iter().filter_map(|(k, w)| Some((k.without(id)?, w))).collect();
+                match kids.len() {
+                    0 => None,
+                    1 => kids.pop().map(|k| k.0),
+                    _ => Some(Node::Split { stacked, kids }),
+                }
+            }
+        }
+    }
+
+    pub fn swap(&mut self, a: u64, b: u64) {
+        match self {
+            Node::Pane(p) if *p == a => *p = b,
+            Node::Pane(p) if *p == b => *p = a,
+            Node::Pane(_) => {}
+            Node::Split { kids, .. } => kids.iter_mut().for_each(|k| k.0.swap(a, b)),
+        }
+    }
+
+    /// Il rettangolo di ogni riquadro e i confini fra loro.
+    pub fn place(&self, r: Rect, panes: &mut Vec<(u64, Rect)>, dividers: &mut Vec<Divider>) {
+        self.place_in(r, &mut vec![], panes, dividers);
+    }
+
+    fn place_in(&self, r: Rect, path: &mut Vec<usize>, panes: &mut Vec<(u64, Rect)>, dividers: &mut Vec<Divider>) {
+        let (stacked, kids) = match self {
+            Node::Pane(p) => return panes.push((*p, r)),
+            Node::Split { stacked, kids } => (*stacked, kids),
+        };
+        let long = if stacked { r.height() } else { r.width() };
+        let room = (long - GAP * (kids.len() - 1) as f32).max(1.0);
+        let sum: f32 = kids.iter().map(|k| k.1).sum();
+        let cut = |a: f32, b: f32| {
+            if stacked {
+                Rect::from_min_max(pos2(r.left(), r.top() + a), pos2(r.right(), r.top() + b))
+            } else {
+                Rect::from_min_max(pos2(r.left() + a, r.top()), pos2(r.left() + b, r.bottom()))
+            }
+        };
+        let mut from = 0.0;
+        for (i, (k, w)) in kids.iter().enumerate() {
+            let to = from + room * w / sum;
+            path.push(i);
+            k.place_in(cut(from, to), path, panes, dividers);
+            path.pop();
+            if i + 1 < kids.len() {
+                dividers.push(Divider { path: path.clone(), at: i, stacked, rect: cut(to, to + GAP), room });
+            }
+            from = to + GAP;
+        }
+    }
+
+    /// Sposta un confine di `by` punti; `None` rende uguali i due vicini.
+    pub fn shift(&mut self, d: &Divider, by: Option<f32>) {
+        let mut n = self;
+        for i in &d.path {
+            let Node::Split { kids, .. } = n else { return };
+            n = &mut kids[*i].0;
+        }
+        let Node::Split { kids, .. } = n else { return };
+        let sum: f32 = kids.iter().map(|k| k.1).sum();
+        let pair = kids[d.at].1 + kids[d.at + 1].1;
+        let Some(by) = by else {
+            kids[d.at].1 = pair / 2.0;
+            kids[d.at + 1].1 = pair / 2.0;
+            return;
+        };
+        let least = (LEAST / d.room * sum).min(pair / 2.0);
+        kids[d.at].1 = (kids[d.at].1 + by / d.room * sum).clamp(least, pair - least);
+        kids[d.at + 1].1 = pair - kids[d.at].1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rects(n: &Node) -> (Vec<(u64, Rect)>, Vec<Divider>) {
+        let (mut p, mut d) = (vec![], vec![]);
+        n.place(Rect::from_min_max(pos2(0.0, 0.0), pos2(801.0, 601.0)), &mut p, &mut d);
+        (p, d)
+    }
+
+    #[test]
+    fn splits_nest_and_same_direction_stays_flat() {
+        let mut n = Node::Pane(1);
+        n.split(1, Side::Right, Node::Pane(2));
+        n.split(2, Side::Right, Node::Pane(3));
+        assert!(matches!(&n, Node::Split { kids, .. } if kids.len() == 3));
+        n.split(3, Side::Top, Node::Pane(4));
+        assert_eq!(n.panes(), [1, 2, 4, 3]);
+        let (p, d) = rects(&n);
+        assert_eq!((p.len(), d.len()), (4, 3));
+        // I riquadri coprono tutto senza sovrapporsi.
+        for (i, a) in p.iter().enumerate() {
+            assert!(p[i + 1..].iter().all(|b| !a.1.shrink(0.01).intersects(b.1)));
+        }
+        let area: f32 = p.iter().map(|x| x.1.area()).sum::<f32>() + d.iter().map(|x| x.rect.area()).sum::<f32>();
+        assert!((area - 801.0 * 601.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn removing_collapses_the_split() {
+        let mut n = Node::Pane(1);
+        n.split(1, Side::Bottom, Node::Pane(2));
+        n.split(2, Side::Left, Node::Pane(3));
+        let n = n.without(1).unwrap();
+        assert_eq!(n.panes(), [3, 2]);
+        let n = n.without(3).unwrap();
+        assert_eq!(n, Node::Pane(2));
+        assert_eq!(n.without(2), None);
+    }
+
+    #[test]
+    fn dividers_move_and_stop_before_hiding_a_pane() {
+        let mut n = Node::Pane(1);
+        n.split(1, Side::Right, Node::Pane(2));
+        let d = rects(&n).1.pop().unwrap();
+        n.shift(&d, Some(100.0));
+        assert!((rects(&n).0[0].1.width() - 500.0).abs() < 0.1);
+        n.shift(&d, Some(5000.0));
+        assert!((rects(&n).0[1].1.width() - LEAST).abs() < 0.1);
+        n.shift(&d, None);
+        assert!((rects(&n).0[0].1.width() - 400.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_nested_divider_is_reached_by_its_path() {
+        let mut n = Node::Pane(1);
+        n.split(1, Side::Right, Node::Pane(2));
+        n.split(2, Side::Bottom, Node::Pane(3));
+        let d = rects(&n).1.into_iter().find(|d| d.stacked).unwrap();
+        n.shift(&d, Some(-100.0));
+        assert!((rects(&n).0[1].1.height() - 200.0).abs() < 0.1);
+        assert!((rects(&n).0[0].1.height() - 601.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn beside_and_swap() {
+        let mut n = Node::Pane(1);
+        n.split(1, Side::Right, Node::Pane(2));
+        n.beside(Side::Top, Node::Pane(3));
+        assert_eq!(n.panes(), [3, 1, 2]);
+        n.swap(3, 2);
+        assert_eq!(n.panes(), [2, 1, 3]);
+    }
+
+    #[test]
+    fn nearest_side_is_proportional() {
+        let r = Rect::from_min_max(pos2(0.0, 0.0), pos2(1000.0, 100.0));
+        assert_eq!(Side::nearest(r, pos2(100.0, 50.0)), Side::Left);
+        assert_eq!(Side::nearest(r, pos2(500.0, 20.0)), Side::Top);
+        assert_eq!(Side::nearest(r, pos2(950.0, 60.0)), Side::Right);
+    }
+
+    #[test]
+    fn ten_panes_make_a_grid() {
+        let ids: Vec<u64> = (1..=10).collect();
+        let n = Node::grid(&ids, Vec2::new(1600.0, 900.0));
+        assert_eq!(n.panes(), ids);
+        let Node::Split { stacked: true, kids } = &n else { panic!("{n:?}") };
+        assert_eq!(kids.iter().map(|k| k.0.panes().len()).collect::<Vec<_>>(), [4, 3, 3]);
+        assert_eq!(Node::grid(&[7], Vec2::new(10.0, 10.0)), Node::Pane(7));
+    }
+}

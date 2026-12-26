@@ -1,0 +1,297 @@
+//! Le connessioni salvate e le preferenze. Solo dati: nessuna logica di rete o di interfaccia.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Kind {
+    #[default]
+    Ssh,
+    Telnet,
+    Serial,
+    Raw,
+    Local,
+}
+
+impl Kind {
+    #[cfg(not(target_os = "android"))]
+    pub const ALL: &[Kind] = &[Kind::Ssh, Kind::Telnet, Kind::Serial, Kind::Raw, Kind::Local];
+    /// Android non espone le porte seriali alle app senza root.
+    #[cfg(target_os = "android")]
+    pub const ALL: &[Kind] = &[Kind::Ssh, Kind::Telnet, Kind::Raw, Kind::Local];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Ssh => "SSH",
+            Kind::Telnet => "Telnet",
+            Kind::Serial => "Seriale",
+            Kind::Raw => "TCP",
+            Kind::Local => "Locale",
+        }
+    }
+
+    pub fn default_port(self) -> u16 {
+        match self {
+            Kind::Ssh => 22,
+            Kind::Telnet => 23,
+            _ => 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Auth {
+    /// Agente, chiavi, password: nell'ordine, finché una funziona.
+    #[default]
+    Auto,
+    Password,
+    Key,
+    Agent,
+}
+
+impl Auth {
+    pub const ALL: &[Auth] = &[Auth::Auto, Auth::Password, Auth::Key, Auth::Agent];
+    pub fn label(self) -> &'static str {
+        match self {
+            Auth::Auto => "Automatica",
+            Auth::Password => "Password",
+            Auth::Key => "Chiave privata",
+            Auth::Agent => "Agente SSH",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum ForwardKind {
+    #[default]
+    Local,
+    Remote,
+    Dynamic,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Forward {
+    pub kind: ForwardKind,
+    pub bind: String,
+    pub port: u16,
+    pub target: String,
+    pub target_port: u16,
+}
+
+impl Default for Forward {
+    fn default() -> Self {
+        Self { kind: ForwardKind::Local, bind: "127.0.0.1".into(), port: 8080, target: "127.0.0.1".into(), target_port: 80 }
+    }
+}
+
+/// Un passo degli script di accesso: aspetta un testo, poi invia una riga.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Step {
+    pub expect: String,
+    pub send: String,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profile {
+    pub name: String,
+    /// Le connessioni con lo stesso gruppo si aprono e si comandano insieme.
+    pub group: String,
+    /// Il nome di un'icona da mostrare davanti alla scheda.
+    pub icon: String,
+    pub kind: Kind,
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub auth: Auth,
+    pub password: String,
+    /// Percorso di un file oppure il testo PEM incollato.
+    pub key: String,
+    pub key_pass: String,
+    /// Nome di una connessione SSH salvata, oppure `utente@host:porta`.
+    pub jump: String,
+    pub keepalive: u32,
+    pub forwards: Vec<Forward>,
+    /// Rifiuta i server che non offrono uno scambio di chiavi post-quantum.
+    pub pq_only: bool,
+    /// Aggiunge gli algoritmi SHA-1/CBC per gli apparati vecchi.
+    pub legacy: bool,
+    pub backspace_h: bool,
+    pub device: String,
+    pub baud: u32,
+    pub data_bits: u8,
+    pub stop_bits: u8,
+    pub parity: char,
+    pub flow: char,
+    pub command: String,
+    pub cwd: String,
+    pub steps: Vec<Step>,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            group: String::new(),
+            icon: String::new(),
+            kind: Kind::Ssh,
+            host: String::new(),
+            port: 22,
+            user: String::new(),
+            auth: Auth::Auto,
+            password: String::new(),
+            key: String::new(),
+            key_pass: String::new(),
+            jump: String::new(),
+            keepalive: 30,
+            forwards: vec![],
+            pq_only: false,
+            legacy: false,
+            backspace_h: false,
+            device: String::new(),
+            baud: 9600,
+            data_bits: 8,
+            stop_bits: 1,
+            parity: 'N',
+            flow: 'N',
+            command: String::new(),
+            cwd: String::new(),
+            steps: vec![],
+        }
+    }
+}
+
+// Niente Debug derivato: stamperebbe le password.
+impl std::fmt::Debug for Profile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Profile({:?} {})", self.kind, self.title())
+    }
+}
+
+impl Profile {
+    pub fn of(kind: Kind) -> Self {
+        Self { kind, port: kind.default_port(), ..Default::default() }
+    }
+
+    pub fn title(&self) -> String {
+        if !self.name.is_empty() {
+            return self.name.clone();
+        }
+        match self.kind {
+            Kind::Local if self.command.is_empty() => "Locale".into(),
+            Kind::Local => crate::session::local::split(&self.command)
+                .first()
+                .and_then(|p| std::path::Path::new(p).file_stem())
+                .map_or_else(|| "Locale".into(), |n| n.to_string_lossy().into_owned()),
+            Kind::Serial => self.device.clone(),
+            _ if self.user.is_empty() => self.host.clone(),
+            _ => format!("{}@{}", self.user, self.host),
+        }
+    }
+
+    /// Cosa manca per aprire la connessione, se manca qualcosa.
+    pub fn problem(&self) -> Option<&'static str> {
+        match self.kind {
+            Kind::Local => None,
+            Kind::Serial if self.device.trim().is_empty() => Some("Scegli la porta seriale"),
+            Kind::Serial => None,
+            _ if self.host.trim().is_empty() => Some("Scrivi il nome o l'indirizzo dell'host"),
+            _ if self.host.trim().contains(char::is_whitespace) => Some("Il nome dell'host non può contenere spazi"),
+            _ if self.port == 0 => Some("La porta non può essere 0"),
+            _ => None,
+        }
+    }
+
+    /// Accetta `utente@host:porta`, `[::1]:22` e un IPv6 nudo.
+    pub fn parse_target(text: &str) -> Option<Profile> {
+        let text = text.trim();
+        let (user, rest) = match text.rsplit_once('@') {
+            Some((u, r)) => (u.to_string(), r),
+            None => (String::new(), text),
+        };
+        let (host, port) = if let Some(r) = rest.strip_prefix('[') {
+            let (h, tail) = r.split_once(']')?;
+            (h, if tail.is_empty() { 22 } else { tail.strip_prefix(':')?.parse().ok()? })
+        } else if rest.matches(':').count() == 1 {
+            let (h, p) = rest.split_once(':')?;
+            (h, p.parse().ok()?)
+        } else {
+            (rest, 22)
+        };
+        if host.is_empty() || host.contains(char::is_whitespace) || port == 0 {
+            return None;
+        }
+        Some(Profile { user, host: host.into(), port, ..Default::default() })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum ThemeChoice {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// Preferenze non segrete: restano in chiaro in `settings.json`.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub theme: ThemeChoice,
+    /// Vuoto: lo schema Duck che segue il tema.
+    pub scheme: String,
+    pub font_size: f32,
+    pub scrollback: usize,
+    pub copy_on_select: bool,
+    pub right_click_paste: bool,
+    pub warn_multiline_paste: bool,
+    /// Colora indirizzi, interfacce, percorsi ed esiti nel testo che non ha già un colore.
+    pub tint: bool,
+    /// Propone i comandi già dati mentre si scrive.
+    pub suggest: bool,
+    /// Il comando della shell locale. Vuoto: la più veloce fra quelle trovate.
+    pub shell: String,
+    /// Aprendo un gruppo, tutte le sue console insieme.
+    pub grid: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: ThemeChoice::System,
+            scheme: String::new(),
+            font_size: 14.0,
+            scrollback: 10_000,
+            copy_on_select: true,
+            right_click_paste: true,
+            warn_multiline_paste: true,
+            tint: true,
+            suggest: true,
+            shell: String::new(),
+            grid: true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn targets() {
+        let p = Profile::parse_target("root@srv01:2222").unwrap();
+        assert_eq!((p.user.as_str(), p.host.as_str(), p.port), ("root", "srv01", 2222));
+        let p = Profile::parse_target("[fe80::1]:2200").unwrap();
+        assert_eq!((p.host.as_str(), p.port), ("fe80::1", 2200));
+        assert_eq!(Profile::parse_target("fe80::1").unwrap().host, "fe80::1");
+        assert!(Profile::parse_target("srv:abc").is_none());
+        assert!(Profile::parse_target("").is_none());
+    }
+
+    #[test]
+    fn debug_never_prints_secrets() {
+        let p = Profile { host: "h".into(), password: "segreto".into(), ..Default::default() };
+        assert!(!format!("{p:?}").contains("segreto"));
+    }
+}

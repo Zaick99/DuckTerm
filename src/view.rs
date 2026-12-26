@@ -1,0 +1,968 @@
+//! Il terminale sullo schermo: disegno, tastiera, mouse, ricerca.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use alacritty_terminal::event::WindowSize;
+use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::index::{Column, Direction, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::term::search::RegexSearch;
+use alacritty_terminal::term::{TermMode, viewport_to_point};
+use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
+use eframe::egui::text::{LayoutJob, TextFormat};
+use eframe::egui::{self, Color32, CornerRadius, Event, FontId, Id, ImeEvent, Key, MouseWheelUnit, PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+
+use crate::keys;
+use crate::model::Settings;
+use crate::schemes::{self, Scheme};
+use crate::capture;
+use crate::history::{self, History};
+use crate::session::Session;
+use crate::term::{Size, Status};
+use crate::tint;
+
+const PAD: f32 = 6.0;
+
+#[derive(Clone, Copy, PartialEq)]
+struct Look {
+    fg: Color32,
+    bg: Color32,
+    underline: bool,
+    strike: bool,
+    bold: bool,
+    italic: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Cell {
+    c: char,
+    wide: bool,
+    /// Il programma non le ha dato un colore: si può colorare per significato.
+    plain: bool,
+    look: Look,
+}
+
+/// Larghezza e altezza di una cella per un certo font, misurate una volta.
+#[derive(Default)]
+struct Metrics {
+    key: (u32, u32),
+    cell: egui::Vec2,
+    fits: HashMap<char, bool>,
+}
+
+#[derive(Default)]
+pub struct View {
+    size: (usize, usize),
+    cells: Vec<Cell>,
+    metrics: Metrics,
+    wheel: f32,
+    /// Pulsante del mouse segnalato al programma remoto e ultima cella comunicata.
+    reported: Option<(u8, Point<usize>)>,
+    selecting: bool,
+    pub find: Option<Find>,
+    /// Su Android il trascinamento scorre; con questo attivo seleziona.
+    pub touch_select: bool,
+    /// Ctrl dalla barra dei tasti Android: vale per il prossimo carattere.
+    pub sticky_ctrl: bool,
+    /// Le righe che continuano in quella dopo.
+    wraps: Vec<bool>,
+    spans: Vec<(std::ops::Range<usize>, tint::Tone)>,
+    typing: Option<Typing>,
+    /// Comando inviato prima che la sua eco arrivasse: prompt, ultime lettere, scadenza.
+    late: Option<(String, String, Instant)>,
+    ghost: String,
+    ghost_at: Option<Rect>,
+}
+
+/// La riga di comando in corso: cosa c'era prima che si cominciasse a scrivere, e le ultime
+/// lettere battute, per sapere se l'eco è arrivata.
+struct Typing {
+    prompt: String,
+    tail: String,
+}
+
+#[derive(Default)]
+pub struct Find {
+    pub text: String,
+    pub focus: bool,
+    pub missing: bool,
+}
+
+/// Cosa chiede la vista all'applicazione.
+pub enum Out {
+    Paste(String),
+    Reconnect,
+    /// Un comando dato dal prompt, da ricordare.
+    Ran(String),
+}
+
+fn color(c: Rgb) -> Color32 {
+    Color32::from_rgb(c.r, c.g, c.b)
+}
+
+pub fn focus_id(tab: u64) -> Id {
+    Id::unique(("terminale", tab))
+}
+
+impl View {
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(&mut self, ui: &mut Ui, tab: u64, s: &Session, group: &str, set: &Settings, scheme: &Arc<Scheme>, hist: &History, grab: bool) -> Vec<Out> {
+        let mut out = vec![];
+        let id = focus_id(tab);
+        let rect = ui.available_rect_before_wrap();
+        let resp = ui.interact(rect, id, Sense::click_and_drag());
+        ui.advance_cursor_after_rect(rect);
+        if grab || resp.clicked() || resp.drag_started() {
+            resp.request_focus();
+        }
+        let focused = resp.has_focus();
+        if focused {
+            let filter = egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true };
+            ui.memory_mut(|m| m.set_focus_lock_filter(id, filter));
+        }
+
+        let font = FontId::monospace(set.font_size);
+        self.measure(ui, &font);
+        let cell = self.metrics.cell;
+        let area = rect.shrink(PAD);
+        let cols = ((area.width() / cell.x) as usize).clamp(2, 1000);
+        let rows = ((area.height() / cell.y) as usize).clamp(1, 500);
+        if self.size != (cols, rows) {
+            self.size = (cols, rows);
+            s.screen.lock().resize(Size { cols, rows });
+            let ppp = ui.ctx().pixels_per_point();
+            s.shared.set_size(WindowSize {
+                num_cols: cols as u16,
+                num_lines: rows as u16,
+                cell_width: (cell.x * ppp).round() as u16,
+                cell_height: (cell.y * ppp).round() as u16,
+            });
+        }
+
+        self.pointer(ui, &resp, area, s, set, &mut out);
+        // Il suggerimento si accetta anche con un clic, o col dito.
+        let on_ghost = |at: Option<Pos2>| !self.ghost.is_empty() && at.is_some_and(|at| self.ghost_at.is_some_and(|r| r.contains(at)));
+        if resp.hovered() && on_ghost(resp.hover_pos()) {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if resp.clicked() && on_ghost(resp.interact_pointer_pos()) {
+            let g = std::mem::take(&mut self.ghost);
+            self.wrote(&g);
+            self.type_bytes(s, g.into_bytes());
+        }
+        if focused {
+            self.keyboard(ui, s, &mut out);
+        }
+        self.catch_up(ui, s, &mut out);
+
+        s.shared.frame_begins();
+        let cursor = self.snapshot(s, scheme);
+        if set.tint && !s.screen.lock().mode().contains(TermMode::ALT_SCREEN) {
+            self.colour(scheme);
+        }
+        self.ghost.clear();
+        if set.suggest && focused && s.shared.status() == Status::Open {
+            self.suggest(s, group, hist);
+        }
+        self.paint(ui, rect, area, &font, scheme);
+        if let Some((shape, at, wide, c)) = cursor {
+            let r = Rect::from_min_size(
+                area.min + vec2(at.column.0 as f32 * cell.x, at.line as f32 * cell.y),
+                vec2(cell.x * if wide { 2.0 } else { 1.0 }, cell.y),
+            );
+            let live = focused && s.shared.status() == Status::Open;
+            self.paint_cursor(ui, r, shape, live, c, &font, at, scheme);
+            self.paint_ghost(ui, area, r, shape, &font, scheme);
+            if focused {
+                // Dice al sistema dove aprire la finestra di composizione, e su Android tiene
+                // aperta la tastiera.
+                ui.output_mut(|o| {
+                    o.ime = Some(egui::output::IMEOutput {
+                        purpose: egui::IMEPurpose::Terminal,
+                        rect,
+                        cursor_rect: r,
+                        should_interrupt_composition: false,
+                    });
+                });
+            }
+        }
+        if s.shared.take_bell() {
+            ui.ctx().animate_bool_with_time(id.with("bell"), true, 0.0);
+        }
+        let bell = ui.ctx().animate_bool_with_time(id.with("bell"), false, 0.2);
+        if bell > 0.0 {
+            let c = color(scheme.cursor).gamma_multiply(bell);
+            ui.painter().rect_stroke(rect, CornerRadius::ZERO, Stroke::new(2.0_f32, c), StrokeKind::Inside);
+        }
+        out
+    }
+
+    /// Colora per significato le righe intere, anche quando vanno a capo a metà di un indirizzo.
+    fn colour(&mut self, scheme: &Scheme) {
+        let cols = self.size.0;
+        let rows = self.cells.len() / cols;
+        let mut chars: Vec<char> = Vec::with_capacity(cols);
+        let mut y = 0;
+        while y < rows {
+            let from = y;
+            while y + 1 < rows && self.wraps[y] {
+                y += 1;
+            }
+            y += 1;
+            let line = &mut self.cells[from * cols..y * cols];
+            chars.clear();
+            chars.extend(line.iter().map(|c| c.c));
+            self.spans.clear();
+            tint::scan(&chars, &mut self.spans);
+            for (r, tone) in self.spans.drain(..) {
+                let c = color(tone.of(scheme));
+                for cell in &mut line[r] {
+                    if cell.plain {
+                        cell.look.fg = c;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Il comando scritto finora, se la sua eco è completa.
+    fn command(&self, s: &Session) -> Option<String> {
+        let t = self.typing.as_ref()?;
+        let line = capture::cursor_line(&*s.screen.lock());
+        line.strip_prefix(&t.prompt).filter(|c| c.ends_with(&t.tail)).map(Into::into)
+    }
+
+    /// La fine del comando più recente che comincia come quello che si sta scrivendo.
+    fn suggest(&mut self, s: &Session, group: &str, hist: &History) {
+        let Some(cmd) = self.command(s) else { return };
+        let Some(rest) = hist.complete(&history::place(&s.profile), group, &cmd) else { return };
+        let t = s.screen.lock();
+        let at = t.grid().cursor.point;
+        // Testo dopo il cursore: si sta correggendo a metà riga, o la shell suggerisce già da sé.
+        let row = &t.grid()[at.line];
+        let free = (at.column.0..t.columns().min(at.column.0 + 3)).all(|c| row[Column(c)].c == ' ');
+        if free && t.grid().display_offset() == 0 && !t.mode().contains(TermMode::ALT_SCREEN) {
+            self.ghost.push_str(rest);
+        }
+    }
+
+    fn paint_ghost(&mut self, ui: &Ui, area: Rect, cursor: Rect, shape: CursorShape, font: &FontId, scheme: &Scheme) {
+        if self.ghost.is_empty() {
+            return;
+        }
+        let room = ((area.right() - cursor.left()) / self.metrics.cell.x) as usize;
+        let text: String = self.ghost.chars().take(room).collect();
+        let (fg, bg) = (color(scheme.fg), color(scheme.bg));
+        let dim = bg.lerp_to_gamma(fg, 0.45);
+        let mut job = LayoutJob::default();
+        job.wrap.max_width = f32::INFINITY;
+        let first = text.chars().next().map_or(0, char::len_utf8);
+        let part = |c: Color32| TextFormat { font_id: font.clone(), color: c, ..Default::default() };
+        // La prima lettera sta sotto il cursore.
+        job.append(&text[..first], 0.0, part(if shape == CursorShape::Block { bg } else { dim }));
+        job.append(&text[first..], 0.0, part(dim));
+        let n = text.chars().count();
+        if n + 3 < room {
+            job.append("  →", 0.0, part(bg.lerp_to_gamma(fg, 0.25)));
+        }
+        let p = ui.painter().with_clip_rect(area);
+        let g = p.layout_job(job);
+        self.ghost_at = Some(Rect::from_min_size(cursor.min, vec2(n as f32 * self.metrics.cell.x, cursor.height())));
+        p.galley(cursor.min, g, dim);
+    }
+
+    /// Ricorda come era la riga prima della prima lettera: tutto ciò che viene dopo è il comando,
+    /// anche se lo completa la shell con Tab o lo richiama con le frecce.
+    fn begin(&mut self, s: &Session) {
+        if self.typing.is_some() {
+            return;
+        }
+        let t = s.screen.lock();
+        if t.mode().contains(TermMode::ALT_SCREEN) {
+            return;
+        }
+        let prompt = capture::cursor_line(&*t);
+        if capture::is_prompt(&prompt) {
+            self.typing = Some(Typing { prompt, tail: String::new() });
+        }
+    }
+
+    fn wrote(&mut self, text: &str) {
+        if let Some(t) = &mut self.typing {
+            t.tail.push_str(text);
+            let n = t.tail.chars().count();
+            if n > 12 {
+                t.tail = t.tail.chars().skip(n - 12).collect();
+            }
+        }
+    }
+
+    fn entered(&mut self, s: &Session, out: &mut Vec<Out>) {
+        match self.command(s) {
+            Some(c) => out.push(Out::Ran(c)),
+            None => {
+                if let Some(t) = self.typing.take().filter(|t| !t.tail.is_empty()) {
+                    self.late = Some((t.prompt, t.tail, Instant::now() + Duration::from_secs(3)));
+                }
+            }
+        }
+        self.typing = None;
+    }
+
+    fn catch_up(&mut self, ui: &Ui, s: &Session, out: &mut Vec<Out>) {
+        let Some((prompt, tail, until)) = &self.late else { return };
+        if let Some(c) = capture::echoed(&*s.screen.lock(), prompt, tail) {
+            out.push(Out::Ran(c));
+        } else if Instant::now() < *until {
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
+            return;
+        }
+        self.late = None;
+    }
+
+    fn measure(&mut self, ui: &Ui, font: &FontId) {
+        let ppp = ui.ctx().pixels_per_point();
+        let key = (font.size.to_bits(), ppp.to_bits());
+        if self.metrics.key == key {
+            return;
+        }
+        // Su cento caratteri: la larghezza che conta è quella con cui il testo avanza davvero.
+        let w = ui.painter().layout_no_wrap("M".repeat(100), font.clone(), Color32::WHITE).size().x / 100.0;
+        let h = ui.ctx().fonts_mut(|f| f.row_height(font));
+        self.metrics = Metrics { key, cell: vec2(w, (h * ppp).round() / ppp), fits: HashMap::new() };
+    }
+
+    /// Copia ciò che serve e lascia subito il terminale alla sessione.
+    fn snapshot(&mut self, s: &Session, scheme: &Scheme) -> Option<(CursorShape, Point<usize>, bool, Color32)> {
+        self.cells.clear();
+        self.wraps.clear();
+        let t = s.screen.lock();
+        let content = t.renderable_content();
+        let (colors, mode, off, sel) = (content.colors, content.mode, content.display_offset, content.selection);
+        let selected = color(scheme.cursor);
+        for ind in content.display_iter {
+            let c = ind.cell;
+            let bold = c.flags.contains(Flags::BOLD);
+            let fg = match c.fg {
+                Color::Named(n) if bold && (n as usize) < 8 => Color::Named(n.to_bright()),
+                Color::Indexed(i) if bold && i < 8 => Color::Indexed(i + 8),
+                fg => fg,
+            };
+            let mut fg = scheme.resolve(fg, colors);
+            let mut bg = scheme.resolve(c.bg, colors);
+            if c.flags.contains(Flags::DIM) {
+                fg = schemes::dim(fg);
+            }
+            if c.flags.contains(Flags::INVERSE) {
+                std::mem::swap(&mut fg, &mut bg);
+            }
+            if c.flags.contains(Flags::HIDDEN) {
+                fg = bg;
+            }
+            let mut look = Look {
+                fg: color(fg),
+                bg: color(bg),
+                underline: c.flags.intersects(Flags::ALL_UNDERLINES) || c.hyperlink().is_some(),
+                strike: c.flags.contains(Flags::STRIKEOUT),
+                bold,
+                italic: c.flags.contains(Flags::ITALIC),
+            };
+            if sel.is_some_and(|r| r.contains(ind.point)) {
+                look.bg = selected;
+                look.fg = Color32::from_rgb(0x1A, 0x1A, 0x1A);
+            }
+            if ind.point.column.0 + 1 == self.size.0 {
+                self.wraps.push(c.flags.contains(Flags::WRAPLINE));
+            }
+            let plain = c.fg == Color::Named(NamedColor::Foreground) && !c.flags.intersects(Flags::INVERSE | Flags::HIDDEN | Flags::DIM) && !sel.is_some_and(|r| r.contains(ind.point));
+            let hole = c.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER);
+            self.cells.push(Cell {
+                c: if hole || c.c.is_control() { ' ' } else { c.c },
+                wide: c.flags.contains(Flags::WIDE_CHAR),
+                plain,
+                look,
+            });
+        }
+        let cur = content.cursor;
+        if cur.shape == CursorShape::Hidden || !mode.contains(TermMode::SHOW_CURSOR) {
+            return None;
+        }
+        let line = usize::try_from(cur.point.line.0 + off as i32).ok().filter(|l| *l < self.size.1)?;
+        let at = Point::new(line, cur.point.column);
+        let wide = self.cells.get(line * self.size.0 + at.column.0).is_some_and(|c| c.wide);
+        let c = scheme.resolve(Color::Named(NamedColor::Cursor), colors);
+        Some((cur.shape, at, wide, color(c)))
+    }
+
+    fn paint(&mut self, ui: &Ui, rect: Rect, area: Rect, font: &FontId, scheme: &Scheme) {
+        let p = ui.painter().with_clip_rect(rect);
+        let ground = color(scheme.bg);
+        p.rect_filled(rect, CornerRadius::ZERO, ground);
+        let cell = self.metrics.cell;
+        let cols = self.size.0;
+        // Prima tutti gli sfondi: una lettera che sporge non viene tagliata dalla riga dopo.
+        for (y, row) in self.cells.chunks(cols).enumerate() {
+            let mut x = 0;
+            while x < row.len() {
+                let bg = row[x].look.bg;
+                let start = x;
+                while x < row.len() && row[x].look.bg == bg {
+                    x += 1;
+                }
+                if bg != ground {
+                    let top = area.min + vec2(start as f32 * cell.x, y as f32 * cell.y);
+                    p.rect_filled(Rect::from_min_size(top, vec2((x - start) as f32 * cell.x, cell.y)), CornerRadius::ZERO, bg);
+                }
+            }
+        }
+        let fits = &mut self.metrics.fits;
+        let mut regular = |c: char| {
+            (' '..='~').contains(&c)
+                || *fits.entry(c).or_insert_with(|| ui.ctx().fonts_mut(|f| (f.glyph_width(font, c) - cell.x).abs() < 0.02))
+        };
+        let format = |l: Look| TextFormat {
+            font_id: font.clone(),
+            color: l.fg,
+            italics: l.italic,
+            underline: if l.underline { Stroke::new(1.0_f32, l.fg) } else { Stroke::NONE },
+            strikethrough: if l.strike { Stroke::new(1.0_f32, l.fg) } else { Stroke::NONE },
+            ..Default::default()
+        };
+        for (y, row) in self.cells.chunks(cols).enumerate() {
+            let pos = |x: usize| area.min + vec2(x as f32 * cell.x, y as f32 * cell.y);
+            let blank = |c: &Cell| c.c == ' ' && !c.look.underline && !c.look.strike;
+            let mut x = 0;
+            while x < row.len() {
+                if blank(&row[x]) {
+                    x += 1;
+                    continue;
+                }
+                let c = row[x];
+                if let Some(shapes) = blocks(c.c, Rect::from_min_size(pos(x), cell), c.look.fg, ui.ctx().pixels_per_point()) {
+                    p.extend(shapes);
+                    x += 1;
+                    continue;
+                }
+                if c.wide || !regular(c.c) {
+                    // Glifo di un altro font: sta nella sua cella, senza spostare la riga.
+                    let g = p.layout_job(LayoutJob::single_section(c.c.to_string(), format(c.look)));
+                    let room = cell.x * if c.wide { 2.0 } else { 1.0 };
+                    let at = pos(x) + vec2(((room - g.size().x) / 2.0).max(0.0), (cell.y - g.size().y) / 2.0);
+                    p.galley(at, g, c.look.fg);
+                    x += 1;
+                    continue;
+                }
+                let start = x;
+                let mut job = LayoutJob::default();
+                job.wrap.max_width = f32::INFINITY;
+                while x < row.len() && !row[x].wide && regular(row[x].c) && !drawn(row[x].c) {
+                    let look = row[x].look;
+                    let mut text = String::new();
+                    while x < row.len()
+                        && !row[x].wide
+                        && regular(row[x].c)
+                        && !drawn(row[x].c)
+                        && (Look { bg: look.bg, bold: look.bold, ..row[x].look }) == look
+                    {
+                        text.push(row[x].c);
+                        x += 1;
+                    }
+                    // Uno spazio non mostra il suo colore: la coda vuota della riga non si compone.
+                    if row[x..].iter().all(blank) && !look.underline && !look.strike {
+                        text.truncate(text.trim_end().len());
+                    }
+                    job.append(&text, 0.0, format(look));
+                    if row[x..].iter().all(blank) {
+                        break;
+                    }
+                }
+                let g = p.layout_job(job);
+                p.galley(pos(start), g, Color32::WHITE);
+            }
+            // Il font incluso non ha il grassetto: si ripassa il testo appena spostato.
+            let mut x = 0;
+            while x < row.len() {
+                let look = row[x].look;
+                let start = x;
+                let mut text = String::new();
+                while x < row.len() && row[x].look == look && look.bold && !row[x].wide && regular(row[x].c) && !drawn(row[x].c) {
+                    text.push(row[x].c);
+                    x += 1;
+                }
+                if text.trim_end().is_empty() {
+                    x = x.max(start + 1);
+                    continue;
+                }
+                let thin = Look { underline: false, strike: false, ..look };
+                let g = p.layout_job(LayoutJob::single_section(text, format(thin)));
+                p.galley(pos(start) + vec2(font.size * 0.045, 0.0), g, look.fg);
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_cursor(&self, ui: &Ui, r: Rect, shape: CursorShape, live: bool, c: Color32, font: &FontId, at: Point<usize>, scheme: &Scheme) {
+        let p = ui.painter();
+        match shape {
+            _ if !live => drop(p.rect_stroke(r, CornerRadius::ZERO, Stroke::new(1.0_f32, c), StrokeKind::Inside)),
+            CursorShape::Beam => drop(p.rect_filled(Rect::from_min_size(r.min, vec2(2.0, r.height())), 0, c)),
+            CursorShape::Underline => drop(p.rect_filled(Rect::from_min_max(pos2(r.min.x, r.max.y - 2.0), r.max), 0, c)),
+            CursorShape::HollowBlock => drop(p.rect_stroke(r, 0, Stroke::new(1.0_f32, c), StrokeKind::Inside)),
+            _ => {
+                p.rect_filled(r, 0, c);
+                if let Some(cell) = self.cells.get(at.line * self.size.0 + at.column.0).filter(|c| c.c != ' ') {
+                    let fg = color(scheme.bg);
+                    let g = p.layout_no_wrap(cell.c.to_string(), font.clone(), fg);
+                    p.galley(r.min + vec2(0.0, (r.height() - g.size().y) / 2.0), g, fg);
+                }
+            }
+        }
+    }
+
+    fn cell_at(&self, area: Rect, at: Pos2) -> (Point<usize>, Side) {
+        let v = (at - area.min).max(egui::Vec2::ZERO);
+        let x = v.x / self.metrics.cell.x;
+        let col = (x as usize).min(self.size.0 - 1);
+        let line = ((v.y / self.metrics.cell.y) as usize).min(self.size.1 - 1);
+        let side = if x.fract() > 0.5 || x as usize > col { Side::Right } else { Side::Left };
+        (Point::new(line, Column(col)), side)
+    }
+
+    fn pointer(&mut self, ui: &Ui, resp: &egui::Response, area: Rect, s: &Session, set: &Settings, out: &mut Vec<Out>) {
+        let events = ui.input(|i| i.events.clone());
+        let mut t = s.screen.lock();
+        let mode = *t.mode();
+        let touch = cfg!(target_os = "android") && !self.touch_select;
+        let mods = ui.input(|i| i.modifiers);
+        let mouse = mode.intersects(TermMode::MOUSE_MODE) && !mods.shift && !touch;
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(if mouse { egui::CursorIcon::Default } else { egui::CursorIcon::Text });
+        }
+
+        if touch && resp.dragged() {
+            self.wheel += resp.drag_delta().y / self.metrics.cell.y;
+        }
+        let mut ticks = 0.0;
+        for e in &events {
+            match e {
+                Event::MouseWheel { unit, delta, .. } if resp.hovered() => {
+                    ticks += match unit {
+                        MouseWheelUnit::Line => delta.y * 3.0,
+                        MouseWheelUnit::Point => delta.y / self.metrics.cell.y,
+                        MouseWheelUnit::Page => delta.y * self.size.1 as f32,
+                    }
+                }
+                Event::PointerButton { pos, button, pressed, .. } if mouse || self.reported.is_some() => {
+                    let code = match button {
+                        PointerButton::Primary => 0,
+                        PointerButton::Middle => 1,
+                        PointerButton::Secondary => 2,
+                        _ => continue,
+                    };
+                    let (at, _) = self.cell_at(area, *pos);
+                    if *pressed && resp.contains_pointer() {
+                        self.reported = Some((code, at));
+                        s.shared.input(report(mode, code, at, true));
+                    } else if !pressed && self.reported.take().is_some() {
+                        s.shared.input(report(mode, code, at, false));
+                    }
+                }
+                Event::PointerMoved(pos) if mouse => {
+                    let (at, _) = self.cell_at(area, *pos);
+                    match &mut self.reported {
+                        Some((code, last)) if *last != at && mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) => {
+                            *last = at;
+                            s.shared.input(report(mode, *code + 32, at, true));
+                        }
+                        None if mode.contains(TermMode::MOUSE_MOTION) && resp.hovered() => {
+                            s.shared.input(report(mode, 35, at, true));
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.wheel += ticks;
+        let lines = self.wheel.trunc();
+        self.wheel -= lines;
+        let lines = lines as i32;
+        if lines != 0 {
+            let at = ui.input(|i| i.pointer.latest_pos()).map(|p| self.cell_at(area, p).0).unwrap_or(Point::new(0, Column(0)));
+            if mouse {
+                for _ in 0..(lines.unsigned_abs() / 3).max(1) {
+                    s.shared.input(report(mode, if lines > 0 { 64 } else { 65 }, at, true));
+                }
+            } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+                let key: &[u8] = match (lines > 0, mode.contains(TermMode::APP_CURSOR)) {
+                    (true, true) => b"\x1bOA",
+                    (true, false) => b"\x1b[A",
+                    (false, true) => b"\x1bOB",
+                    (false, false) => b"\x1b[B",
+                };
+                s.shared.input(key.repeat(lines.unsigned_abs() as usize));
+            } else {
+                t.scroll_display(Scroll::Delta(lines));
+            }
+        }
+        if mouse || touch {
+            return;
+        }
+
+        let off = t.grid().display_offset();
+        if let Some(pos) = resp.interact_pointer_pos() {
+            let (at, side) = self.cell_at(area, pos);
+            let point = viewport_to_point(off, at);
+            if resp.triple_clicked() {
+                t.selection = Some(Selection::new(SelectionType::Lines, point, side));
+            } else if resp.double_clicked() {
+                t.selection = Some(Selection::new(SelectionType::Semantic, point, side));
+            } else if resp.clicked() {
+                t.selection = None;
+                if mods.command && let Some(url) = link_at(&t, point) {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                }
+            } else if resp.drag_started_by(PointerButton::Primary) {
+                // Dal punto della pressione: quando egui dichiara il trascinamento il puntatore
+                // ha già fatto qualche pixel, e si perderebbe la prima lettera.
+                let from = ui.input(|i| i.pointer.press_origin()).unwrap_or(pos);
+                let (at, side) = self.cell_at(area, from);
+                let kind = if mods.alt { SelectionType::Block } else { SelectionType::Simple };
+                t.selection = Some(Selection::new(kind, viewport_to_point(off, at), side));
+                self.selecting = true;
+            }
+            if self.selecting && resp.dragged_by(PointerButton::Primary) {
+                // Oltre il bordo si scorre, così la selezione può superare lo schermo.
+                let over = if pos.y < area.top() { 1 } else if pos.y > area.bottom() { -1 } else { 0 };
+                if over != 0 {
+                    t.scroll_display(Scroll::Delta(over));
+                    ui.ctx().request_repaint_after(Duration::from_millis(40));
+                }
+                let point = viewport_to_point(t.grid().display_offset(), at);
+                if let Some(sel) = &mut t.selection {
+                    sel.update(point, side);
+                }
+            }
+        }
+        let ended = std::mem::take(&mut self.selecting) && resp.drag_stopped();
+        self.selecting = !ended && resp.dragged();
+        if set.copy_on_select
+            && (ended || resp.double_clicked() || resp.triple_clicked())
+            && let Some(text) = t.selection_to_string().filter(|t| !t.is_empty())
+        {
+            ui.ctx().copy_text(text);
+        }
+        drop(t);
+        if set.right_click_paste && resp.secondary_clicked() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+            ui.ctx().request_repaint();
+        }
+        // Su X11 il tasto centrale incolla la selezione primaria.
+        for e in events {
+            if let Event::MiddleClickPaste { pos, text } = e
+                && area.contains(pos)
+            {
+                out.push(Out::Paste(text));
+            }
+        }
+    }
+
+    fn keyboard(&mut self, ui: &Ui, s: &Session, out: &mut Vec<Out>) {
+        let mode = *s.screen.lock().mode();
+        let open = s.shared.status() == Status::Open;
+        let mut bytes: Vec<u8> = vec![];
+        let events = ui.input(|i| i.events.clone());
+        let alt = ui.input(|i| i.modifiers.alt) && !cfg!(target_os = "macos");
+        for e in events {
+            match e {
+                Event::Key { key, pressed: true, modifiers: m, .. } => {
+                    if !open {
+                        if key == Key::Enter && matches!(s.shared.status(), Status::Closed(_)) {
+                            out.push(Out::Reconnect);
+                            return;
+                        }
+                        continue;
+                    }
+                    if m.shift && matches!(key, Key::PageUp | Key::PageDown) && !mode.contains(TermMode::ALT_SCREEN) {
+                        s.screen.lock().scroll_display(if key == Key::PageUp { Scroll::PageUp } else { Scroll::PageDown });
+                        continue;
+                    }
+                    if m.mac_cmd {
+                        continue;
+                    }
+                    if m.is_none() && matches!(key, Key::ArrowRight | Key::End) && !self.ghost.is_empty() {
+                        let g = std::mem::take(&mut self.ghost);
+                        self.wrote(&g);
+                        bytes.extend(g.bytes());
+                        continue;
+                    }
+                    if let Some(b) = keys::encode(key, m, mode, s.profile.backspace_h) {
+                        match key {
+                            Key::Enter => self.entered(s, out),
+                            // Riga abbandonata o cancellata: la prossima ricomincia dal prompt.
+                            Key::C | Key::D | Key::G | Key::L if m.ctrl => self.typing = None,
+                            // Da qui la riga la cambia la shell: vale quello che mostra.
+                            _ => {
+                                self.begin(s);
+                                if let Some(t) = &mut self.typing {
+                                    t.tail.clear();
+                                }
+                            }
+                        }
+                        bytes.extend(b);
+                    }
+                }
+                Event::Text(t) | Event::Ime(ImeEvent::Commit(t)) if open => {
+                    if std::mem::take(&mut self.sticky_ctrl)
+                        && let Some(b) = t.chars().next().map(|c| c.to_ascii_uppercase().to_string()).and_then(|c| Key::from_name(&c)).and_then(keys::control)
+                    {
+                        bytes.push(b);
+                        continue;
+                    }
+                    if alt {
+                        bytes.push(0x1b);
+                    } else {
+                        self.begin(s);
+                        self.wrote(t.as_str());
+                    }
+                    bytes.extend(t.replace('\n', "\r").bytes());
+                }
+                Event::Copy | Event::Cut => self.copy(ui.ctx(), s),
+                Event::Paste(t) => out.push(Out::Paste(t)),
+                Event::WindowFocused(on) if mode.contains(TermMode::FOCUS_IN_OUT) => {
+                    bytes.extend(if on { b"\x1b[I" } else { b"\x1b[O" });
+                }
+                _ => {}
+            }
+        }
+        if !bytes.is_empty() {
+            self.type_bytes(s, bytes);
+        }
+    }
+
+    /// Scrivere riporta in fondo e toglie la selezione, come in ogni terminale.
+    pub fn type_bytes(&mut self, s: &Session, bytes: Vec<u8>) {
+        {
+            let mut t = s.screen.lock();
+            t.scroll_display(Scroll::Bottom);
+            t.selection = None;
+        }
+        s.shared.input(bytes);
+    }
+
+    pub fn copy(&self, ctx: &egui::Context, s: &Session) {
+        if let Some(t) = s.screen.lock().selection_to_string().filter(|t| !t.is_empty()) {
+            ctx.copy_text(t);
+        }
+    }
+
+    pub fn select_all(&self, s: &Session) {
+        let mut t = s.screen.lock();
+        let (top, bottom, last) = (t.topmost_line(), t.bottommost_line(), t.last_column());
+        let mut sel = Selection::new(SelectionType::Simple, Point::new(top, Column(0)), Side::Left);
+        sel.update(Point::new(bottom, last), Side::Right);
+        t.selection = Some(sel);
+    }
+
+    pub fn clear_history(&self, s: &Session) {
+        s.screen.lock().grid_mut().clear_history();
+    }
+
+    /// Cerca verso l'alto (o il basso) a partire dalla selezione corrente. Testo letterale.
+    pub fn search(&mut self, s: &Session, up: bool) {
+        let Some(f) = &mut self.find else { return };
+        f.missing = false;
+        if f.text.is_empty() {
+            return;
+        }
+        let mut pattern = String::new();
+        for c in f.text.chars() {
+            if !c.is_alphanumeric() && c.is_ascii() && c != ' ' {
+                pattern.push('\\');
+            }
+            pattern.push(c);
+        }
+        if !f.text.chars().any(char::is_uppercase) {
+            pattern.insert_str(0, "(?i)");
+        }
+        let Ok(mut re) = RegexSearch::new(&pattern) else { return };
+        let mut t = s.screen.lock();
+        let range = t.selection.as_ref().and_then(|x| x.to_range(&*t));
+        let (dir, from) = if up {
+            let end = Point::new(t.bottommost_line(), t.last_column());
+            (Direction::Left, range.map_or(end, |r| step(&*t, r.start, -1)))
+        } else {
+            let start = Point::new(t.topmost_line(), Column(0));
+            (Direction::Right, range.map_or(start, |r| step(&*t, r.end, 1)))
+        };
+        match t.search_next(&mut re, from, dir, Side::Left, None) {
+            Some(m) => {
+                let mut sel = Selection::new(SelectionType::Simple, *m.start(), Side::Left);
+                sel.update(*m.end(), Side::Right);
+                t.scroll_to_point(*m.start());
+                t.selection = Some(sel);
+            }
+            None => f.missing = true,
+        }
+    }
+}
+
+/// La cella precedente o successiva, ricominciando dall'altro capo.
+fn step(t: &impl Dimensions, p: Point, by: i32) -> Point {
+    let (top, bottom, last) = (t.topmost_line(), t.bottommost_line(), t.last_column());
+    match (by < 0, p.column.0) {
+        (true, 0) if p.line <= top => Point::new(bottom, last),
+        (true, 0) => Point::new(p.line - 1, last),
+        (true, c) => Point::new(p.line, Column(c - 1)),
+        (false, c) if c >= last.0 && p.line >= bottom => Point::new(top, Column(0)),
+        (false, c) if c >= last.0 => Point::new(p.line + 1, Column(0)),
+        (false, c) => Point::new(p.line, Column(c + 1)),
+    }
+}
+
+fn report(mode: TermMode, code: u8, at: Point<usize>, pressed: bool) -> Vec<u8> {
+    let (x, y) = (at.column.0 + 1, at.line + 1);
+    if mode.contains(TermMode::SGR_MOUSE) {
+        return format!("\x1b[<{code};{x};{y}{}", if pressed { 'M' } else { 'm' }).into_bytes();
+    }
+    // Il vecchio formato non sa descrivere le celle oltre la 223.
+    if x > 223 || y > 223 {
+        return vec![];
+    }
+    vec![0x1b, b'[', b'M', 32 + if pressed { code } else { 3 }, 32 + x as u8, 32 + y as u8]
+}
+
+fn link_at(t: &alacritty_terminal::Term<crate::term::Proxy>, at: Point) -> Option<String> {
+    let web = |u: &str| u.starts_with("https://") || u.starts_with("http://");
+    if let Some(h) = t.grid()[at].hyperlink() {
+        return Some(h.uri().to_string()).filter(|u| web(u));
+    }
+    // Un indirizzo lungo continua sulle righe a capo automatico.
+    let (from, to): (Point, Point) = (t.line_search_left(at), t.line_search_right(at));
+    let (mut text, mut index, mut p) = (String::new(), None, from);
+    while p <= to {
+        if p == at {
+            index = Some(text.len());
+        }
+        text.push(t.grid()[p].c);
+        if p.column >= t.last_column() {
+            p = Point::new(p.line + 1, Column(0));
+        } else {
+            p.column += 1;
+        }
+        if p.line > Line(t.screen_lines() as i32 - 1) {
+            break;
+        }
+    }
+    find_url(&text, index?)
+}
+
+fn find_url(text: &str, index: usize) -> Option<String> {
+    let stop = |c: char| c.is_whitespace() || c.is_control() || "\"'<>`|{}\\^".contains(c);
+    for (start, _) in text.match_indices("http") {
+        let rest = &text[start..];
+        if !(rest.starts_with("http://") || rest.starts_with("https://")) {
+            continue;
+        }
+        let mut url = &rest[..rest.find(stop).unwrap_or(rest.len())];
+        // La punteggiatura in coda è della frase; una parentesi chiusa è dell'URL solo se lì si è aperta.
+        while let Some(c) = url.chars().next_back() {
+            let extra = |open: char| url.matches(c).count() > url.matches(open).count();
+            if ".,;:!?".contains(c) || (c == ')' && extra('(')) || (c == ']' && extra('[')) {
+                url = &url[..url.len() - c.len_utf8()];
+            } else {
+                break;
+            }
+        }
+        if (start..start + url.len()).contains(&index) {
+            return Some(url.into());
+        }
+    }
+    None
+}
+
+/// Blocchi e linee dei riquadri si disegnano: così combaciano fra una riga e l'altra.
+fn drawn(c: char) -> bool {
+    ('\u{2580}'..='\u{2590}').contains(&c) || arms(c).is_some()
+}
+
+/// Braccia di una linea: sinistra, destra, su, giù. 1 sottile, 2 spessa.
+fn arms(c: char) -> Option<[u8; 4]> {
+    Some(match c {
+        '─' => [1, 1, 0, 0],
+        '━' => [2, 2, 0, 0],
+        '│' => [0, 0, 1, 1],
+        '┃' => [0, 0, 2, 2],
+        '┌' | '╭' => [0, 1, 0, 1],
+        '┐' | '╮' => [1, 0, 0, 1],
+        '└' | '╰' => [0, 1, 1, 0],
+        '┘' | '╯' => [1, 0, 1, 0],
+        '├' => [0, 1, 1, 1],
+        '┤' => [1, 0, 1, 1],
+        '┬' => [1, 1, 0, 1],
+        '┴' => [1, 1, 1, 0],
+        '┼' => [1, 1, 1, 1],
+        _ => return None,
+    })
+}
+
+fn blocks(c: char, r: Rect, fg: Color32, ppp: f32) -> Option<Vec<egui::Shape>> {
+    let fill = |r: Rect, c: Color32| egui::Shape::rect_filled(r, CornerRadius::ZERO, c);
+    let part = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        Rect::from_min_max(r.min + vec2(r.width() * x0, r.height() * y0), r.min + vec2(r.width() * x1, r.height() * y1))
+    };
+    if let Some([l, rt, u, d]) = arms(c) {
+        let snap = |v: f32| (v * ppp).round() / ppp;
+        let thin = (r.width() * ppp / 8.0).round().max(1.0) / ppp;
+        let w = |a: u8| thin * f32::from(a);
+        let mid = pos2(snap(r.center().x - thin / 2.0), snap(r.center().y - thin / 2.0));
+        let mut v = vec![];
+        if l + rt > 0 {
+            let t = w(l.max(rt));
+            let x0 = if l > 0 { r.left() } else { mid.x };
+            let x1 = if rt > 0 { r.right() } else { mid.x + thin };
+            v.push(fill(Rect::from_min_max(pos2(x0, mid.y), pos2(x1, mid.y + t)), fg));
+        }
+        if u + d > 0 {
+            let t = w(u.max(d));
+            let y0 = if u > 0 { r.top() } else { mid.y };
+            let y1 = if d > 0 { r.bottom() } else { mid.y + thin };
+            v.push(fill(Rect::from_min_max(pos2(mid.x, y0), pos2(mid.x + t, y1)), fg));
+        }
+        return Some(v);
+    }
+    let n = c as u32;
+    let area = match n {
+        0x2580 => part(0.0, 0.0, 1.0, 0.5),
+        0x2581..=0x2588 => part(0.0, 1.0 - (n - 0x2580) as f32 / 8.0, 1.0, 1.0),
+        0x2589..=0x258F => part(0.0, 0.0, 1.0 - (n - 0x2588) as f32 / 8.0, 1.0),
+        0x2590 => part(0.5, 0.0, 1.0, 1.0),
+        _ => return None,
+    };
+    Some(vec![fill(area, fg)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn urls() {
+        let t = "vedi (https://zaick.net/a_(b)?q=1). fine";
+        assert_eq!(find_url(t, 10).as_deref(), Some("https://zaick.net/a_(b)?q=1"));
+        assert_eq!(find_url(t, 0), None);
+        assert_eq!(find_url("https://a.it, x", 3).as_deref(), Some("https://a.it"));
+        assert_eq!(find_url("file:///etc/passwd", 3), None);
+    }
+
+    #[test]
+    fn mouse_reports() {
+        let at = Point::new(4, Column(9));
+        assert_eq!(report(TermMode::SGR_MOUSE, 0, at, false), b"\x1b[<0;10;5m");
+        assert_eq!(report(TermMode::empty(), 0, at, true), [0x1b, b'[', b'M', 32, 42, 37]);
+        assert!(report(TermMode::empty(), 0, Point::new(4, Column(300)), true).is_empty());
+    }
+}

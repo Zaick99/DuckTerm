@@ -1,0 +1,110 @@
+//! Le icone da mettere davanti a una scheda: un atlante solo, bianco, colorato mentre si disegna.
+
+use std::sync::OnceLock;
+
+use eframe::egui::{self, Color32, Rect, ScrollArea, Sense, TextureHandle, Ui, pos2, vec2};
+
+use crate::duck::{self, Palette};
+
+/// Generati da `tools/make_glyphs.py`, nello stesso ordine.
+const LIST: &str = include_str!("icons.txt");
+const COLS: usize = 16;
+
+pub struct Glyph {
+    pub id: &'static str,
+    pub title: &'static str,
+    colour: Color32,
+    section: &'static str,
+}
+
+pub fn all() -> &'static [Glyph] {
+    static ALL: OnceLock<Vec<Glyph>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut section = "";
+        let mut out = vec![];
+        for l in LIST.lines() {
+            if let Some(s) = l.strip_prefix('@') {
+                section = s;
+            } else if let [id, title, hex] = l.split('|').collect::<Vec<_>>()[..] {
+                let v = u32::from_str_radix(hex, 16).unwrap_or(0xFF_FF_FF);
+                out.push(Glyph { id, title, colour: Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8), section });
+            }
+        }
+        out
+    })
+}
+
+fn sheet(ctx: &egui::Context) -> &'static TextureHandle {
+    static SHEET: OnceLock<TextureHandle> = OnceLock::new();
+    SHEET.get_or_init(|| {
+        let i = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icons.png")).expect("atlante nell'eseguibile");
+        let img = egui::ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.rgba);
+        let opt = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+        ctx.load_texture("icone", img, opt)
+    })
+}
+
+/// Il colore del marchio, schiarito o scurito quanto basta per leggersi sul tema in uso.
+fn readable(c: Color32, dark: bool) -> Color32 {
+    let luma = (0.299 * f32::from(c.r()) + 0.587 * f32::from(c.g()) + 0.114 * f32::from(c.b())) / 255.0;
+    let (to, t) = if dark { (Color32::WHITE, (0.52 - luma) / (1.0 - luma).max(0.01)) } else { (Color32::BLACK, 1.0 - 0.5 / luma.max(0.01)) };
+    c.lerp_to_gamma(to, t.clamp(0.0, 1.0))
+}
+
+/// Disegna l'icona; `false` se il nome non esiste (più) o è vuoto.
+pub fn paint(ui: &Ui, id: &str, r: Rect) -> bool {
+    paint_on(ui.painter(), id, r)
+}
+
+pub fn paint_on(on: &egui::Painter, id: &str, r: Rect) -> bool {
+    let Some(i) = all().iter().position(|g| g.id == id) else { return false };
+    let rows = all().len().div_ceil(COLS);
+    let (w, h) = (1.0 / COLS as f32, 1.0 / rows as f32);
+    let uv = Rect::from_min_size(pos2((i % COLS) as f32 * w, (i / COLS) as f32 * h), vec2(w, h));
+    let dark = on.ctx().global_style().visuals.dark_mode;
+    on.image(sheet(on.ctx()).id(), r, uv, readable(all()[i].colour, dark));
+    true
+}
+
+/// La griglia con cui sceglierla. Torna l'icona premuta; vuota è «nessuna».
+pub fn pick(ui: &mut Ui, p: &Palette, filter: &str, current: &str) -> Option<&'static str> {
+    let mut chosen = None;
+    let needle = filter.trim().to_lowercase();
+    let hits: Vec<&Glyph> =
+        all().iter().filter(|g| [g.id, g.title, g.section].iter().any(|s| s.to_lowercase().contains(&needle))).collect();
+    ScrollArea::vertical().max_height(340.0).min_scrolled_height(340.0_f32.min(ui.available_height())).auto_shrink([false, true]).show(ui, |ui| {
+        if hits.is_empty() {
+            duck::caption(ui, p, "Nessuna icona con questo nome.");
+        }
+        for part in hits.chunk_by(|a, b| a.section == b.section) {
+            duck::caption(ui, p, part[0].section);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                for g in part {
+                    let (r, resp) = ui.allocate_exact_size(vec2(38.0, 38.0), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, g.title));
+                    let bg = if g.id == current { p.accent_soft } else if resp.hovered() { p.bg_hover } else { Color32::TRANSPARENT };
+                    ui.painter().rect_filled(r, duck::ROW, bg);
+                    paint(ui, g.id, r.shrink(7.0));
+                    if resp.on_hover_text(g.title).clicked() {
+                        chosen = Some(g.id);
+                    }
+                }
+            });
+            ui.add_space(4.0);
+        }
+    });
+    chosen
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn atlas_matches_the_list() {
+        let i = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icons.png")).unwrap();
+        let n = super::all().len();
+        assert_eq!((i.width as usize, i.height as usize), (super::COLS * 64, n.div_ceil(super::COLS) * 64));
+        let ids: std::collections::HashSet<_> = super::all().iter().map(|g| g.id).collect();
+        assert_eq!(ids.len(), n);
+    }
+}

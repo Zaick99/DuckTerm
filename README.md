@@ -1,1 +1,229 @@
-# DuckTerm
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-light.png">
+  <img src="assets/logo.png" alt="DuckTerm" width="420">
+</picture>
+
+**A fast terminal for SSH, Telnet, serial and local shells, with every connection in a post-quantum vault.**
+Drag a tab to split the window, group machines and run one command on all of
+them: only the ones that have something to say answer.
+For Windows, macOS, Linux and Android.
+
+[![Latest release](https://img.shields.io/github/v/release/Zaick99/DuckTerm?style=flat-square&label=release&color=f5a524)](https://github.com/Zaick99/DuckTerm/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Zaick99/DuckTerm/total?style=flat-square&label=downloads&color=2ea043)](https://github.com/Zaick99/DuckTerm/releases)
+![Platforms](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-0078d4?style=flat-square)
+![Rust](https://img.shields.io/badge/Rust-2024-b7410e?style=flat-square)
+[![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
+
+[**Download**](https://github.com/Zaick99/DuckTerm/releases/latest) ·
+[Dragging](#everything-by-dragging) ·
+[Groups](#groups) ·
+[Console](#the-console) ·
+[Connections](#connections) ·
+[Encryption](#encryption) ·
+[Building](#building) ·
+[Changelog](CHANGELOG.md)
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/panes-dark.png">
+  <img src="assets/readme/panes-light.png" alt="Ten simulated switches in one window, four, three and three, with the common shell of the group below: the filter Solo errori lists the error lines of all of them, each with the name of its machine, and the input box suggests the rest of a command used before" width="900">
+</picture>
+
+</div>
+
+> The interface is in Italian. Labels are quoted here exactly as they appear on
+> screen. The pictures are real screenshots, taken on simulated switches.
+
+DuckTerm starts from the ideas of [Tabby](https://github.com/Eugeny/tabby),
+rewritten from scratch in Rust with the simplicity of PuTTY: one executable, one
+window, no web engine inside.
+
+---
+
+## Download
+
+| File | What it is |
+|---|---|
+| [`DuckTerm.exe`](https://github.com/Zaick99/DuckTerm/releases/latest) | Windows 10 or 11, 64-bit; portable, nothing to install |
+| `DuckTerm-arm64.exe` | the same, for Windows on ARM |
+| `DuckTerm-<version>-macos.dmg` | macOS 11 or later, Apple silicon and Intel |
+| `DuckTerm-<version>-linux-amd64.deb`, `-arm64.deb` | Debian, Ubuntu and derivatives |
+| `DuckTerm-<version>-linux-*.tar.gz` | any other Linux with X11 or Wayland |
+| `DuckTerm-<version>-android.apk` | Android 8 or later |
+
+Nothing is signed with a commercial certificate: SmartScreen and Gatekeeper warn on
+the first run. The SHA-256 of every file is in `SHA256SUMS.txt`, next to the downloads.
+
+---
+
+## Everything by dragging
+
+**No key combination to learn.** Take a tab, or the title of a pane, and put it where
+you want it; the place it will take lights up before you let go.
+
+| Drag | Onto | What happens |
+|---|---|---|
+| a tab | another place in the bar | the tabs change order |
+| a tab | the side of a terminal | the window splits on that side, as many times as you like |
+| the title of a pane | another pane | it moves to that side; on the centre, the two swap |
+| the title of a pane | the edge of the window | it takes the whole side |
+| the title of a pane | the bar | it becomes a tab again |
+| a line between two panes | anywhere | one grows, the other shrinks; a double click makes them equal |
+| a tab or a pane | the tab of a group | the session joins the group |
+| a saved connection | a pane, the bar, another group | it opens there, or changes group |
+
+Holding a tab over another one for half a second opens that one, to drop it inside.
+**Esc** leaves everything as it was. The square in the title enlarges a pane to the whole
+window and back. On a phone, sliding along the bar scrolls it: pull the tab down to move it.
+
+---
+
+## Groups
+
+**One command, every machine, only the useful answers.** Give the same **Gruppo** to several
+connections, press **Apri tutte** and type in the common shell. The command runs in the real
+session of each machine, and **Solo con riscontro** shows only the ones that found
+something: `show mac address-table address 0011.22aa.bbcc` answers with the one switch that
+has it, `find / -name app.conf` with the servers that have the file.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/group-dark.png">
+  <img src="assets/readme/group-light.png" alt="The common shell of a group of ten machines as one console: every line starts with the name of the machine that wrote it, and addresses, interfaces and errors are coloured" width="900">
+</picture>
+
+- **All the consoles at once.** Opening a group lays its machines out in a grid, ten of them as
+  4 + 3 + 3, with the common shell below; the text shrinks to keep 80 columns. **Schede** gives
+  each console its own tab back, **Griglia** gathers them again.
+- **Every line says who wrote it.** The answers are one plain console, with the name of the machine
+  in front; a click on the name goes to its session.
+- **Solo errori** collects the error lines of every machine in one list, Cisco messages of severity
+  0 to 3 included.
+- **It waits for the prompt**, so a long `apt update` shows its state machine by machine, and ends
+  as done or **con errori** when the output says so.
+- **Pagers go on by themselves** (`--More--`), and a question such as the `sudo` password is
+  answered once for everybody.
+- **Commands that can do damage ask first**: `reload`, `rm -rf`, `write erase` and the like.
+- **Disconnetti** closes the sessions and keeps the tabs; **Ricollega** brings all of them back
+  with one click. They are new sessions: what was running in the old ones is gone.
+
+---
+
+## The console
+
+- **Text you can scan.** IP and MAC addresses, interfaces, paths, good and bad outcomes get a
+  colour as they appear. DuckTerm does it on the screen, so it works on a switch as on a server, with
+  nothing installed there; what a program has already coloured stays as it is.
+- **Commands complete themselves from what you have already typed**: first on the same machine, then
+  in its group, then everywhere. The right arrow, or a click, accepts. Passwords are not
+  echoed and so are never recorded; a command that starts with a space is not either.
+- **The fastest shell for this computer** opens by default under **Locale**: `bash` on Linux, `zsh` on macOS,
+  `cmd` on Windows. The others found on the machine are one menu away.
+
+The wheel at the bottom left opens **Impostazioni**: theme, colours, font, shell, suggestions,
+groups, copy and paste, and the vault, all in one page.
+
+---
+
+## Connections
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/connections-dark.png">
+  <img src="assets/readme/connections-light.png" alt="The connection window: on the left the saved connections with their icons, divided by group, on the right the few fields of an SSH connection" width="900">
+</picture>
+
+| | |
+|---|---|
+| **SSH** | password, private key, agent, keyboard-interactive; jump hosts; local, remote and dynamic forwarding; **Post-quantum** in the status bar when the key exchange is |
+| **Telnet**, **TCP** | with login scripts: wait for a text, send a line |
+| **Seriale** | speed, bits, parity and flow control (not on Android) |
+| **Locale** | a shell of this computer, or any program |
+
+**240 icons** of systems, network brands and applications tell tabs apart at a glance: **Icona** in
+the connection window, or a right click on the tab. **Importa da ~/.ssh/config**, in the
+menu **Connessioni**, brings in the hosts you already have.
+
+What Tabby has and DuckTerm does not: SFTP, X11 and agent forwarding, Zmodem, plugins,
+HTTP proxies, import of Tabby or PuTTY sessions.
+
+---
+
+## Encryption
+
+**The saved connections, passwords included, are in a vault that opens with one password.**
+
+| Step | With |
+|---|---|
+| password → key | Argon2id |
+| vault key | ML-KEM-1024 **and** X25519, a new exchange at every save |
+| contents | XChaCha20-Poly1305, which also reveals any change |
+
+**What post-quantum means here.** Whoever copies `vault.duck` alone cannot open it, today or
+with a quantum computer. Whoever copies `key.duck` **too** is stopped only by your password and by
+the cost of Argon2id: choose a long one. There is no recovery for a forgotten password.
+
+On the network, SSH proposes `mlkem768x25519-sha256` first; **Altre opzioni** can refuse
+servers without a post-quantum exchange. Telnet and raw TCP are not encrypted at all.
+
+| File | Contents |
+|---|---|
+| `vault.duck` | the connections, encrypted |
+| `key.duck` | the vault keys, encrypted with the password |
+| `history.duck` | the commands to suggest, encrypted with the same keys |
+| `known_hosts.json` | the fingerprints of the servers, with the host names hashed |
+| `settings.json` | theme, font size and other preferences, in clear |
+
+They are in `%APPDATA%\duck\DuckTerm`, `~/.config/duck/DuckTerm` or
+`~/Library/Application Support/duck/DuckTerm`; `DUCKTERM_HOME` moves them.
+
+---
+
+## Building
+
+Requires stable Rust; on Linux also `libudev-dev`.
+
+```bash
+cargo test
+cargo build --release
+packaging/linux/build.sh     # .deb and .tar.gz
+packaging/macos/build.sh     # .dmg, on a Mac with both targets built
+android/build.sh             # .apk, with the Android SDK, the NDK, Gradle and cargo-ndk
+```
+
+GitHub Actions does the same for every platform when the version in `Cargo.toml` changes.
+With the secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and
+`ANDROID_KEY_ALIAS` every APK has the same signature; without them the key is thrown away, and
+a new version installs only after removing the old one.
+
+---
+
+## Project layout
+
+```
+src/app.rs, src/app/panes.rs   the window, tabs, panes and everything that is dragged
+src/layout.rs                  how panes divide a window
+src/group.rs, src/capture.rs   the common shell, and reading an answer up to the prompt
+src/session/                   SSH, Telnet, TCP, serial and local shells
+src/view.rs, src/term.rs       drawing the terminal and its keyboard
+src/tint.rs, src/history.rs    the colours of the text and the commands to suggest
+src/vault.rs                   the encrypted vault
+tests/                         SSH and groups against a real sshd
+android/, packaging/           the packages of every platform
+tools/                         draws the icons
+```
+
+---
+
+## A note on use
+
+DuckTerm types commands on real machines, on many at once if you ask it to. Use it on
+systems you manage, or where you are authorised.
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE). Colour schemes come from Tabby; brands and icons belong to
+their owners: [third-party notices](THIRD-PARTY-NOTICES.md).

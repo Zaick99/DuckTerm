@@ -1,0 +1,413 @@
+//! Cattura di un comando dentro una sessione interattiva, e lettura del risultato.
+//!
+//! Non si usa un canale `exec`: uno switch perderebbe `enable`, un server perderebbe `sudo` e
+//! la cartella corrente. Si osserva invece la sessione: la risposta è completa quando torna
+//! il prompt che c'era prima.
+
+use std::time::{Duration, Instant};
+
+use alacritty_terminal::event::VoidListener;
+use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::index::{Column, Line};
+use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::term::{Config, Term, TermMode};
+use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+
+use crate::term::Size;
+
+/// Oltre, si tengono le ultime: basta per leggere e non per riempire la memoria con 50 host.
+const HISTORY: usize = 5000;
+const PROMPT_ENDS: &str = "#$>%❯»";
+
+pub struct Capture {
+    term: Term<VoidListener>,
+    parser: Processor<StdSyncHandler>,
+    prompt: String,
+    last: Instant,
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub enum Step {
+    Running,
+    /// Ferma su una riga che non è il prompt: probabilmente aspetta una risposta.
+    Waiting(String),
+    /// Un paginatore (`--More--`): serve uno spazio per proseguire.
+    Pager,
+    Done,
+}
+
+pub fn is_prompt(line: &str) -> bool {
+    line.trim_end().ends_with(|c| PROMPT_ENDS.contains(c))
+}
+
+/// Risalendo dal cursore, l'ultima riga che comincia con `prompt` e finisce con `tail`: un
+/// comando la cui eco è arrivata dopo l'Invio.
+pub fn echoed<T>(t: &Term<T>, prompt: &str, tail: &str) -> Option<String> {
+    let mut l = t.grid().cursor.point.line;
+    let top = t.topmost_line().max(l - 300);
+    while l >= top {
+        let mut from = l;
+        while from > top && wraps(t, from - 1) {
+            from -= 1;
+        }
+        let mut s = String::new();
+        let mut k = from;
+        while k <= l {
+            push(t, k, t.columns(), &mut s);
+            k += 1;
+        }
+        if let Some(c) = s.trim_end().strip_prefix(prompt).filter(|c| c.ends_with(tail)) {
+            return Some(c.into());
+        }
+        l = from - 1;
+    }
+    None
+}
+
+/// La riga su cui sta il cursore, fino al cursore, e tutto ciò che la precede sullo stesso
+/// a capo automatico.
+pub fn cursor_line<T>(t: &Term<T>) -> String {
+    let at = t.grid().cursor.point;
+    let mut top = at.line;
+    while top > t.topmost_line() && wraps(t, top - 1) {
+        top -= 1;
+    }
+    let mut s = String::new();
+    let mut l = top;
+    while l <= at.line {
+        let end = if l == at.line { at.column.0 } else { t.columns() };
+        push(t, l, end, &mut s);
+        l += 1;
+    }
+    s
+}
+
+fn wraps<T>(t: &Term<T>, l: Line) -> bool {
+    t.grid()[l][t.last_column()].flags.contains(Flags::WRAPLINE)
+}
+
+fn push<T>(t: &Term<T>, l: Line, end: usize, s: &mut String) {
+    for c in 0..end {
+        let cell = &t.grid()[l][Column(c)];
+        if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+            s.push(if cell.c.is_control() { ' ' } else { cell.c });
+            s.extend(cell.zerowidth().unwrap_or_default());
+        }
+    }
+}
+
+impl Capture {
+    /// `prompt`: la riga del cursore prima di inviare il comando. Si riscrive all'inizio, così
+    /// l'eco va a capo negli stessi punti in cui ci va sullo schermo vero.
+    pub fn new(prompt: String, cols: usize) -> Self {
+        let size = Size { cols: cols.max(2), rows: 24 };
+        let mut c = Capture {
+            term: Term::new(Config { scrolling_history: HISTORY, ..Default::default() }, &size, VoidListener),
+            parser: Processor::new(),
+            prompt,
+            last: Instant::now(),
+        };
+        let p = c.prompt.clone();
+        c.parser.advance(&mut c.term, p.as_bytes());
+        c
+    }
+
+    pub fn feed(&mut self, bytes: &[u8]) {
+        self.parser.advance(&mut self.term, bytes);
+        self.last = Instant::now();
+    }
+
+    /// Dopo una risposta il silenzio ricomincia da zero.
+    pub fn touch(&mut self) {
+        self.last = Instant::now();
+    }
+
+    pub fn quiet(&self) -> Duration {
+        self.last.elapsed()
+    }
+
+    pub fn step(&self) -> Step {
+        self.step_after(self.quiet())
+    }
+
+    fn step_after(&self, quiet: Duration) -> Step {
+        let line = cursor_line(&self.term);
+        let now = line.trim();
+        if self.term.mode().contains(TermMode::ALT_SCREEN) {
+            return if quiet > Duration::from_secs(2) { Step::Waiting("programma a tutto schermo".into()) } else { Step::Running };
+        }
+        if quiet < Duration::from_millis(60) {
+            return Step::Running;
+        }
+        let low = now.to_lowercase();
+        if low.len() < 60 && (low.contains("--more--") || low.contains("-- more --") || low.contains("<--- more --->") || low.contains("---(more")) {
+            return Step::Pager;
+        }
+        // Finché il cursore sta sulla riga del comando, la risposta non è cominciata.
+        let started = self.term.history_size() > 0 || self.echo_end() < self.term.grid().cursor.point.line;
+        let before = self.prompt.trim();
+        if started && !before.is_empty() && now == before {
+            return Step::Done;
+        }
+        // Il prompt può cambiare: `cd`, `configure terminal`, un orologio.
+        let end = now.chars().next_back();
+        let alike = end.is_some_and(|c| PROMPT_ENDS.contains(c) && before.ends_with(c));
+        if started && alike && quiet > Duration::from_millis(1200) {
+            return Step::Done;
+        }
+        if quiet > Duration::from_secs(2) {
+            if started && before.is_empty() {
+                return Step::Done;
+            }
+            if started && !now.is_empty() {
+                return Step::Waiting(now.chars().take(80).collect());
+            }
+        }
+        Step::Running
+    }
+
+    /// L'ultima riga occupata dall'eco del comando.
+    fn echo_end(&self) -> Line {
+        let mut l = self.term.topmost_line();
+        while l < self.term.bottommost_line() && wraps(&self.term, l) {
+            l += 1;
+        }
+        l
+    }
+
+    /// Le ultime righe, a comando ancora in corso.
+    pub fn tail(&self) -> String {
+        let t = &self.term;
+        let cursor = t.grid().cursor.point.line;
+        let mut l: Line = (cursor - 6_i32).max(self.echo_end() + 1);
+        let mut out = vec![];
+        while l <= cursor {
+            let mut s = String::new();
+            push(t, l, t.columns(), &mut s);
+            if !s.trim().is_empty() {
+                out.push(s.trim_end().to_string());
+            }
+            l += 1;
+        }
+        out.split_off(out.len().saturating_sub(4)).join("\n")
+    }
+
+    /// La risposta, senza l'eco del comando e senza il prompt finale.
+    pub fn text(&self, done: bool) -> String {
+        let t = &self.term;
+        let cursor = t.grid().cursor.point.line;
+        let cut = t.history_size() >= HISTORY;
+        let mut l = if cut { t.topmost_line() } else { self.echo_end() + 1 };
+        let (mut out, mut line): (Vec<String>, _) = (vec![], String::new());
+        while l <= cursor {
+            push(t, l, t.columns(), &mut line);
+            if !wraps(t, l) || l == cursor {
+                out.push(line.trim_end().to_string());
+                line.clear();
+            }
+            l += 1;
+        }
+        if done {
+            out.pop();
+        }
+        while out.last().is_some_and(String::is_empty) {
+            out.pop();
+        }
+        let skip = out.iter().take_while(|l| l.is_empty()).count();
+        let mut s = out.split_off(skip).join("\n");
+        if cut {
+            s.insert_str(0, "… (solo le ultime 5000 righe)\n");
+        }
+        s
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Outcome {
+    Hit,
+    Nothing,
+    Error,
+}
+
+/// Una risposta contiene qualcosa, o solo l'intestazione di una tabella vuota?
+pub fn judge(command: &str, text: &str) -> Outcome {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let error = lines.iter().any(|l| is_error(l));
+    let useful: Vec<&&str> = lines.iter().filter(|l| !is_error(l) && !is_none(l)).collect();
+    let rule = |l: &str| l.chars().all(|c| "-=+| ".contains(c));
+    // Dopo l'ultima riga di trattini cominciano i dati: se non ce ne sono, la tabella è vuota.
+    let rows = match useful.iter().rposition(|l| rule(l)) {
+        Some(i) => &useful[i + 1..],
+        None => &useful[..],
+    };
+    let hit = match address(command) {
+        // Si è cercato un indirizzo: conta solo chi lo nomina, qualunque sia il formato.
+        Some(a) => rows.iter().any(|l| mentions(l, &a)),
+        None => !rows.is_empty(),
+    };
+    // Un gestore di pacchetti scrive molto anche quando fallisce: lì il testo non è un successo.
+    // Un singolo «permesso negato» in mezzo a una ricerca riuscita, invece, non la annulla.
+    let last = lines.len().saturating_sub(3);
+    if address(command).is_none() && lines.iter().enumerate().any(|(i, l)| fatal(l, i >= last)) {
+        return Outcome::Error;
+    }
+    match (hit, error) {
+        (true, _) => Outcome::Hit,
+        (false, true) => Outcome::Error,
+        (false, false) => Outcome::Nothing,
+    }
+}
+
+fn fatal(l: &str, at_end: bool) -> bool {
+    if is_none(l) {
+        return false;
+    }
+    let start = |k: &[&str]| k.iter().any(|s| l.starts_with(s));
+    start(&["E: ", "Err:", "% ", "fatal: ", "dpkg: error"])
+        || (at_end && start(&["error:", "Error:", "ERROR:", "Errore:", "FAILED", "Failed to "]))
+}
+
+pub fn is_error(l: &str) -> bool {
+    let t = l.trim().to_lowercase();
+    let start = ["% ", "%error", "error:", "error ", "e: ", "err:", "fatal:", "fatal error", "errore:", "failed", "syntax error"];
+    let inside = [
+        "command not found", "comando non trovato", "permission denied", "permesso negato", "no such file or directory", "file o directory non esistente",
+        "invalid input detected", "unknown command", "incomplete command", "ambiguous command", "operation not permitted", ": not found",
+        "connection refused", "is not recognized as", "non è riconosciuto come",
+    ];
+    (start.iter().any(|s| t.starts_with(s)) || inside.iter().any(|s| t.contains(s))) && !is_none(l)
+}
+
+fn is_none(l: &str) -> bool {
+    let t = l.trim().trim_start_matches('%').trim().to_lowercase();
+    let start = [
+        "no entries", "no matching", "no match", "no results", "no mac address", "no such entry", "no entry", "not found", "nothing found", "nessun",
+        "address not found", "unable to locate mac",
+    ];
+    start.iter().any(|s| t.starts_with(s))
+        || (t.starts_with("total") && t.rsplit([':', '=', ' ']).next() == Some("0"))
+        || ["0 matches", "0 entries", "0 results", "0 rows"].iter().any(|s| t.starts_with(s))
+}
+
+#[derive(Debug, PartialEq)]
+enum Address {
+    Mac(String),
+    Ip(String),
+}
+
+fn hex_only(s: &str) -> String {
+    s.chars().filter(char::is_ascii_hexdigit).collect::<String>().to_lowercase()
+}
+
+fn mac(token: &str) -> Option<String> {
+    let sep = token.contains(['.', ':', '-']);
+    let clean = token.chars().all(|c| c.is_ascii_hexdigit() || ".:-".contains(c));
+    let hex = hex_only(token);
+    (sep && clean && hex.len() == 12 && token.len() <= 17).then_some(hex)
+}
+
+fn tokens(s: &str) -> impl Iterator<Item = &str> {
+    s.split(|c: char| c.is_whitespace() || "\"'(),;[]|=".contains(c)).filter(|t| !t.is_empty())
+}
+
+fn address(command: &str) -> Option<Address> {
+    tokens(command).find_map(|t| mac(t).map(Address::Mac).or_else(|| t.parse::<std::net::IpAddr>().ok().map(|_| Address::Ip(t.to_lowercase()))))
+}
+
+fn mentions(line: &str, a: &Address) -> bool {
+    match a {
+        Address::Mac(m) => tokens(line).any(|t| mac(t).as_ref() == Some(m)),
+        Address::Ip(ip) => {
+            // 10.0.0.1 non deve combaciare con 10.0.0.12 o 110.0.0.1.
+            let l = line.to_lowercase();
+            l.match_indices(ip.as_str()).any(|(i, _)| {
+                let part = |c: char| c.is_ascii_digit();
+                !l[..i].ends_with(part) && !l[i + ip.len()..].starts_with(part)
+            })
+        }
+    }
+}
+
+/// Comandi che su molte macchine insieme meritano una conferma.
+pub fn risky(command: &str) -> bool {
+    let words: Vec<String> = command.split(|c: char| c.is_whitespace() || ";|&".contains(c)).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+    let bare = |w: &String| w.rsplit('/').next().unwrap_or("").to_string();
+    words.iter().enumerate().any(|(i, w)| {
+        let b = bare(w);
+        ["reload", "reboot", "shutdown", "poweroff", "halt", "mkfs", "dd", "rm", "del", "erase", "format", "write", "wipefs", "init"].contains(&b.as_str())
+            && (b != "init" || words.get(i + 1).is_some_and(|n| n == "0" || n == "6"))
+            && (b != "write" || words.get(i + 1).is_some_and(|n| n == "erase"))
+            || b.starts_with("mkfs.")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HEAD: &str = "          Mac Address Table\n-------------------------------------------\n\nVlan    Mac Address       Type        Ports\n----    -----------       --------    -----\n";
+    const CMD: &str = "show mac address-table address 0011.22aa.bbcc";
+
+    #[test]
+    fn cisco_mac_lookup() {
+        assert_eq!(judge(CMD, HEAD), Outcome::Nothing);
+        assert_eq!(judge(CMD, &format!("{HEAD}Total Mac Addresses for this criterion: 0")), Outcome::Nothing);
+        let row = format!("{HEAD}  20    0011.22aa.bbcc    DYNAMIC     Gi1/0/7\nTotal Mac Addresses for this criterion: 1");
+        assert_eq!(judge(CMD, &row), Outcome::Hit);
+        // Stesso indirizzo scritto come vuole un altro produttore.
+        assert_eq!(judge(CMD, "00:11:22:AA:BB:CC  port 7"), Outcome::Hit);
+        assert_eq!(judge(CMD, "% Invalid input detected at '^' marker."), Outcome::Error);
+        assert_eq!(judge(CMD, "% MAC address not in table"), Outcome::Error);
+    }
+
+    #[test]
+    fn files_and_updates() {
+        assert_eq!(judge("find / -name x.conf", ""), Outcome::Nothing);
+        assert_eq!(judge("find / -name x.conf", "find: '/root': Permission denied\n/etc/x.conf"), Outcome::Hit);
+        assert_eq!(judge("ls x", "ls: cannot access 'x': No such file or directory"), Outcome::Error);
+        assert_eq!(judge("apt update", "E: Could not get lock /var/lib/apt/lists/lock"), Outcome::Error);
+        let half = "Reading package lists... Done\nE: Could not get lock /var/lib/apt/lists/lock\nN: Be aware";
+        assert_eq!(judge("apt update", half), Outcome::Error);
+        assert_eq!(judge("grep -r error /var/log", "error: a\nriga\nriga\nriga"), Outcome::Hit);
+        assert_eq!(judge("apt update", "Hit:1 http://archive.ubuntu.com noble InRelease\nAll packages are up to date."), Outcome::Hit);
+        assert_eq!(judge("show arp 10.0.0.1", "Internet 10.0.0.12 - 0011.2233.4455"), Outcome::Nothing);
+    }
+
+    #[test]
+    fn dangerous_commands() {
+        for c in ["sudo rm -rf /tmp/x", "reload", "write erase", "init 0", "/sbin/reboot", "mkfs.ext4 /dev/sdb"] {
+            assert!(risky(c), "{c}");
+        }
+        for c in ["show version", "write memory", "apt update", "grep form x", "systemctl status init"] {
+            assert!(!risky(c), "{c}");
+        }
+    }
+
+    fn cap(prompt: &str, cols: usize, out: &str) -> Capture {
+        let mut c = Capture::new(prompt.into(), cols);
+        c.feed(out.as_bytes());
+        c
+    }
+
+    #[test]
+    fn prompt_ends_the_capture() {
+        let ms = Duration::from_millis;
+        let c = cap("sw1#", 20, "show something very long here\r\nriga uno\r\nriga due\r\nsw1#");
+        assert_eq!(c.step_after(ms(100)), Step::Done);
+        assert_eq!(c.text(true), "riga uno\nriga due");
+        // Solo l'eco, anche a capo: non è finita.
+        assert_eq!(cap("sw1#", 20, "show something very long here").step_after(ms(100)), Step::Running);
+        assert_eq!(cap("sw1#", 80, "").step_after(ms(500)), Step::Running);
+        assert_eq!(cap("sw1#", 80, "show run\r\na\r\n --More-- ").step_after(ms(100)), Step::Pager);
+        assert_eq!(cap("u@h:~$ ", 80, "sudo x\r\n[sudo] password for u: ").step_after(ms(2500)), Step::Waiting("[sudo] password for u:".into()));
+        let cd = cap("u@h:~$ ", 80, "cd /etc\r\nu@h:/etc$ ");
+        assert_eq!((cd.step_after(ms(100)), cd.step_after(ms(1300))), (Step::Running, Step::Done));
+        assert_eq!(cd.text(true), "");
+    }
+
+    #[test]
+    fn progress_bars_and_pagers_leave_no_trace() {
+        let c = cap("$ ", 80, "apt\r\n10%\r50%\r100% fatto\r\n --More-- \r          \rfine\r\n$ ");
+        assert_eq!(c.text(true), "100% fatto\nfine");
+    }
+}

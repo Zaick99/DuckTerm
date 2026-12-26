@@ -13,12 +13,13 @@ use alacritty_terminal::term::search::RegexSearch;
 use alacritty_terminal::term::{TermMode, viewport_to_point};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 use eframe::egui::text::{LayoutJob, TextFormat};
-use eframe::egui::{self, Color32, CornerRadius, Event, FontId, Id, ImeEvent, Key, MouseWheelUnit, PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use eframe::egui::{self, Color32, CornerRadius, Event, FontFamily, FontId, Id, ImeEvent, Key, MouseWheelUnit, PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::keys;
 use crate::model::Settings;
 use crate::schemes::{self, Scheme};
 use crate::capture;
+use crate::duck;
 use crate::history::{self, History};
 use crate::session::Session;
 use crate::term::{Size, Status};
@@ -418,13 +419,14 @@ impl View {
                 }
             }
         }
+        let path = color(schemes::dim(scheme.ansi[NamedColor::Cyan as usize]));
         let fits = &mut self.metrics.fits;
         let mut regular = |c: char| {
             (' '..='~').contains(&c)
                 || *fits.entry(c).or_insert_with(|| ui.ctx().fonts_mut(|f| (f.glyph_width(font, c) - cell.x).abs() < 0.02))
         };
         let format = |l: Look| TextFormat {
-            font_id: font.clone(),
+            font_id: if l.bold { FontId::new(font.size, FontFamily::Name(duck::BOLD.into())) } else { font.clone() },
             color: l.fg,
             italics: l.italic,
             underline: if l.underline { Stroke::new(1.0_f32, l.fg) } else { Stroke::NONE },
@@ -434,6 +436,13 @@ impl View {
         for (y, row) in self.cells.chunks(cols).enumerate() {
             let pos = |x: usize| area.min + vec2(x as f32 * cell.x, y as f32 * cell.y);
             let blank = |c: &Cell| c.c == ' ' && !c.look.underline && !c.look.strike;
+            if self.cells.get((y + 1) * cols).is_some_and(|c| c.c == '❯') && row.iter().all(|c| blank(c) || c.look.fg == path) {
+                // Il percorso sopra il prompt: in piccolo, appoggiato in basso.
+                let text: String = row.iter().map(|c| c.c).collect();
+                let g = p.layout_no_wrap(text.trim_end().into(), FontId::monospace(font.size * 0.8), path);
+                p.galley(pos(0) + vec2(0.0, cell.y - g.size().y), g, path);
+                continue;
+            }
             let mut x = 0;
             while x < row.len() {
                 if blank(&row[x]) {
@@ -448,8 +457,16 @@ impl View {
                 }
                 if c.wide || !regular(c.c) {
                     // Glifo di un altro font: sta nella sua cella, senza spostare la riga.
-                    let g = p.layout_job(LayoutJob::single_section(c.c.to_string(), format(c.look)));
-                    let room = cell.x * if c.wide { 2.0 } else { 1.0 };
+                    let mut look = format(c.look);
+                    let mut g = p.layout_job(LayoutJob::single_section(c.c.to_string(), look.clone()));
+                    // Un'icona è più larga di una lettera: se dopo c'è uno spazio usa anche quello.
+                    let icon = ('\u{e000}'..='\u{f8ff}').contains(&c.c) || c.c >= '\u{f0000}';
+                    let two = c.wide || (icon && row.get(x + 1).is_some_and(blank));
+                    let room = cell.x * if two { 2.0 } else { 1.0 };
+                    if icon && g.size().x > room * 0.88 {
+                        look.font_id.size *= room * 0.88 / g.size().x;
+                        g = p.layout_job(LayoutJob::single_section(c.c.to_string(), look));
+                    }
                     let at = pos(x) + vec2(((room - g.size().x) / 2.0).max(0.0), (cell.y - g.size().y) / 2.0);
                     p.galley(at, g, c.look.fg);
                     x += 1;
@@ -465,7 +482,7 @@ impl View {
                         && !row[x].wide
                         && regular(row[x].c)
                         && !drawn(row[x].c)
-                        && (Look { bg: look.bg, bold: look.bold, ..row[x].look }) == look
+                        && (Look { bg: look.bg, ..row[x].look }) == look
                     {
                         text.push(row[x].c);
                         x += 1;
@@ -481,24 +498,6 @@ impl View {
                 }
                 let g = p.layout_job(job);
                 p.galley(pos(start), g, Color32::WHITE);
-            }
-            // Il font incluso non ha il grassetto: si ripassa il testo appena spostato.
-            let mut x = 0;
-            while x < row.len() {
-                let look = row[x].look;
-                let start = x;
-                let mut text = String::new();
-                while x < row.len() && row[x].look == look && look.bold && !row[x].wide && regular(row[x].c) && !drawn(row[x].c) {
-                    text.push(row[x].c);
-                    x += 1;
-                }
-                if text.trim_end().is_empty() {
-                    x = x.max(start + 1);
-                    continue;
-                }
-                let thin = Look { underline: false, strike: false, ..look };
-                let g = p.layout_job(LayoutJob::single_section(text, format(thin)));
-                p.galley(pos(start) + vec2(font.size * 0.045, 0.0), g, look.fg);
             }
         }
     }

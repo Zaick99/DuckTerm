@@ -1,5 +1,5 @@
-//! La grafica: un solo accento, l'arancio Duck, acceso, su neutri freddi. Angoli vivi, filetti al
-//! posto delle ombre, marcatori quadrati; ciò che è attivo ha un filo di luce.
+//! La grafica: nero, o bianco, e un solo accento, l'arancio Duck. Tasti arrotondati, nessuna ombra,
+//! pochi filetti; ciò che è attivo ha un filo di luce.
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Margin, Response, RichText, Sense, Stroke, TextStyle, Theme, Ui, Vec2, vec2,
@@ -9,8 +9,6 @@ use eframe::egui::{
 pub struct Palette {
     pub accent: Color32,
     pub accent_dark: Color32,
-    /// L'altro capo della sfumatura dell'accento.
-    pub accent_far: Color32,
     /// L'accento quando è testo: sul bianco quello pieno non si legge.
     pub accent_text: Color32,
     /// Fondo di ciò che è scelto.
@@ -47,23 +45,22 @@ pub fn palette(dark: bool) -> Palette {
         Palette {
             accent: rgb(0xFF7A1A),
             accent_dark: rgb(0xE8640A),
-            accent_far: rgb(0xFFB224),
             accent_text: rgb(0xFF9340),
-            chosen: rgb(0x1E2738),
+            chosen: rgb(0x1F1F1F),
             accent_soft: alpha(rgb(0xFF7A1A), 0x26),
-            on_accent: rgb(0x0A0D13),
-            label: rgb(0xEAF0FA),
-            label_2: rgb(0x9AA7BD),
-            label_3: rgb(0x6E7B92),
-            bg_content: rgb(0x0B0E14),
-            bg_sidebar: rgb(0x0F131B),
-            bg_toolbar: rgb(0x07090E),
-            bg_field: rgb(0x131924),
-            bg_field_alt: rgb(0x0F131B),
-            bg_hover: rgb(0x1A2230),
-            bg_pressed: rgb(0x242E40),
-            separator: rgb(0x1D2534),
-            border: rgb(0x2F3B50),
+            on_accent: rgb(0x000000),
+            label: rgb(0xF2F2F2),
+            label_2: rgb(0xA0A0A0),
+            label_3: rgb(0x7A7A7A),
+            bg_content: rgb(0x000000),
+            bg_sidebar: rgb(0x000000),
+            bg_toolbar: rgb(0x000000),
+            bg_field: rgb(0x0D0D0D),
+            bg_field_alt: rgb(0x0D0D0D),
+            bg_hover: rgb(0x181818),
+            bg_pressed: rgb(0x262626),
+            separator: rgb(0x1C1C1C),
+            border: rgb(0x333333),
             green: rgb(0x2EE6A6),
             red: rgb(0xFF5C7A),
         }
@@ -71,33 +68,32 @@ pub fn palette(dark: bool) -> Palette {
         Palette {
             accent: rgb(0xFF6A00),
             accent_dark: rgb(0xE65C00),
-            accent_far: rgb(0xFF9D1F),
             accent_text: rgb(0xC24A00),
-            chosen: rgb(0xE4EAF5),
+            chosen: rgb(0xEBEBEB),
             accent_soft: alpha(rgb(0xFF6A00), 0x1C),
-            on_accent: rgb(0x0A0D13),
-            label: rgb(0x0B1120),
-            label_2: rgb(0x4F5D75),
-            label_3: rgb(0x75829A),
+            on_accent: rgb(0x000000),
+            label: rgb(0x0A0A0A),
+            label_2: rgb(0x595959),
+            label_3: rgb(0x767676),
             bg_content: rgb(0xFFFFFF),
-            bg_sidebar: rgb(0xF6F8FC),
+            bg_sidebar: rgb(0xFFFFFF),
             bg_toolbar: rgb(0xFFFFFF),
             bg_field: rgb(0xFFFFFF),
-            bg_field_alt: rgb(0xF1F4F9),
-            bg_hover: rgb(0xEEF2F8),
-            bg_pressed: rgb(0xDEE5F0),
-            separator: rgb(0xE2E7F0),
-            border: rgb(0xC3CCDB),
+            bg_field_alt: rgb(0xF5F5F5),
+            bg_hover: rgb(0xF2F2F2),
+            bg_pressed: rgb(0xE0E0E0),
+            separator: rgb(0xE8E8E8),
+            border: rgb(0xC8C8C8),
             green: rgb(0x00A36C),
             red: rgb(0xE0244F),
         }
     }
 }
 
-pub const CONTROL: CornerRadius = CornerRadius::ZERO;
-pub const ROW: CornerRadius = CornerRadius::ZERO;
-pub const FIELD: CornerRadius = CornerRadius::ZERO;
-pub const PANEL: CornerRadius = CornerRadius::ZERO;
+pub const CONTROL: CornerRadius = CornerRadius::same(8);
+pub const ROW: CornerRadius = CornerRadius::same(6);
+pub const FIELD: CornerRadius = CornerRadius::same(8);
+pub const PANEL: CornerRadius = CornerRadius::same(10);
 
 /// La barra in alto: celle alte quanto lei, divise da filetti.
 /// Sul telefono resta alta quanto serve al dito.
@@ -122,7 +118,7 @@ fn style(s: &mut egui::Style, p: &Palette) {
     v.window_fill = p.bg_content;
     v.window_stroke = Stroke::new(1.0_f32, p.border);
     v.window_corner_radius = PANEL;
-    v.menu_corner_radius = CornerRadius::ZERO;
+    v.menu_corner_radius = PANEL;
     v.extreme_bg_color = p.bg_field;
     v.weak_text_color = Some(p.label_3);
     v.selection.bg_fill = p.chosen;
@@ -158,42 +154,50 @@ fn style(s: &mut egui::Style, p: &Palette) {
     s.always_scroll_the_only_direction = true;
 }
 
-/// Il testo dell'interfaccia usa il font del sistema; il terminale tiene Hack, che è dentro
-/// il binario e ha i caratteri per riquadri e prompt.
+/// Il grassetto del terminale.
+pub const BOLD: &str = "mono-bold";
+
+/// Special Gothic per l'interfaccia e Martian Mono per il terminale; i simboli dei prompt e dei
+/// file vengono da Nerd Fonts. Sono dentro l'eseguibile, uguali ovunque.
 fn fonts(ctx: &egui::Context) {
-    const TEXT: &[&str] = &[
-        r"C:\Windows\Fonts\segoeui.ttf",
-        "/System/Library/Fonts/SFNS.ttf",
-        "/system/fonts/Roboto-Regular.ttf",
-        "/usr/share/fonts/opentype/inter/Inter-Regular.otf",
-        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ];
     let mut f = egui::FontDefinitions::default();
-    if let Some(b) = TEXT.iter().find_map(|p| std::fs::read(p).ok()) {
-        f.font_data.insert("duck-text".into(), std::sync::Arc::new(egui::FontData::from_owned(b)));
-        f.families.entry(FontFamily::Proportional).or_default().insert(0, "duck-text".into());
+    let all: [(&str, &'static [u8]); 4] = [
+        ("text", include_bytes!("../assets/fonts/SpecialGothic-Regular.ttf")),
+        ("mono", include_bytes!("../assets/fonts/MartianMono-Regular.ttf")),
+        (BOLD, include_bytes!("../assets/fonts/MartianMono-Bold.ttf")),
+        ("symbols", include_bytes!("../assets/fonts/SymbolsNerdFont-Regular.ttf")),
+    ];
+    for (n, b) in all {
+        f.font_data.insert(n.into(), std::sync::Arc::new(egui::FontData::from_static(b)));
     }
+    let mono = f.families.entry(FontFamily::Monospace).or_default();
+    mono.insert(0, "mono".into());
+    mono.push("symbols".into());
+    let mut bold = mono.clone();
+    bold[0] = BOLD.into();
+    f.families.insert(FontFamily::Name(BOLD.into()), bold);
+    let text = f.families.entry(FontFamily::Proportional).or_default();
+    text.insert(0, "text".into());
+    text.push("symbols".into());
     ctx.set_fonts(f);
 }
 
 /// Bottone pieno, uno per schermata.
 pub fn primary(ui: &mut Ui, p: &Palette, text: &str) -> Response {
-    solid(ui, text, [p.accent, p.accent_far], p.accent_dark, p.on_accent)
+    solid(ui, text, p.accent, p.accent_dark, p.on_accent)
 }
 
 pub fn danger(ui: &mut Ui, p: &Palette, text: &str) -> Response {
     let c = alpha(p.red, 0x2B);
-    solid(ui, text, [c, c], alpha(p.red, 0x59), p.red)
+    solid(ui, text, c, alpha(p.red, 0x59), p.red)
 }
 
-fn solid(ui: &mut Ui, text: &str, fill: [Color32; 2], down: Color32, fg: Color32) -> Response {
+fn solid(ui: &mut Ui, text: &str, fill: Color32, down: Color32, fg: Color32) -> Response {
     let g = ui.painter().layout_no_wrap(text.into(), FontId::proportional(13.0), fg);
     let enabled = ui.is_enabled();
     let (rect, r) = ui.allocate_exact_size(vec2((g.size().x + 28.0).max(96.0), HEIGHT), Sense::click());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
-    let [a, b] = if r.is_pointer_button_down_on() { [down; 2] } else { fill };
-    blend(ui, rect, [a, b, b, a]);
+    ui.painter().rect_filled(rect, CONTROL, if r.is_pointer_button_down_on() { down } else { fill });
     if r.has_focus() {
         ui.painter().rect_stroke(rect, CONTROL, Stroke::new(2.0_f32, fg), egui::StrokeKind::Inside);
     }
@@ -205,10 +209,10 @@ pub fn soft(ui: &mut Ui, text: &str) -> Response {
     ui.add(egui::Button::new(text).min_size(Vec2::new(0.0, HEIGHT)))
 }
 
-/// Rettangolo sfumato: i colori dei quattro angoli, in senso orario da in alto a sinistra.
-fn blend(ui: &Ui, r: egui::Rect, c: [Color32; 4]) {
+/// Rettangolo che sfuma dall'alto al basso.
+fn fade(ui: &Ui, r: egui::Rect, top: Color32, bottom: Color32) {
     let mut m = egui::Mesh::default();
-    for (at, c) in [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].into_iter().zip(c) {
+    for (at, c) in [(r.left_top(), top), (r.right_top(), top), (r.right_bottom(), bottom), (r.left_bottom(), bottom)] {
         m.colored_vertex(at, c);
     }
     m.add_triangle(0, 1, 2);
@@ -216,30 +220,24 @@ fn blend(ui: &Ui, r: egui::Rect, c: [Color32; 4]) {
     ui.painter().add(m);
 }
 
-/// Rettangolo che sfuma dall'alto al basso.
-pub fn fade(ui: &Ui, r: egui::Rect, top: Color32, bottom: Color32) {
-    blend(ui, r, [top, top, bottom, bottom]);
+/// Una scheda o una testata: quella attiva ha in basso un filo acceso e un velo che sfuma.
+pub fn lit(ui: &Ui, p: &Palette, r: egui::Rect, on: bool, hover: bool) {
+    if on {
+        fade(ui, r, alpha(p.accent, 0), alpha(p.accent, 0x1E));
+        ui.painter().rect_filled(r.with_min_y(r.bottom() - 1.5), 0, p.accent);
+    } else if hover {
+        ui.painter().rect_filled(r, 0, p.bg_hover);
+    }
 }
 
-/// Una scheda o una testata: quella attiva ha in basso un filo acceso e il suo alone.
-pub fn lit(ui: &Ui, p: &Palette, r: egui::Rect, on: bool, hover: bool) {
-    let base = if on { p.chosen } else { p.bg_hover };
-    fade(ui, r, alpha(base, 0), if on || hover { base } else { alpha(base, 0x90) });
-    if on {
-        let glow = r.with_min_y(r.bottom() - 12.0);
-        blend(ui, glow, [alpha(p.accent, 0), alpha(p.accent_far, 0), alpha(p.accent_far, 0x3C), alpha(p.accent, 0x3C)]);
-        blend(ui, r.with_min_y(r.bottom() - 2.0), [p.accent, p.accent_far, p.accent_far, p.accent]);
-    }
+/// La barra è alta: le voci dei suoi menu no.
+pub fn menu_padding(ui: &mut Ui) {
+    ui.spacing_mut().interact_size.y = if cfg!(target_os = "android") { 36.0 } else { 26.0 };
 }
 
 /// Il marcatore di stato: un quadratino pieno.
 pub fn mark(ui: &Ui, at: egui::Pos2, size: f32, c: Color32) {
     ui.painter().rect_filled(egui::Rect::from_center_size(at, Vec2::splat(size)), 0, c);
-}
-
-/// Il filetto che chiude una cella della barra.
-pub fn rule(ui: &Ui, p: &Palette, x: f32, y: egui::Rangef) {
-    ui.painter().vline(x, y, Stroke::new(1.0_f32, p.separator));
 }
 
 /// Per le azioni accanto a un testo, dove uno normale sposterebbe la riga.
@@ -261,7 +259,7 @@ pub fn pills(ui: &mut Ui, p: &Palette, labels: &[&str], chosen: &mut usize) -> b
     let id = ui.scope_id().with("pill");
     let at = ui.ctx().animate_value_with_time(id, *chosen as f32, 0.2);
     let pill = egui::Rect::from_min_size(rect.min + vec2(at * step, 0.0), vec2(step, HEIGHT));
-    blend(ui, pill, [p.accent, p.accent_far, p.accent_far, p.accent]);
+    ui.painter().rect_filled(pill, FIELD, p.accent);
     let mut changed = false;
     for (i, l) in labels.iter().enumerate() {
         let cell = egui::Rect::from_min_size(rect.min + vec2(step * i as f32, 0.0), vec2(step, HEIGHT));
@@ -273,9 +271,6 @@ pub fn pills(ui: &mut Ui, p: &Palette, labels: &[&str], chosen: &mut usize) -> b
         }
         let c = if *chosen == i { p.on_accent } else { p.label_2 };
         ui.painter().text(cell.center(), Align2::CENTER_CENTER, l, FontId::proportional(13.0), c);
-        if i > 0 {
-            rule(ui, p, cell.left(), cell.y_range());
-        }
     }
     ui.painter().rect_stroke(rect, FIELD, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
     changed

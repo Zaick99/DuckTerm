@@ -15,7 +15,12 @@ if [ -z "${ANDROID_KEYSTORE:-}" ]; then
     keytool -genkeypair -keystore "$ANDROID_KEYSTORE" -storepass duckterm -keypass duckterm -alias duckterm \
         -keyalg RSA -keysize 3072 -validity 10000 -dname CN=DuckTerm 2>/dev/null
 fi
-gradle -p android --no-daemon -q assembleRelease
+# I depositi Maven ogni tanto rispondono «troppe richieste»: si riprova con calma.
+n=1
+until gradle -p android --no-daemon -q assembleRelease; do
+    [ $n -lt 4 ] || exit 1
+    sleep $((n * 45)); n=$((n + 1))
+done
 mkdir -p dist
 cp android/app/build/outputs/apk/release/app-release.apk "dist/DuckTerm-$v-android.apk"
 [ -z "$key" ] || rm -rf "$key"

@@ -1,16 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1B2030"/><stop offset="1" stop-color="#07090E"/></linearGradient>
-    <linearGradient id="duck" gradientUnits="userSpaceOnUse" x1="90" y1="410" x2="360" y2="110"><stop offset="0" stop-color="#FF4D00"/><stop offset=".55" stop-color="#FF8A00"/><stop offset="1" stop-color="#FFC400"/></linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1A1A1A"/><stop offset="1" stop-color="#000000"/></linearGradient>
   </defs>
   <g id="back">
     <rect x="16" y="16" width="480" height="480" rx="88" fill="url(#tile)"/>
     <rect x="19" y="19" width="474" height="474" rx="85" fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="6"/>
   </g>
-  <!-- a duck whose beak is the prompt and whose eye is the cursor -->
+  <!-- a duck whose beak is the prompt: one colour, and an orange eye -->
   <g>
-    <path d="M84 262H190V196a76 76 0 0 1 152 0V330a70 70 0 0 1-70 70H164a80 80 0 0 1-80-80Z" fill="url(#duck)"/>
-    <path d="M366 132 430 194 366 256" fill="none" stroke="#F4F7FF" stroke-width="36"/>
-    <rect x="252" y="176" width="38" height="38" fill="#0A0D15"/>
+    <path d="M84 262H190V196a76 76 0 0 1 152 0V330a70 70 0 0 1-70 70H164a80 80 0 0 1-80-80Z" fill="#FFF"/>
+    <path d="M364 154 406 196 364 238" fill="none" stroke="#FFF" stroke-width="26"/>
+    <circle cx="272" cy="194" r="21" fill="#FF7A1A"/>
   </g>
 </svg>

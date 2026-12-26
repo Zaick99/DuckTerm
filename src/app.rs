@@ -22,6 +22,7 @@ use crate::vault::{self, Vault};
 use crate::view::{self, Find, Out, View};
 use crate::{schemes, store};
 #[cfg(not(target_os = "android"))]
+use crate::sound::{self, Sound};
 use crate::sshconfig;
 
 pub enum Safe {
@@ -97,6 +98,16 @@ pub struct App {
     /// Il logo sul tema chiaro e su quello scuro: il riquadro è del colore opposto, o non si vedrebbe.
     logo: [egui::TextureHandle; 2],
     title: String,
+    heard: Heard,
+}
+
+/// Ciò che c'era al fotogramma prima: dalle differenze nascono i suoni.
+#[derive(Default)]
+struct Heard {
+    tabs: Vec<u64>,
+    active: usize,
+    open: Vec<u64>,
+    last: Option<Instant>,
 }
 
 /// Cosa chiede la finestra di connessione.
@@ -158,6 +169,7 @@ impl App {
             grab: true,
             logo: [cc.egui_ctx.load_texture("logo-nero", img(icon()), opt), cc.egui_ctx.load_texture("logo-bianco", img(light), opt)],
             title: String::new(),
+            heard: Heard::default(),
         };
         app.apply_theme(&cc.egui_ctx);
         app.hist.read_shells();
@@ -212,6 +224,8 @@ impl App {
         if p.kind == Kind::Local && p.command.trim().is_empty() {
             p.command.clone_from(&self.set.shell);
         }
+        // Un comando scritto a mano si esegue com'è.
+        p.dressed = self.set.dress && (p.command.trim().is_empty() || local::shells().iter().any(|s| s.1 == p.command));
         let chain = match self.chain(&p) {
             Ok(c) => c,
             Err(e) => return self.info("Salto SSH", e),
@@ -732,46 +746,84 @@ impl App {
         }
     }
 
-    /// In alto solo le schede e i gruppi aperti.
-    fn top_bar(&mut self, ui: &mut Ui, p: &Palette) {
-        let y = ui.max_rect().y_range();
-        ui.spacing_mut().interact_size.y = duck::BAR;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
-            let room = ui.available_width() - duck::BAR;
-            self.zones.bar = Some(egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), y));
-            ScrollArea::horizontal().max_width(room).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
-                ui.horizontal(|ui| self.tab_strip(ui, p));
-            });
-            flat(ui);
-            if ui.add(Button::new(RichText::new("+").size(18.0)).min_size(egui::Vec2::splat(duck::BAR))).on_hover_text("Nuova connessione").clicked() {
-                self.connect_tab(Kind::Ssh);
-            }
-            duck::rule(ui, p, ui.cursor().left(), y);
-        });
+    /// Al più un suono per volta, il più importante. Scrivere nel terminale resta muto.
+    fn sounds(&mut self, ctx: &Context) {
+        let tabs: Vec<u64> = self.tabs.iter().map(|t| t.id).collect();
+        let far = |t: &&Tab| matches!(&t.page, Page::Term(x) if x.s.profile.kind != Kind::Local && x.s.shared.status() == Status::Open);
+        let open: Vec<u64> = self.tabs.iter().filter(far).map(|t| t.id).collect();
+        let was = std::mem::replace(&mut self.heard, Heard { tabs, active: self.active, open, last: None });
+        let (now, first) = (&mut self.heard, was.tabs.is_empty());
+        now.last = was.last;
+        let click = ctx.output(|o| o.events.iter().any(|e| matches!(e, egui::output::OutputEvent::Clicked(i) if i.role != egui::Role::TextInput && i.role != egui::Role::Label)));
+        let s = if now.open.iter().any(|i| !was.open.contains(i)) {
+            Sound::Connected
+        } else if now.tabs.iter().any(|i| !was.tabs.contains(i)) {
+            Sound::Open
+        } else if was.tabs.iter().any(|i| !now.tabs.contains(i)) {
+            Sound::Close
+        } else if click || now.active != was.active {
+            Sound::Click
+        } else {
+            return;
+        };
+        // Un gruppo di dieci macchine si collega con un suono, non con dieci.
+        let rest = Duration::from_millis(if s == Sound::Connected { 700 } else { 90 });
+        if self.set.sounds && (!first || s == Sound::Connected) && now.last.is_none_or(|t| t.elapsed() > rest) {
+            now.last = Some(Instant::now());
+            sound::play(s);
+        }
     }
 
-    /// In basso a sinistra: impostazioni e menu.
-    fn menus(&mut self, ui: &mut Ui, p: &Palette) {
-        let on = matches!(self.tabs.get(self.active), Some(Tab { page: Page::Settings, .. }));
-        if settings::gear(ui, p, on).clicked() {
-            self.settings_tab();
-        }
-        let narrow = ui.available_width() < 600.0;
-        ui.scope(|ui| {
-            flat(ui);
-            ui.spacing_mut().item_spacing.x = 0.0;
-            if narrow {
-                ui.menu_button("☰", |ui| {
+    /// L'unica barra: il logo, le schede e i gruppi aperti, e a destra menu e impostazioni.
+    fn top_bar(&mut self, ui: &mut Ui, p: &Palette) {
+        let whole = ui.max_rect();
+        self.zones.bar = Some(whole);
+        ui.spacing_mut().interact_size.y = duck::BAR;
+        let cell = egui::Vec2::splat(duck::BAR);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+            ui.add_space(4.0);
+            let on = matches!(self.tabs.get(self.active), Some(Tab { page: Page::Settings, .. }));
+            if settings::gear(ui, p, on).clicked() {
+                self.settings_tab();
+            }
+            ui.scope(|ui| {
+                flat(ui);
+                let b = Button::new(RichText::new("\u{f0c9}").size(14.0).color(p.label_2)).min_size(cell);
+                egui::containers::menu::MenuButton::from_button(b).ui(ui, |ui| {
+                    duck::menu_padding(ui);
                     ui.menu_button("Connessioni", |ui| self.menu_connections(ui));
                     ui.menu_button("Gruppi", |ui| self.menu_groups(ui));
                     ui.menu_button("Modifica", |ui| self.menu_edit(ui));
                 });
-            } else {
-                ui.menu_button("Connessioni", |ui| self.menu_connections(ui));
-                ui.menu_button("Gruppi", |ui| self.menu_groups(ui));
-                ui.menu_button("Modifica", |ui| self.menu_edit(ui));
+            });
+            // L'unica cosa da sapere senza chiederla: questo collegamento non è post-quantum.
+            if let Some(t) = self.term()
+                && t.s.shared.kex().is_some_and(|k| !k.post_quantum)
+                && ui.available_width() > 420.0
+            {
+                duck::chip(ui, "Scambio classico", p.accent)
+                    .on_hover_text("Il server non offre uno scambio post-quantum: il traffico registrato oggi potrebbe essere letto in futuro.");
             }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let (r, logo) = ui.allocate_exact_size(cell + vec2(6.0, 0.0), Sense::click());
+                logo.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Connessioni salvate"));
+                egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, egui::Rect::from_center_size(r.center(), vec2(22.0, 22.0)));
+                if logo.on_hover_text("Connessioni salvate").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    match self.tabs.iter().position(|t| matches!(t.page, Page::Connect(_))) {
+                        Some(i) => self.go(i),
+                        None => self.connect_tab(Kind::Ssh),
+                    }
+                }
+                let room = ui.available_width() - duck::BAR;
+                ScrollArea::horizontal().max_width(room).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+                    ui.horizontal(|ui| self.tab_strip(ui, p));
+                });
+                flat(ui);
+                if ui.add(Button::new(RichText::new("+").size(17.0).color(p.label_2)).min_size(cell)).on_hover_text("Nuova connessione").clicked() {
+                    self.connect_tab(Kind::Ssh);
+                }
+            });
         });
     }
 
@@ -799,15 +851,14 @@ impl App {
             let name = if more > 0 { format!("{} +{more}", panes::cut(&name, 20)) } else { panes::cut(&name, 24) };
             let on = w == current;
             let fg = if on { p.label } else { p.label_2 };
-            let g = ui.painter().layout_no_wrap(name, egui::FontId::proportional(14.0), fg);
+            let g = ui.painter().layout_no_wrap(name, egui::FontId::proportional(13.0), fg);
             let lead = if !badge.is_empty() { 26.0 } else if dot.is_some() { 16.0 } else { 0.0 };
-            let (r, resp) = ui.allocate_exact_size(vec2((g.size().x + lead + 54.0).max(130.0), duck::BAR), Sense::click_and_drag());
+            let (r, resp) = ui.allocate_exact_size(vec2((g.size().x + lead + 48.0).max(84.0), duck::BAR), Sense::click_and_drag());
             self.zones.strip.push((win.id, r));
             let x = egui::Rect::from_center_size(r.right_center() - vec2(18.0, 0.0), vec2(22.0, 24.0));
             let xr = ui.interact(x, ui.scope_id().with(("chiudi", win.id)), Sense::click());
             let hover = resp.hovered() || xr.hovered();
             duck::lit(ui, p, r, on, hover);
-            duck::rule(ui, p, r.right(), r.y_range());
             let icon_at = egui::Rect::from_center_size(r.left_center() + vec2(22.0, 0.0), vec2(18.0, 18.0));
             if !badge.is_empty() {
                 // Su un quadrato del fondo: il colore di un marchio non regge su ogni sfumatura.
@@ -835,6 +886,7 @@ impl App {
                 ui.scroll_with_delta(vec2(resp.drag_delta().x, 0.0));
             }
             if let Page::Term(x) = &t.page {
+                let resp = resp.clone().on_hover_ui(|ui| drop(ui.label(Self::about(x))));
                 resp.context_menu(|ui| {
                     ui.menu_button("Gruppo", |ui| {
                         if ui.radio(x.group.is_empty(), "Nessuno").clicked() {
@@ -883,40 +935,26 @@ impl App {
         }
     }
 
-    fn status_bar(&mut self, ui: &mut Ui, p: &Palette) {
-        ui.horizontal(|ui| {
-            self.menus(ui, p);
-            let Some(t) = self.term() else { return };
-            ui.separator();
-            match t.s.shared.status() {
-                Status::Connecting => duck::chip(ui, "In connessione", p.accent),
-                Status::Open => duck::chip(ui, "Connesso", p.green),
-                Status::Closed(None) => duck::chip(ui, "Chiusa", p.label_3),
-                Status::Closed(Some(_)) => duck::chip(ui, "Interrotta", p.red),
-            };
-            if let Some(k) = t.s.shared.kex() {
-                let tip = format!("Scambio di chiavi: {}\nCifrario: {}", k.name, k.cipher);
-                if k.post_quantum {
-                    duck::chip(ui, "Post-quantum", p.green).on_hover_text(tip);
-                } else {
-                    duck::chip(ui, "Scambio classico", p.accent)
-                        .on_hover_text(format!("{tip}\nIl server non offre uno scambio post-quantum: il traffico registrato oggi potrebbe essere letto in futuro."));
-                }
-            }
-            let q = &t.s.profile;
-            let place = match q.kind {
-                Kind::Local => String::new(),
-                Kind::Serial => format!("{} · {} {}{}{}", q.device, q.baud, q.data_bits, q.parity, q.stop_bits),
-                _ => format!("{}:{}", q.host, q.port),
-            };
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let z = t.s.shared.size();
-                duck::caption(ui, p, &format!("{}×{}", z.num_cols, z.num_lines));
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(egui::Label::new(RichText::new(place).size(11.0).color(p.label_2)).truncate());
-                });
-            });
-        });
+    /// Lo stato di una sessione, per chi si ferma sulla sua scheda.
+    fn about(t: &Term) -> String {
+        let mut out = match t.s.shared.status() {
+            Status::Connecting => "In connessione".to_string(),
+            Status::Open => "Connesso".into(),
+            Status::Closed(None) => "Chiusa".into(),
+            Status::Closed(Some(e)) => format!("Interrotta: {e}"),
+        };
+        let q = &t.s.profile;
+        match q.kind {
+            Kind::Local => {}
+            Kind::Serial => out += &format!("\n{} · {} {}{}{}", q.device, q.baud, q.data_bits, q.parity, q.stop_bits),
+            _ => out += &format!("\n{}:{}", q.host, q.port),
+        }
+        if let Some(k) = t.s.shared.kex() {
+            let how = if k.post_quantum { "post-quantum" } else { "classico" };
+            out += &format!("\nScambio {how}: {}\nCifrario: {}", k.name, k.cipher);
+        }
+        let z = t.s.shared.size();
+        out + &format!("\n{}×{}", z.num_cols, z.num_lines)
     }
 
     // ---- terminale ----
@@ -1456,10 +1494,7 @@ impl eframe::App for App {
             Panel::bottom("tastiera").exact_size(bottom).frame(f).show_separator_line(false).show(ui, |_| {});
         }
         let bar = Frame::new().fill(p.bg_toolbar).inner_margin(Margin::ZERO);
-        Panel::top("barra").exact_size(duck::BAR).frame(bar).show(ui, |ui| self.top_bar(ui, &p));
-        if ui.available_height() > 200.0 {
-            Panel::bottom("piede").frame(Frame::new().fill(p.bg_toolbar).inner_margin(Margin::symmetric(4, 1))).show(ui, |ui| self.status_bar(ui, &p));
-        }
+        Panel::top("barra").exact_size(duck::BAR).frame(bar).show_separator_line(false).show(ui, |ui| self.top_bar(ui, &p));
         CentralPanel::default().frame(Frame::new().fill(p.bg_content)).show(ui, |ui| self.panes(ui, &p));
         self.drag_step(&ctx, &p);
         self.ask(&ctx, &p);
@@ -1495,6 +1530,8 @@ impl eframe::App for App {
         if matches!(self.safe, Safe::Working(_)) {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
+
+        self.sounds(&ctx);
 
         let title = match self.tabs.get(self.active).map(|t| &t.page) {
             Some(Page::Term(t)) => format!("{} — DuckTerm", t.s.shared.title().unwrap_or_else(|| t.s.profile.title())),

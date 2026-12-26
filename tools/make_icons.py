@@ -16,8 +16,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 
 
-# On a dark window the tile turns light and the prompt dark, to stand out; the duck stays.
-LIGHT = {"#1B2030": "#FFFFFF", "#07090E": "#DCE5F3", 'stroke="#fff" stroke-opacity=".1"': 'stroke="#0B1120" stroke-opacity=".14"', "#F4F7FF": "#0B1120"}
+# On a dark window the tile turns white and the duck black, to stand out; the eye stays.
+LIGHT = {"#1A1A1A": "#FFFFFF", "#000000": "#ECECEC", 'stroke="#fff" stroke-opacity=".1"': 'stroke="#000" stroke-opacity=".14"', "#FFF\"": "#000\""}
 
 
 def draw(tile=True, light=False):

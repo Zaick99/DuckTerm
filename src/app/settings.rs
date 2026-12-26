@@ -26,7 +26,7 @@ pub fn gear(ui: &mut Ui, p: &Palette, on: bool) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(size + 8.0, size), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Impostazioni"));
     if resp.hovered() {
-        ui.painter().rect_filled(r, 0, p.bg_hover);
+        ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
     }
     let s = Stroke::new(1.6_f32, if on { p.accent } else if resp.hovered() { p.label } else { p.label_2 });
     let c = r.center();
@@ -83,12 +83,12 @@ fn check(ui: &mut Ui, p: &Palette, on: &mut bool, name: &str, note: &str) {
         }
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, *on, name));
         let k = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
-        ui.painter().rect_filled(r, 0, if *on { p.accent } else { p.bg_pressed });
+        ui.painter().rect_filled(r, 10, if *on { p.accent } else { p.bg_pressed });
         if resp.has_focus() {
-            ui.painter().rect_stroke(r.expand(2.0), 0, Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Outside);
+            ui.painter().rect_stroke(r.expand(2.0), 12, Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Outside);
         }
         let knob = pos2(egui::lerp(r.left() + 10.0..=r.right() - 10.0, k), r.center().y);
-        duck::mark(ui, knob, 14.0, if *on { p.on_accent } else { p.label_2 });
+        ui.painter().circle_filled(knob, 7.0, if *on { p.on_accent } else { p.label_2 });
         resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     });
 }
@@ -186,6 +186,7 @@ impl App {
                 s.font_size = (s.font_size - 1.0).max(7.0);
             }
         });
+        check(ui, p, &mut s.sounds, "Suoni", "Un tocco leggero ai clic, aprendo e chiudendo le schede, quando ci si collega");
         check(ui, p, &mut s.tint, "Colora il testo", "Indirizzi IP e MAC, interfacce, percorsi, esiti ed errori");
     }
 
@@ -206,6 +207,7 @@ impl App {
                 });
             });
         }
+        check(ui, p, &mut s.dress, "Prompt e file con le icone", "Nelle shell di questo computer, dalla prossima che si apre. I tuoi file di configurazione restano come sono");
         row(ui, p, "Righe di storico", "Quante righe si possono scorrere all'indietro, nelle prossime sessioni", |ui| {
             ui.add(DragValue::new(&mut s.scrollback).range(0..=200_000).speed(100));
         });

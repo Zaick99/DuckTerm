@@ -257,7 +257,7 @@ impl App {
                 let q = ui.interact(b, Id::unique((what, id)), Sense::click()).on_hover_text(tip);
                 q.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
                 if q.hovered() {
-                    ui.painter().rect_filled(b, 0, p.bg_pressed);
+                    ui.painter().rect_filled(b.shrink(1.0), 5, p.bg_pressed);
                 }
                 (b.center(), q.clicked())
             };
@@ -314,7 +314,6 @@ impl App {
             unlock: &mut self.unlock,
             unlock_error: &self.unlock_error,
             zones: &mut self.zones.groups,
-            logo: &self.logo[usize::from(ui.visuals().dark_mode)],
         };
         let Page::Connect(f) = &mut self.tabs[i].page else { return };
         match form::show(ui, f, &mut look, grab) {

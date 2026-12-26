@@ -50,6 +50,7 @@ fn main() -> eframe::Result {
             println!("DuckTerm {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
+        Some("--ls") => std::process::exit(duckterm::ls::run(&args[1..])),
         _ => {}
     }
     let open = parse(&args).unwrap_or_else(|e| {

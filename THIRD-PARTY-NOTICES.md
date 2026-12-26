@@ -31,6 +31,11 @@ licence (mostly MIT or Apache-2.0), and the fonts bundled with `epaint_default_f
 Ubuntu (Ubuntu Font Licence), Hack (MIT and Bitstream Vera), Noto Emoji (SIL OFL 1.1) and
 emoji-icon-font (MIT).
 
+The fonts in `assets/fonts` are built into the executables, each with its licence next to it: Special
+Gothic (Copyright 2023 The Special Gothic Project Authors) and Martian Mono (Copyright 2021 The
+Martian Mono Project Authors), reduced to one width, under the SIL Open Font License 1.1; Symbols Nerd Font
+(Copyright (c) 2014 Ryan L McIntyre) under the MIT licence.
+
 The icons for tabs (`assets/icons.png`) are credited one by one in
 [`assets/icons-credits.md`](assets/icons-credits.md). Devicon uses the MIT licence whose text is
 above, Copyright (c) 2015 konpa. Lucide uses this one:

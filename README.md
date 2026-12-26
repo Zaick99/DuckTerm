@@ -28,6 +28,13 @@ For Windows, macOS, Linux and Android.
 <br>
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/shell-dark.png">
+  <img src="assets/readme/shell-light.png" alt="A local shell: one thin bar with the logo, the tab, the menu and the settings, the folder in small above an orange prompt, and the files listed with their icons" width="900">
+</picture>
+
+<br><br>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/panes-dark.png">
   <img src="assets/readme/panes-light.png" alt="Ten simulated switches in one window, four, three and three, with the common shell of the group below: the filter Solo errori lists the error lines of all of them, each with the name of its machine, and the input box suggests the rest of a command used before" width="900">
 </picture>
@@ -121,8 +128,16 @@ has it, `find / -name app.conf` with the servers that have the file.
   echoed and so are never recorded; a command that starts with a space is not either.
 - **The fastest shell for this computer** opens by default under **Locale**: `bash` on Linux, `zsh` on macOS,
   `cmd` on Windows. The others found on the machine are one menu away.
+- **Files with their icons.** In the shells of this computer the prompt is two lines, the folder in
+  small and an orange `❯`, and `ls` draws an icon for every file; `ls` with other options is the
+  usual one. Your own configuration is read first and never modified, a Starship prompt or an `ls` replaced
+  by `eza` or `lsd` is left alone, and one switch turns it all off. On Windows only the prompt changes.
+  The symbols of [Nerd Fonts](https://www.nerdfonts.com) are built in, so the prompts and `eza` of
+  your servers show theirs too.
+- **Soft sounds** on clicks and when a tab opens, closes or connects; typing stays silent, and **Suoni**
+  turns them off. On Linux they need `pw-play`, `paplay` or `aplay`.
 
-The wheel at the bottom left opens **Impostazioni**: theme, colours, font, shell, suggestions,
+The wheel at the top right opens **Impostazioni**: theme, colours, font, shell, suggestions,
 groups, copy and paste, and the vault, all in one page.
 
 ---
@@ -136,14 +151,14 @@ groups, copy and paste, and the vault, all in one page.
 
 | | |
 |---|---|
-| **SSH** | password, private key, agent, keyboard-interactive; jump hosts; local, remote and dynamic forwarding; **Post-quantum** in the status bar when the key exchange is |
+| **SSH** | password, private key, agent, keyboard-interactive; jump hosts; local, remote and dynamic forwarding; the tab says which key exchange is in use, and **Scambio classico** appears in the bar when it is not post-quantum |
 | **Telnet**, **TCP** | with login scripts: wait for a text, send a line |
 | **Seriale** | speed, bits, parity and flow control (not on Android) |
 | **Locale** | a shell of this computer, or any program |
 
 **240 icons** of systems, network brands and applications tell tabs apart at a glance: **Icona** in
 the connection window, or a right click on the tab. **Importa da ~/.ssh/config**, in the
-menu **Connessioni**, brings in the hosts you already have.
+menu **☰ › Connessioni**, brings in the hosts you already have.
 
 What Tabby has and DuckTerm does not: SFTP, X11 and agent forwarding, Zmodem, plugins,
 HTTP proxies, import of Tabby or PuTTY sessions.
@@ -207,6 +222,7 @@ src/layout.rs                  how panes divide a window
 src/group.rs, src/capture.rs   the common shell, and reading an answer up to the prompt
 src/session/                   SSH, Telnet, TCP, serial and local shells
 src/view.rs, src/term.rs       drawing the terminal and its keyboard
+src/session/dress.rs, src/ls.rs the prompt and the file list of the local shells
 src/tint.rs, src/history.rs    the colours of the text and the commands to suggest
 src/vault.rs                   the encrypted vault
 tests/                         SSH and groups against a real sshd
@@ -225,5 +241,6 @@ systems you manage, or where you are authorised.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Colour schemes come from Tabby; brands and icons belong to
+MIT — see [LICENSE](LICENSE). The interface is set in Special Gothic, the terminal in
+Martian Mono. Colour schemes come from Tabby; brands and icons belong to
 their owners: [third-party notices](THIRD-PARTY-NOTICES.md).

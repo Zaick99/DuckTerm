@@ -49,7 +49,6 @@ pub struct Look<'a> {
     pub unlock: &'a mut String,
     pub unlock_error: &'a Option<String>,
     pub zones: &'a mut Vec<GroupZone>,
-    pub logo: &'a egui::TextureHandle,
 }
 
 pub fn show(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
@@ -89,11 +88,6 @@ pub fn show(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want>
 fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
     let p = k.p;
     let mut want = None;
-    ui.horizontal(|ui| {
-        ui.add(egui::Image::new(k.logo).fit_to_exact_size(egui::vec2(34.0, 34.0)));
-        ui.label(RichText::new("DuckTerm").size(17.0).strong());
-    });
-    ui.add_space(6.0);
     duck::caption(ui, p, "Connessioni salvate");
     match k.safe {
         Safe::Open(_) => {}

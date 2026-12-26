@@ -209,6 +209,10 @@ impl Capture {
         }
         if done {
             out.pop();
+            // Un prompt di due righe: sopra a `❯` c'è il percorso, preceduto da una riga vuota.
+            if self.prompt.trim() == "❯" && out.len() > 1 && out[out.len() - 2].is_empty() {
+                out.pop();
+            }
         }
         while out.last().is_some_and(String::is_empty) {
             out.pop();
@@ -347,6 +351,18 @@ mod tests {
 
     const HEAD: &str = "          Mac Address Table\n-------------------------------------------\n\nVlan    Mac Address       Type        Ports\n----    -----------       --------    -----\n";
     const CMD: &str = "show mac address-table address 0011.22aa.bbcc";
+
+    #[test]
+    fn two_line_prompt_is_not_an_answer() {
+        let run = |answer: &str| {
+            let mut c = Capture::new("❯ ".into(), 80);
+            c.feed(format!("comando\r\n{answer}\r\n~/dir\r\n❯ ").as_bytes());
+            assert_eq!(c.step_after(Duration::from_millis(100)), Step::Done);
+            c.text(true)
+        };
+        assert_eq!(run(""), "");
+        assert_eq!(run("uno\r\ndue\r\n"), "uno\ndue");
+    }
 
     #[test]
     fn cisco_mac_lookup() {

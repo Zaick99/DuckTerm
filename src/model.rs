@@ -127,6 +127,9 @@ pub struct Profile {
     pub command: String,
     pub cwd: String,
     pub steps: Vec<Step>,
+    /// La shell locale si apre col prompt e con `ls` di DuckTerm. Si decide aprendola.
+    #[serde(skip)]
+    pub dressed: bool,
 }
 
 impl Default for Profile {
@@ -158,6 +161,7 @@ impl Default for Profile {
             command: String::new(),
             cwd: String::new(),
             steps: vec![],
+            dressed: false,
         }
     }
 }
@@ -254,14 +258,18 @@ pub struct Settings {
     pub shell: String,
     /// Aprendo un gruppo, tutte le sue console insieme.
     pub grid: bool,
+    /// Prompt di due righe e icone dei file nelle shell locali.
+    pub dress: bool,
+    /// Un suono leggero ai clic e quando si apre, si chiude o si collega qualcosa.
+    pub sounds: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            theme: ThemeChoice::System,
+            theme: ThemeChoice::Dark,
             scheme: String::new(),
-            font_size: 14.0,
+            font_size: 13.0,
             scrollback: 10_000,
             copy_on_select: true,
             right_click_paste: true,
@@ -270,6 +278,8 @@ impl Default for Settings {
             suggest: true,
             shell: String::new(),
             grid: true,
+            dress: true,
+            sounds: true,
         }
     }
 }

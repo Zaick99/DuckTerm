@@ -41,6 +41,10 @@ fn spawn(
     if parts.is_empty() {
         parts = shells().first().map(|s| split(&s.1)).unwrap_or_default();
     }
+    let mut env = std::collections::HashMap::new();
+    if p.dressed {
+        super::dress::dress(&mut parts, &mut env);
+    }
     let shell = if parts.is_empty() {
         None
     } else {
@@ -52,10 +56,16 @@ fn spawn(
         shell,
         working_directory: if p.cwd.trim().is_empty() { home } else { Some(p.cwd.trim().into()) }.map(Into::into),
         drain_on_exit: true,
-        ..Default::default()
+        env,
+        #[cfg(windows)]
+        escape_args: false,
     };
     for (k, v) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor"), ("TERM_PROGRAM", "DuckTerm")] {
         opt.env.insert(k.into(), v.into());
+    }
+    // Aperto da un'icona, macOS non dice in che lingua si scrive: senza, i caratteri non ASCII si rompono.
+    if cfg!(target_os = "macos") && ["LC_ALL", "LC_CTYPE", "LANG"].iter().all(|k| std::env::var_os(k).is_none()) {
+        opt.env.insert("LC_CTYPE".into(), "UTF-8".into());
     }
     let pty = tty::new(&opt, size, 0).map_err(|e| format!("Shell non avviata: {e}"))?;
     let pty = Tap { pty, shared: proxy.0.clone() };

@@ -14,6 +14,7 @@ use crate::model::{Kind, Profile, Step};
 use crate::schemes::Scheme;
 use crate::term::{self, Cmd, Screen, Shared, Sink, Status};
 
+mod dress;
 pub mod local;
 #[cfg(not(target_os = "android"))]
 pub mod serial;

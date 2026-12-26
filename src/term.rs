@@ -12,7 +12,7 @@ use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{Config, Osc52, Term};
-use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle, Processor, StdSyncHandler};
 use eframe::egui;
 use tokio::sync::oneshot;
 
@@ -253,7 +253,7 @@ impl Dimensions for Size {
 pub type Screen = Arc<FairMutex<Term<Proxy>>>;
 
 pub fn config(scrollback: usize) -> Config {
-    Config { scrolling_history: scrollback, osc52: Osc52::OnlyCopy, ..Default::default() }
+    Config { scrolling_history: scrollback, osc52: Osc52::OnlyCopy, default_cursor_style: CursorStyle { shape: CursorShape::Beam, blinking: false }, ..Default::default() }
 }
 
 pub fn new(ctx: &egui::Context, scrollback: usize, scheme: Arc<Scheme>) -> (Screen, Arc<Shared>) {

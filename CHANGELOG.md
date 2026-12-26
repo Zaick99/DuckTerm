@@ -2,6 +2,30 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-12-26
+
+**A new look, black or white and little else: one thin bar, files with their icons, rounded buttons, soft sounds.**
+
+### Added
+
+- **Files with their icons.** In the shells of this computer the folder stands in small above an orange
+  `❯`, and `ls` draws an icon for every file. Your own configuration is never modified, and **Prompt e
+  file con le icone** turns it off. On Windows only the prompt changes.
+- **Symbols built in.** The prompts and the `eza` of a remote server show their icons too, with no
+  font to install.
+- **Soft sounds.** A light tap on clicks, and when a tab opens, closes or connects; typing stays
+  silent. **Suoni** turns them off.
+
+### Changed
+
+- **One bar.** The logo on the left, tabs and groups, the menu **☰** and the settings on the right; the
+  bar at the bottom is gone. The state of a session and its encryption are in the tip of its tab, and
+  **Scambio classico** appears in the bar when an SSH connection is not post-quantum.
+- **Pure black, or white.** No blue in the background, rounded buttons, the dark theme by default.
+- **The same fonts on every system.** Special Gothic for the interface, Martian Mono, with a real
+  bold, for the terminal.
+- **A new logo.** One colour, with an orange eye.
+
 ## [0.1.0] - 2026-12-26
 
 **The first release: a fast terminal with groups, panes to drag and a post-quantum vault, for Windows, macOS, Linux and Android.**
@@ -31,4 +55,5 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Light and dark, squared.** The theme follows the system; the terminal has the colour schemes
   of Tabby.
 
+[0.2.0]: https://github.com/Zaick99/DuckTerm/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Zaick99/DuckTerm/releases/tag/v0.1.0

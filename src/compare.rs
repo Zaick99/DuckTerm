@@ -119,7 +119,10 @@ pub fn compare(list: &[(&str, &str)]) -> Compared {
 /// Cosa cambia in `b` rispetto ad `a`. Nulla se hanno poco in comune: allora si legge meglio intera.
 fn changes<'a>(a: &Answer<'a>, b: &Answer<'a>) -> Option<Vec<(Kind, &'a str)>> {
     let pairs = common(&a.keys, &b.keys);
-    if pairs.is_empty() || pairs.len() * 3 < a.keys.len().max(b.keys.len()) {
+    // Una riga vuota ce l'hanno tutti: non fa somigliare niente.
+    let full = |k: &[String]| k.iter().filter(|k| !k.is_empty()).count();
+    let same = pairs.iter().filter(|x| !a.keys[x.0].is_empty()).count();
+    if same == 0 || same * 3 < full(&a.keys).max(full(&b.keys)) {
         return None;
     }
     let mut out: Vec<(Kind, &str)> = vec![];
@@ -229,5 +232,12 @@ mod tests {
         let c = compare(&[("a", &long(100)), ("b", &long(100)), ("c", &long(150))]);
         assert!(c.blocks[1].apart);
         assert_eq!(c.rows.iter().filter(|r| r.block == 1 && r.kind == Kind::More).count(), 40);
+    }
+
+    #[test]
+    fn a_blank_line_is_nothing_in_common() {
+        let c = compare(&[("a", "18291\n"), ("b", "\n1136"), ("c", "\n20615")]);
+        assert!(c.rows.iter().all(|r| r.kind == Kind::Text));
+        assert_eq!(c.odd(), 3);
     }
 }

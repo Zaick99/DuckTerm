@@ -63,8 +63,8 @@ It updates itself, except on Android: there, for now, a new version installs onl
 
 - **SSH** with passwords, keys, agent, jump hosts and port forwarding, and post-quantum key exchange where the server has it.
 - **Telnet, raw TCP and serial** consoles for switches, routers and everything older than you.
-- **Cluster commands**: run `apt update` or `show mac address-table` on a whole group and read who answered what.
-- **SFTP** built in: drag files in, drag files out, or from one server to another.
+- **Cluster commands**: run `apt update` or `show mac address-table` on a whole group and read who answered what, or only where the answers differ.
+- **Files** beside every shell, local ones included: drag them in, out, or from one server to another over SFTP.
 - **Readable output**: IP addresses, interfaces and errors coloured on any device, with nothing to install there.
 - **Import** from OpenSSH, PuTTY and Tabby. **Six languages**, light and dark.
 

@@ -357,7 +357,7 @@ angularmaterial|Angular Material|
 ngrx|NgRx|BA2BD2
 react|React|61DAFB
 redux|Redux|764ABC
-vue|Vue.js|41B883
+vue|Vue.js|
 nuxt|Nuxt|00DC82
 svelte|Svelte|FF3E00
 solid|Solid|2C4F7C

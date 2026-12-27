@@ -137,6 +137,9 @@ what is behind; the text and the bar at the top stay solid. On Linux it needs a 
 - **Hold a word** in the console to select it, slide to extend, then **Copy** or **Paste**. **Two fingers** change the size of the text.
 - **Back** goes up one page; from a console it leaves DuckTerm open behind.
 
+**On iPhone and iPad** a second tap on the console hides the keyboard. There is no local shell and no serial port, and iOS suspends
+an app left in the background: its connections drop and are opened again when you come back.
+
 ## Connections
 
 | | |
@@ -219,6 +222,10 @@ ssh-keygen -Y sign -n duckterm -f duckterm-key SHA256SUMS.txt
 and add `SHA256SUMS.txt.sig` to the files of the release.
 
 ## Packages
+
+**The Windows installer is DuckTerm itself**, under a name that contains *Setup*. It copies the program to
+`%LOCALAPPDATA%\Programs\DuckTerm`, where it can go on updating itself. `DuckTerm-Setup.exe /S` installs without a window,
+`DuckTerm.exe --uninstall /S` removes it; what is in the data folder is never touched.
 
 GitHub Actions builds every platform when the version in `Cargo.toml` changes. With the secrets `ANDROID_KEYSTORE_BASE64`,
 `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS` every APK has the same signature; without them the key is thrown away, and

@@ -2,6 +2,23 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+**An installer for Windows, a window of its own for the Mac download, and a first version for iPhone and iPad.**
+
+### Added
+
+- **An installer for Windows**: `DuckTerm-Setup.exe`, for your user only and with no administrator password. It adds DuckTerm to the
+  Start menu, to the desktop if you want, and to the list of installed apps, from where it is removed. Connections and vault stay.
+  `/S` installs without a window. The portable `DuckTerm.exe` is still there.
+- **iPhone and iPad** (iOS 15+): an unsigned `.ipa`, to be signed with your own Apple ID by a tool such as AltStore or Sideloadly.
+  SSH, Telnet and raw TCP; iOS allows neither a local shell nor serial ports, and closes connections left in the background.
+- **107 more tab icons**, for languages and frameworks: Angular, React, Vue, TypeScript, Java, Kotlin, Spring, Laravel and more.
+
+### Changed
+
+- **The macOS disk image opens on a window drawn for DuckTerm**, with the arrow that shows where to drag the app.
+
 ## [0.3.11] - 2026-12-27
 
 **The common shell says at a glance where a command worked, where it did not, and why.**

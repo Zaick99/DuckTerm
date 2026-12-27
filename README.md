@@ -91,7 +91,7 @@ Stable Rust, plus `libudev-dev` on Linux.
 cargo build --release
 ```
 
-Packages: `packaging/linux/build.sh`, `packaging/macos/build.sh` and `android/build.sh`.
+Packages: `packaging/linux/build.sh`, `packaging/macos/build.sh`, `packaging/ios/build.sh` and `android/build.sh`.
 
 ## License
 

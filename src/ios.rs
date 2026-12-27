@@ -11,7 +11,7 @@ use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSSet, NSString, NSValue};
 use objc2_ui_kit::{
-    NSValueUIGeometryExtensions, UIApplication, UIKey, UIKeyInput, UIKeyModifierFlags, UIKeyboardFrameEndUserInfoKey, UIKeyboardWillChangeFrameNotification, UIPasteboard, UIPress,
+    NSValueUIGeometryExtensions, UIApplication, UIKey, UIKeyInput, UIKeyModifierFlags, UIKeyboardAppearance, UIKeyboardFrameEndUserInfoKey, UIKeyboardWillChangeFrameNotification, UIPasteboard, UIPress,
     UIPressesEvent, UIResponder, UITextAutocapitalizationType, UITextAutocorrectionType, UITextInputTraits, UITextSmartDashesType, UITextSmartQuotesType, UITextSpellCheckingType, UIView, UIWindow,
 };
 
@@ -90,6 +90,12 @@ define_class!(
         #[unsafe(method(smartDashesType))]
         fn dashes(&self) -> UITextSmartDashesType {
             UITextSmartDashesType::No
+        }
+        // Del colore dell'app, che può non essere quello del telefono.
+        #[unsafe(method(keyboardAppearance))]
+        fn appearance(&self) -> UIKeyboardAppearance {
+            let dark = CTX.with_borrow(|c| c.as_ref().is_some_and(|c| c.theme() == eframe::egui::Theme::Dark));
+            if dark { UIKeyboardAppearance::Dark } else { UIKeyboardAppearance::Light }
         }
     }
 

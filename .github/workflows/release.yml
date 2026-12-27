@@ -81,6 +81,12 @@ jobs:
       - run: rustup update stable --no-self-update && rustup default stable && rustup target add x86_64-apple-darwin aarch64-apple-darwin
       - run: cargo build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin
       - run: packaging/macos/build.sh
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: macos, path: dist, if-no-files-found: error }
 

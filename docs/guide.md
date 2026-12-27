@@ -202,8 +202,23 @@ the old one when you close the window, or at once with **Update**. A session is 
 update. The `.deb` asks for the administrator password; on Android the button opens the download page.
 **Automatic updates**, in the settings, turns it off.
 
+**Signed by hand.** With a public key in `assets/signers.pub`, one per line, DuckTerm installs a version only if its
+`SHA256SUMS.txt` was signed with the matching private key, for that very version. The private key never goes to GitHub: whoever
+took over the account could publish a file, not get it installed. A version not signed yet waits. To sign one, after the release is out:
+
+```
+curl -LO https://github.com/Zaick99/DuckTerm/releases/latest/download/SHA256SUMS.txt
+ssh-keygen -Y sign -n duckterm -f duckterm-key SHA256SUMS.txt
+```
+
+and add `SHA256SUMS.txt.sig` to the files of the release.
+
 ## Packages
 
 GitHub Actions builds every platform when the version in `Cargo.toml` changes. With the secrets `ANDROID_KEYSTORE_BASE64`,
 `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS` every APK has the same signature; without them the key is thrown away, and
 a new version installs only after removing the old one, vault included.
+
+On macOS, `APPLE_CERTIFICATE_BASE64` (a *Developer ID Application* certificate, `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`,
+`APPLE_APP_PASSWORD` and `APPLE_TEAM_ID` have the app signed and notarized by Apple, and it opens without questions; without them
+the first launch must be allowed by hand.

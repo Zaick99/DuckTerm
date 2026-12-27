@@ -3,6 +3,7 @@
 //! rinomina, fatta uscendo o riavviando: una sessione aperta non viene mai interrotta da sola.
 
 use crate::lang::tr;
+use crate::tf;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -15,6 +16,10 @@ pub const PAGE: &str = "https://github.com/Zaick99/DuckTerm/releases/latest";
 const EVERY: Duration = Duration::from_secs(24 * 3600);
 /// Nessun pacchetto ci si avvicina: oltre, non è uno dei nostri.
 const LIMIT: u64 = 200 * 1024 * 1024;
+/// Le chiavi pubbliche di chi firma le release, una per riga. Finché il file è vuoto non si chiede la firma.
+const SIGNERS: &str = include_str!("../assets/signers.pub");
+/// Lo scopo scritto nella firma (`ssh-keygen -Y sign -n duckterm`): una fatta per altro non vale.
+const PURPOSE: &str = "duckterm";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Version(u32, u32, u32);
@@ -65,18 +70,20 @@ struct Source {
     latest: String,
     files: String,
     https: bool,
+    signers: String,
 }
 
 fn source() -> Source {
     // Solo nelle build di prova: in quelle pubblicate l'indirizzo non si cambia.
     #[cfg(debug_assertions)]
     if let Ok(u) = std::env::var("DUCKTERM_UPDATE_URL") {
-        return Source { latest: format!("{u}/latest"), files: u, https: false };
+        return Source { latest: format!("{u}/latest"), files: u, https: false, signers: std::env::var("DUCKTERM_UPDATE_KEY").unwrap_or(SIGNERS.into()) };
     }
     Source {
         latest: "https://api.github.com/repos/Zaick99/DuckTerm/releases/latest".into(),
         files: "https://github.com/Zaick99/DuckTerm/releases/download".into(),
         https: true,
+        signers: SIGNERS.into(),
     }
 }
 
@@ -173,6 +180,20 @@ fn expected(sums: &str, name: &str) -> Option<String> {
         let hex = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
         (hex && file.trim_start_matches([' ', '*']) == name).then(|| hash.to_lowercase())
     })
+}
+
+/// L'elenco delle impronte vale solo se l'ha firmato chi ha la chiave, che su GitHub non c'è: chi si
+/// prendesse l'account non potrebbe far installare niente. I nomi dei file dicono la versione, e così
+/// un elenco vero ma vecchio non passa per nuovo.
+fn signed(sums: &str, sig: &str, signers: &str, v: Version) -> Result<(), String> {
+    use russh::keys::ssh_key::{PublicKey, SshSig};
+    let good = SshSig::from_pem(sig.trim()).is_ok_and(|s| signers.lines().filter_map(|l| PublicKey::from_openssh(l.trim()).ok()).any(|k| k.verify(PURPOSE, sums.as_bytes(), &s).is_ok()));
+    if !good {
+        return Err(tr("la firma della versione nuova non è valida: non la installo").into());
+    }
+    let mine = format!("DuckTerm-{v}-");
+    let mut names = sums.lines().filter_map(|l| l.split_whitespace().nth(1)).filter(|n| n.as_bytes().get(9).is_some_and(u8::is_ascii_digit)).peekable();
+    if names.peek().is_some() && names.all(|n| n.starts_with(&mine)) { Ok(()) } else { Err(tr("la firma è di un'altra versione: non la installo").into()) }
 }
 
 fn download(a: &ureq::Agent, url: &str, to: &Path, want: &str) -> Result<(), String> {
@@ -301,7 +322,16 @@ fn look(from: &Source, how: How, mine: Version, dir: &Path, tell: &dyn Fn(State)
     };
     tell(State::Downloading(v));
     let base = format!("{}/v{v}", from.files);
-    let want = expected(&text(&a, &format!("{base}/SHA256SUMS.txt"))?, &name).ok_or(tr("manca l'impronta del file"))?;
+    let sums = text(&a, &format!("{base}/SHA256SUMS.txt"))?;
+    if !from.signers.trim().is_empty() {
+        let sig = match a.get(format!("{base}/SHA256SUMS.txt.sig")).call() {
+            Err(ureq::Error::StatusCode(404)) => return Err(tf!("DuckTerm {} c'è, ma non è ancora firmato: si installa quando lo sarà", v)),
+            Err(e) => return Err(e.to_string()),
+            Ok(mut r) => r.body_mut().with_config().limit(64 * 1024).read_to_string().map_err(|e| e.to_string())?,
+        };
+        signed(&sums, &sig, &from.signers, v)?;
+    }
+    let want = expected(&sums, &name).ok_or(tr("manca l'impronta del file"))?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let got = dir.join(&name);
     download(&a, &format!("{base}/{name}"), &got, &want)?;
@@ -389,6 +419,41 @@ mod tests {
         assert_eq!(expected(&list, "Term.exe"), None);
     }
 
+    /// Una firma fatta davvero con `ssh-keygen`; la chiave privata è stata buttata.
+    #[test]
+    fn signatures_made_by_ssh_keygen() {
+        use russh::keys::ssh_key::{PublicKey, SshSig};
+        let key = PublicKey::from_openssh("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL1TOhH5eE/YzB51RdkR1gNG5P6Xf9BAFlk2Ff4lNoC6 prova").unwrap();
+        let sig = SshSig::from_pem("-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgvVM6Efl4T9jMHnVF2RHWA0bk/p\nd/0EAWWTYV/iU2gLoAAAAIZHVja3Rlcm0AAAAAAAAABnNoYTUxMgAAAFMAAAALc3NoLWVk\nMjU1MTkAAABAEXRKLpKiffQf8e8JxiQFbnjFIn389RgB1FQ768fX8fVE52visaKYCSYe6R\nxklXhLJP1L8mcfmS8FI+TIX3jGDA==\n-----END SSH SIGNATURE-----").unwrap();
+        let other = SshSig::from_pem("-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgvVM6Efl4T9jMHnVF2RHWA0bk/p\nd/0EAWWTYV/iU2gLoAAAAFYWx0cm8AAAAAAAAABnNoYTUxMgAAAFMAAAALc3NoLWVkMjU1\nMTkAAABA/E7dbqmE5gzIr6u6Vz0o5i3YUifkGJeZuEGUn77t10VKVUxKEvLfY1BuHsWq4L\nPhzdNQp5qZWcWMHsJw4w4bCg==\n-----END SSH SIGNATURE-----").unwrap();
+        assert!(key.verify(PURPOSE, b"prova\n", &sig).is_ok());
+        assert!(key.verify(PURPOSE, b"prova!\n", &sig).is_err());
+        assert!(key.verify(PURPOSE, b"prova\n", &other).is_err());
+    }
+
+    fn signer(seed: u8) -> (String, impl Fn(&str) -> String) {
+        use russh::keys::ssh_key::{HashAlg, LineEnding, PrivateKey, private::Ed25519Keypair};
+        let k = PrivateKey::from(Ed25519Keypair::from_seed(&[seed; 32]));
+        (k.public_key().to_openssh().unwrap(), move |m: &str| k.sign(PURPOSE, HashAlg::Sha512, m.as_bytes()).unwrap().to_pem(LineEnding::LF).unwrap())
+    }
+
+    #[test]
+    fn only_the_owner_signs_and_only_this_version() {
+        let ((mine, sign), (_, thief)) = (signer(1), signer(2));
+        let v = Version(1, 2, 3);
+        let list = format!("{0}  DuckTerm-1.2.3-macos.dmg\n{0}  DuckTerm.exe\n{0}  DuckTerm-arm64.exe\n", "ab".repeat(32));
+        let two = format!("{}\n{mine}\n", signer(3).0);
+        assert_eq!(signed(&list, &sign(&list), &mine, v), Ok(()));
+        assert_eq!(signed(&list, &sign(&list), &two, v), Ok(()));
+        assert!(signed(&list, &thief(&list), &mine, v).is_err());
+        assert!(signed(&list.replace("ab", "cd"), &sign(&list), &mine, v).is_err());
+        assert!(signed(&list, "", &mine, v).is_err());
+        // Una release vecchia, firmata davvero, spacciata per nuova.
+        assert!(signed(&list, &sign(&list), &mine, Version(1, 2, 4)).is_err());
+        let bare = format!("{}  DuckTerm.exe\n", "ab".repeat(32));
+        assert!(signed(&bare, &sign(&bare), &mine, v).is_err());
+    }
+
     /// Lo stesso comando che gira da amministratore, con un `dpkg` finto.
     #[cfg(target_os = "linux")]
     #[test]
@@ -424,19 +489,26 @@ mod tests {
         let body = std::fs::read(&tar).unwrap();
         let good: String = Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect();
         let name = format!("DuckTerm-9.0.0-linux-{}.tar.gz", std::env::consts::ARCH);
-        let serve = |hash: String| {
+        let (key, sign) = signer(7);
+        let serve = |hash: String, sig: Option<String>| {
             let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let at = format!("http://{}", l.local_addr().unwrap());
-            let (body, name) = (body.clone(), name.clone());
+            let (body, name, key) = (body.clone(), name.clone(), key.clone());
             std::thread::spawn(move || {
                 for mut c in l.incoming().flatten() {
                     let mut buf = [0u8; 4096];
                     let n = c.read(&mut buf).unwrap_or(0);
                     let ask = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    if ask.contains("/SHA256SUMS.txt.sig ") && sig.is_none() {
+                        let _ = c.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        continue;
+                    }
                     let out = if ask.starts_with("GET /latest ") {
                         br#"{"tag_name":"v9.0.0"}"#.to_vec()
                     } else if ask.contains("/v9.0.0/SHA256SUMS.txt ") {
                         format!("{hash}  {name}\n").into_bytes()
+                    } else if ask.contains("/SHA256SUMS.txt.sig ") {
+                        sig.clone().unwrap().into_bytes()
                     } else {
                         body.clone()
                     };
@@ -444,16 +516,21 @@ mod tests {
                     let _ = c.write_all(&out);
                 }
             });
-            Source { latest: format!("{at}/latest"), files: at, https: false }
+            Source { latest: format!("{at}/latest"), files: at, https: false, signers: key }
         };
+        let ok = |hash: &str| Some(sign(&format!("{hash}  {name}\n")));
         let exe = dir.join("DuckTerm");
         std::fs::write(&exe, "vecchio").unwrap();
         let how = How::File(exe.clone());
         let old = Version(0, 1, 0);
-        let bad = look(&serve("0".repeat(64)), how.clone(), old, &dir.join("d"), &|_| {});
+        let bad = look(&serve("0".repeat(64), ok(&"0".repeat(64))), how.clone(), old, &dir.join("d"), &|_| {});
         assert!(bad.unwrap_err().contains("impronta"));
         assert_eq!(std::fs::read(&exe).unwrap(), b"vecchio");
-        let from = serve(good);
+        let none = look(&serve(good.clone(), None), how.clone(), old, &dir.join("d"), &|_| {});
+        assert!(none.unwrap_err().contains("firmato"));
+        let fake = look(&serve(good.clone(), Some(signer(8).1(&format!("{good}  {name}\n")))), how.clone(), old, &dir.join("d"), &|_| {});
+        assert!(fake.unwrap_err().contains("firma"));
+        let from = serve(good.clone(), ok(&good));
         assert_eq!(look(&from, how.clone(), Version(9, 0, 0), &dir.join("d"), &|_| {}), Ok(State::Latest));
         let Ok(State::Ready(v, how, next)) = look(&from, how, old, &dir.join("d"), &|_| {}) else { panic!("non pronto") };
         assert_eq!(v, Version(9, 0, 0));

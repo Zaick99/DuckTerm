@@ -4015,3 +4015,24 @@ Esta es la clave pública: hace falta la privada, normalmente el archivo con el 
 Ceci est la clé publique : il faut la clé privée, en général le fichier du même nom sans .pub
 Das ist der öffentliche Schlüssel: gebraucht wird der private, meist die Datei mit demselben Namen ohne .pub
 Esta é a chave pública: é preciso a privada, normalmente o arquivo com o mesmo nome sem .pub
+
+la firma della versione nuova non è valida: non la installo
+the signature of the new version is not valid: not installing it
+la firma de la versión nueva no es válida: no la instalo
+la signature de la nouvelle version n'est pas valide : elle n'est pas installée
+die Signatur der neuen Version ist ungültig: sie wird nicht installiert
+a assinatura da nova versão não é válida: não a instalo
+
+la firma è di un'altra versione: non la installo
+the signature belongs to another version: not installing it
+la firma es de otra versión: no la instalo
+la signature est celle d'une autre version : elle n'est pas installée
+die Signatur gehört zu einer anderen Version: sie wird nicht installiert
+a assinatura é de outra versão: não a instalo
+
+DuckTerm {} c'è, ma non è ancora firmato: si installa quando lo sarà
+DuckTerm {} is out but not signed yet: it will install once it is
+DuckTerm {} ya está, pero aún no está firmado: se instalará cuando lo esté
+DuckTerm {} est sorti, mais pas encore signé : il s'installera dès qu'il le sera
+DuckTerm {} ist da, aber noch nicht signiert: Installation, sobald es signiert ist
+O DuckTerm {} já saiu, mas ainda não está assinado: instala-se quando estiver

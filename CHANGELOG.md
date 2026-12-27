@@ -47,6 +47,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   what you save afterwards.
 - **A vault, a history or a list of tabs made by others is refused**, even by someone who can write in the data folder.
 - **Your vault moves to the new format the first time you open it.** DuckTerm 0.3.9 and earlier cannot open it after that.
+- **Updates can be signed with a key that is not on GitHub**: a version not signed by its owner is not installed, and an old one cannot
+  be passed off as new.
 - Ctrl+Z after locking the vault no longer brings the password back into its box.
 - A password typed in the common shell while `sudo` stops waiting is thrown away: it used to become a command. It goes only to the
   machines that are asking for one.

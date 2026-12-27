@@ -3988,20 +3988,6 @@ Connexion SSH
 SSH-Verbindung
 Conexão SSH
 
-Collegati a
-Connect to
-Conectar a
-Se connecter à
-Verbinden mit
-Conectar a
-
-SSH · Invio, o un clic
-SSH · Enter, or a click
-SSH · Intro, o un clic
-SSH · Entrée, ou un clic
-SSH · Eingabe oder ein Klick
-SSH · Enter, ou um clique
-
 Salvata nella cassaforte
 Saved in the vault
 Guardada en la bóveda

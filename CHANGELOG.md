@@ -34,6 +34,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A command that ran for ten seconds or more marks its tab** when it ends while you look elsewhere: a tick, or a red mark when
   its last lines tell of an error. The pointer on the tab says which command and how long it took.
 - **The start page shows the machines and groups you used last**, once many are saved.
+- **Save connection…**, in the right click on a tab, keeps a connection opened on the fly.
 - **The vault can lock by itself** after 5 to 60 minutes without touching DuckTerm: **Settings › Vault**.
 - **Right click on a name printed by `ls`** and choose **Download**: the file, or the folder with all its content, goes to your
   downloads folder. With several names selected it takes them all. Elsewhere the right click pastes as before.
@@ -61,6 +62,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Selected text can be read** in the light theme and in every colour scheme.
+- **Enter in the page opened with `+`** opens the shell or the group found, and never a saved address that only looks like the one
+  typed.
+- `user@host:port` typed in **Host** is divided by itself.
+- A refused password says so in the window that asks again; a missing key file, or a public key given by mistake, is said in words.
+- A new tab opens at the end, next to `+`; with many tabs the active one is whole again after the settings.
+- A copy you stop says **Stopped**, in grey, and no longer shows the green tick of a finished one.
+- Esc closes an open list in the settings before leaving them.
+- A local shell that ends right away no longer looks open.
+- The common shell lines up names with wide characters.
 - In a narrow pane, the first half of a long prompt no longer ends up in the answers of the common shell.
 - In a narrow pane, a folder path too long for one row was drawn in two sizes.
 

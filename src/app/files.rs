@@ -429,8 +429,9 @@ pub fn strips(ui: &mut Ui, p: &Palette, area: Rect, low: bool, all: Vec<Strip>) 
         let resp = ui.interact(r, Id::unique(("copia", one.batch, area.min.x.to_bits(), area.min.y.to_bits())), Sense::click());
         let paint = ui.painter().with_clip_rect(area);
         paint.rect(r, 4, p.solid, Stroke::new(1.0_f32, if bad.is_empty() { p.separator } else { p.red }), StrokeKind::Inside);
-        let tone = if !bad.is_empty() { p.red } else if running { p.accent } else { p.green };
-        let mark = if !bad.is_empty() { '\u{f071}' } else if !running { '\u{f00c}' } else if one.up { '\u{f062}' } else { '\u{f063}' };
+        let halted = !running && bad.is_empty() && ends.contains(&Some(End::Stopped));
+        let tone = if !bad.is_empty() { p.red } else if running { p.accent } else if halted { p.label_2 } else { p.green };
+        let mark = if !bad.is_empty() { '\u{f071}' } else if halted { '\u{f04d}' } else if !running { '\u{f00c}' } else if one.up { '\u{f062}' } else { '\u{f063}' };
         paint.text(r.left_top() + vec2(16.0, 14.0), Align2::CENTER_CENTER, mark, FontId::proportional(12.0), tone);
         let say = if let Some(b) = bad.first() {
             if bad.len() > 1 { format!("{b} (+{})", bad.len() - 1) } else { b.clone() }
@@ -438,7 +439,7 @@ pub fn strips(ui: &mut Ui, p: &Palette, area: Rect, low: bool, all: Vec<Strip>) 
             let speed: f64 = s.moves.iter().map(|m| if m.1.end().is_none() { m.1.speed() } else { 0.0 }).sum();
             let of = if s.moves.len() > 1 { format!("{}/{} · ", ends.iter().filter(|e| e.is_some()).count(), s.moves.len()) } else { String::new() };
             format!("{of}{} · {}/s", files::size(done), files::size(speed as u64))
-        } else if ends.iter().all(|e| *e == Some(End::Stopped)) {
+        } else if halted {
             tr("Fermata").into()
         } else {
             tail(&one.place(), 42)
@@ -446,7 +447,7 @@ pub fn strips(ui: &mut Ui, p: &Palette, area: Rect, low: bool, all: Vec<Strip>) 
         let text = paint.with_clip_rect(Rect::from_min_max(r.min + vec2(28.0, 0.0), r.max - vec2(28.0, 0.0)).intersect(area));
         text.text(r.left_top() + vec2(28.0, 13.0), Align2::LEFT_CENTER, cut(&one.label, 34), FontId::proportional(12.5), p.label);
         text.text(r.left_top() + vec2(28.0, 27.0), Align2::LEFT_CENTER, say, FontId::proportional(11.0), if bad.is_empty() { p.label_2 } else { p.red });
-        let k = if running { if total > 0 { done as f32 / total as f32 } else { 0.0 } } else { 1.0 };
+        let k = if running || halted { if total > 0 { done as f32 / total as f32 } else { 0.0 } } else { 1.0 };
         paint.rect_filled(Rect::from_min_max(pos2(r.left() + 1.0, r.bottom() - 2.5), pos2(r.left() + 1.0 + (r.width() - 2.0) * k.min(1.0), r.bottom() - 1.0)), 0, tone);
         let x = Rect::from_center_size(r.right_top() + vec2(-15.0, 14.0), Vec2::splat(22.0));
         let q = ui.interact(x, resp.id.with("ferma"), Sense::click()).on_hover_text(if running { tr("Ferma") } else { tr("Chiudi") });
@@ -461,7 +462,7 @@ pub fn strips(ui: &mut Ui, p: &Palette, area: Rect, low: bool, all: Vec<Strip>) 
         }
         let resp = if bad.is_empty() { resp } else { resp.on_hover_text(bad.join("\n")) };
         // Ciò che è arrivato qui si apre nel gestore di file.
-        if !running && bad.is_empty() && !one.up && resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        if !running && !halted && bad.is_empty() && !one.up && resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             files::reveal(std::path::Path::new(&one.place()));
         }
     }

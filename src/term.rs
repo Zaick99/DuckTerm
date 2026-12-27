@@ -84,6 +84,8 @@ pub struct Shared {
     far: Mutex<Option<String>>,
     /// Il gettone di chi ci gira dentro, se è una shell di questo computer.
     token: Mutex<Option<String>>,
+    /// L'ultima volta che ci ha scritto un agente.
+    guest: Mutex<Option<Instant>>,
     /// Quante volte ci si è scritto.
     typed: AtomicU64,
     /// Quante domande aspettano una risposta.
@@ -340,6 +342,25 @@ impl Shared {
         self.capturing.store(true, Ordering::Release);
         self.input(format!("{command}\r"));
     }
+    /// Segna che adesso scrive un agente.
+    pub(crate) fn hosted(&self) {
+        *lock(&self.guest) = Some(Instant::now());
+    }
+    fn hosting(&self) -> bool {
+        lock(&self.guest).is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+    }
+    /// Una riga sopra al prompt, che resta nel testo della console con ciò che segue.
+    pub(crate) fn sign(&self, screen: &Screen, who: &str) {
+        // ConPTY ridisegna da sé il suo schermo: una riga in più lo sfaserebbe.
+        if cfg!(windows) && self.token().is_some() {
+            return;
+        }
+        let who: String = who.chars().filter(|c| !c.is_control()).take(60).collect();
+        // Scende e risale, così in fondo allo schermo c'è posto; poi apre una riga sopra al prompt.
+        let line = format!("\x1bD\x1b[A\x1b7\x1b[L\r\x1b[0;38;5;208m● {who}\x1b[0m\x1b8\x1b[B");
+        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut *screen.lock(), line.as_bytes());
+        self.notify();
+    }
     pub fn with_capture<R>(&self, f: impl FnOnce(&mut Capture) -> R) -> Option<R> {
         lock(&self.capture).as_mut().map(f)
     }
@@ -468,6 +489,7 @@ pub fn new(ctx: &egui::Context, scrollback: usize, scheme: Arc<Scheme>) -> (Scre
         tunnels: Mutex::new(None),
         far: Mutex::new(None),
         token: Mutex::new(None),
+        guest: Mutex::new(None),
         typed: AtomicU64::new(0),
         asked: AtomicUsize::new(0),
         moves: Mutex::default(),
@@ -565,7 +587,15 @@ impl Sink {
         self.last = Instant::now();
         let mut own = bytes.to_vec();
         let n = self.guard.pass(&mut own);
-        let bytes = &own[..n];
+        own.truncate(n);
+        // Ciò che ha fatto un agente deve restare: il suo `clear` non cancella lo storico.
+        const WIPE: &[u8] = b"\x1b[3J";
+        if self.shared.hosting() {
+            while let Some(i) = own.windows(WIPE.len()).position(|w| w == WIPE) {
+                own.drain(i..i + WIPE.len());
+            }
+        }
+        let bytes = &own[..];
         // A pezzi, per restituire il blocco all'interfaccia anche sotto un `cat` enorme.
         for part in bytes.chunks(16 * 1024) {
             self.parser.advance(&mut *self.screen.lock(), part);

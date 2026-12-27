@@ -128,6 +128,8 @@ pub fn seat() -> Option<(String, String)> {
 #[serde(default)]
 struct Request {
     token: String,
+    /// Come si presenta l'agente.
+    who: String,
     op: String,
     on: Vec<String>,
     text: String,
@@ -270,6 +272,12 @@ async fn act(q: Request) -> Result<Value, String> {
                 if p.shared.status() != Status::Open {
                     return Err(format!("\"{}\" is not connected.", p.name));
                 }
+                // Dentro a un programma una riga in più rovinerebbe lo schermo.
+                let at_prompt = !p.screen.lock().mode().contains(TermMode::ALT_SCREEN) && capture::is_prompt(capture::last_lines(&*p.screen.lock(), 1).trim());
+                if at_prompt && !q.text.is_empty() {
+                    p.shared.sign(&p.screen, &signature(&q.who));
+                }
+                p.shared.hosted();
                 p.shared.input(b.clone());
             }
             // Il tempo di vedere cosa succede: di solito è la prossima cosa che si chiede.
@@ -280,6 +288,12 @@ async fn act(q: Request) -> Result<Value, String> {
         "run" => run(q).await,
         _ => Err("Unknown request.".into()),
     }
+}
+
+/// Il nome che si legge sopra ai suoi comandi.
+fn signature(who: &str) -> String {
+    let who = who.trim();
+    if who.is_empty() { tr("agente").into() } else { tf!("agente {}", who) }
 }
 
 const GONE: &str = "Access ended: this tab was moved out of the group, or the user took the permission back.";
@@ -316,9 +330,9 @@ async fn run(q: Request) -> Result<Value, String> {
     let limit = Duration::from_secs(if q.timeout == 0 { 45 } else { q.timeout.min(600) });
     let mut set = tokio::task::JoinSet::new();
     for (i, p) in to.into_iter().enumerate() {
-        let (token, s, command) = (q.token.clone(), s.clone(), command.to_string());
+        let (token, s, command, who) = (q.token.clone(), s.clone(), command.to_string(), signature(&q.who));
         set.spawn(async move {
-            let (state, text) = one(&p, &command, limit, || still(&token, &s)).await;
+            let (state, text) = one(&p, &command, &who, limit, || still(&token, &s)).await;
             (i, json!({ "name": p.name, "status": state, "output": trim(text) }))
         });
     }
@@ -331,7 +345,7 @@ async fn run(q: Request) -> Result<Value, String> {
 }
 
 /// Un comando in una sessione, sotto gli occhi di chi usa l'app: si scrive nella sua console.
-async fn one(p: &Peer, command: &str, limit: Duration, allowed: impl Fn() -> bool) -> (&'static str, String) {
+async fn one(p: &Peer, command: &str, who: &str, limit: Duration, allowed: impl Fn() -> bool) -> (&'static str, String) {
     if p.shared.status() != Status::Open {
         return ("not connected", String::new());
     }
@@ -341,10 +355,13 @@ async fn one(p: &Peer, command: &str, limit: Duration, allowed: impl Fn() -> boo
     if !p.shared.claim() {
         return ("busy: another command is running", String::new());
     }
+    p.shared.sign(&p.screen, who);
+    p.shared.hosted();
     p.shared.run(&p.screen, command);
     let (born, mut stuck) = (Instant::now(), None::<Instant>);
     let end = loop {
         tokio::time::sleep(Duration::from_millis(60)).await;
+        p.shared.hosted();
         if !allowed() {
             break ("access ended", String::new());
         }
@@ -404,12 +421,16 @@ fn key(name: &str) -> Option<&'static [u8]> {
 
 // ---- dall'altra parte: il processo che l'agente avvia ----
 
+/// L'agente che ha avviato questo processo, come si è presentato.
+static WHO: OnceLock<String> = OnceLock::new();
+
 fn call(mut q: Request) -> Result<Value, String> {
     let at = std::env::var(VAR).map_err(|_| "Not inside a DuckTerm terminal: the variable DUCKTERM_AGENT is missing. Start the agent from a local shell in DuckTerm; with Codex, list it in env_vars.".to_string())?;
     let (addr, token) = at.split_once('/').ok_or("DUCKTERM_AGENT is not valid.")?;
     // Solo questo computer: la variabile non deve poter mandare i comandi altrove.
     let addr = addr.parse::<std::net::SocketAddr>().ok().filter(|a| a.ip().is_loopback()).ok_or("DUCKTERM_AGENT is not valid.")?;
     q.token = token.into();
+    q.who = WHO.get().cloned().unwrap_or_default();
     let gone = |_| "DuckTerm is not answering: it may have been closed.".to_string();
     let mut s = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(gone)?;
     s.write_all(format!("{}\n", serde_json::to_string(&q).expect("solo testo")).as_bytes()).map_err(gone)?;
@@ -472,6 +493,9 @@ fn answer(m: &Value, ask: impl Fn(&str, &Value) -> Result<Value, String>) -> Opt
     let p = &m["params"];
     let result = match method {
         "initialize" => {
+            if let Some(n) = p["clientInfo"]["name"].as_str() {
+                let _ = WHO.set(n.into());
+            }
             let v = p["protocolVersion"].as_str().filter(|v| ["2024-11-05", "2025-03-26", LATEST].contains(v)).unwrap_or(LATEST);
             json!({ "protocolVersion": v, "capabilities": { "tools": {} }, "serverInfo": { "name": "duckterm", "version": env!("CARGO_PKG_VERSION") }, "instructions": GUIDE })
         }

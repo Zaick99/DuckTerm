@@ -271,7 +271,11 @@ impl Client {
     fn new(at: &str) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_DuckTerm")).arg("--mcp").env(agents::VAR, at).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let out = BufReader::new(child.stdout.take().unwrap());
-        Self { child, out }
+        let mut c = Self { child, out };
+        let hello = serde_json::json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": { "clientInfo": { "name": "prova", "version": "1" } } });
+        writeln!(c.child.stdin.as_mut().unwrap(), "{hello}").unwrap();
+        c.out.read_line(&mut String::new()).unwrap();
+        c
     }
     fn call(&mut self, name: &str, args: serde_json::Value) -> (bool, String) {
         let m = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
@@ -323,6 +327,19 @@ fn an_agent_uses_its_group_and_nothing_else() {
     let (_, t) = c.call("run_command", json!({ "on": ["*"], "command": "pwd" }));
     assert!(t.contains("/tmp"), "la sessione è una sola: {t}");
     assert!(!c.call("run_command", json!({ "on": ["altra"], "command": "id" })).0);
+
+    // Ciò che ha fatto resta nella console, firmato, anche se prova a cancellarlo.
+    let log = || duckterm::capture::last_lines(&*far.screen.lock(), 500);
+    let lines = log();
+    let at_line = lines.lines().position(|l| l.contains("echo $((6*7))")).unwrap_or_else(|| panic!("{lines}"));
+    assert_eq!(lines.lines().nth(at_line - 1).unwrap().trim(), "● agente prova", "{lines}");
+    c.call("run_command", json!({ "on": ["far"], "command": "printf '\\033[H\\033[2J\\033[3J'" }));
+    for _ in 0..30 {
+        c.call("run_command", json!({ "on": ["far"], "command": "seq 1 5" }));
+    }
+    let lines = log();
+    assert!(lines.contains("echo $((6*7))") && lines.contains("\n42\n"), "{lines}");
+    assert_eq!(lines.matches("● agente prova").count(), 33, "{lines}");
 
     // Chiede una volta sola, e solo finché resta lì.
     let asked = |c: &mut Client, args, answer: Option<Vec<String>>| {

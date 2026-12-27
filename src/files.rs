@@ -35,13 +35,6 @@ for f in $(grep -l \"^PPid:[[:space:]]*$PPID\\$\" /proc/[0-9]*/status 2>/dev/nul
 d=${f%/status}; case $(readlink $d/fd/0) in /dev/pts/*|/dev/tty*) echo \"${d#/proc/} $(readlink $d/cwd)\";; esac; done; \
 [ -r /proc/self/status ] || for i in $(pgrep -P $PPID 2>/dev/null); do [ $i = $$ ] || lsof -a -p $i -d cwd -Fn 2>/dev/null | sed -n \"s/^n/$i /p\"; done'";
 
-/// La cartella della shell numero `nth`, fra quelle elencate da `WHERE`.
-fn place_of(text: &str, nth: usize) -> Option<String> {
-    let mut all: Vec<(u32, &str)> = text.lines().filter_map(|l| l.split_once(' ')).filter_map(|(p, d)| Some((p.parse().ok()?, d))).collect();
-    all.sort_by_key(|x| x.0);
-    all.get(nth).map(|x| x.1).filter(|d| d.starts_with('/') && !d.ends_with(" (deleted)")).map(Into::into)
-}
-
 /// Le shell aperte su un collegamento, dalla più vecchia.
 #[derive(Default)]
 pub(crate) struct Shells(Mutex<(u64, Vec<u64>)>);
@@ -52,18 +45,33 @@ impl Shells {
         s.0 += 1;
         let id = s.0;
         s.1.push(id);
-        Shell { all: self.clone(), id }
+        Shell { all: self.clone(), id, pid: Default::default() }
     }
 }
 
 pub(crate) struct Shell {
     all: Arc<Shells>,
     id: u64,
+    /// Il suo processo, una volta riconosciuto.
+    pid: std::sync::OnceLock<u32>,
 }
 
 impl Shell {
-    fn nth(&self) -> usize {
-        lock(&self.all.0).1.iter().position(|x| *x == self.id).unwrap_or(0)
+    /// La sua cartella, fra quelle elencate da `WHERE`.
+    fn place(&self, text: &str) -> Option<String> {
+        let mut all: Vec<(u32, &str)> = text.lines().filter_map(|l| l.split_once(' ')).filter_map(|(p, d)| Some((p.parse().ok()?, d))).collect();
+        all.sort_by_key(|x| x.0);
+        let mine = self.pid.get().and_then(|p| all.iter().find(|x| x.0 == *p));
+        let x = mine.or_else(|| {
+            let s = lock(&self.all.0);
+            let x = all.get(s.1.iter().position(|x| *x == self.id)?)?;
+            // Una shell che sta ancora finendo sposterebbe il conto: allora non lo si dà per certo.
+            if all.len() == s.1.len() {
+                let _ = self.pid.set(x.0);
+            }
+            Some(x)
+        })?;
+        Some(x.1).filter(|d| d.starts_with('/') && !d.ends_with(" (deleted)")).map(Into::into)
     }
 }
 
@@ -254,7 +262,7 @@ impl Remote {
             }
         }
         let text = String::from_utf8(out).ok()?;
-        place_of(&text, self.shell.nth())
+        self.shell.place(&text)
     }
 }
 

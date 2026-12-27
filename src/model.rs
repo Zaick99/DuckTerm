@@ -381,6 +381,11 @@ impl Profile {
         }
     }
 
+    /// La macchina e chi ci entra: sotto questo nome si ricorda l'ultima cartella.
+    pub fn door_name(&self) -> String {
+        format!("{}@{}:{}", self.user, self.host.trim().to_lowercase(), self.port)
+    }
+
     /// Dove porta, in una riga.
     pub fn place(&self) -> &str {
         match self.kind {

@@ -441,6 +441,10 @@ impl App {
             Some(Page::Term(t)) if !matches!(self.safe, Safe::Open(_)) && t.s.profile.jump == p.jump => Some(t.chain.clone()),
             _ => None,
         };
+        // Ciò che la connessione non dice lo dice il suo gruppo. La scheda tiene i dati della
+        // connessione com'è: salvandoli non ci devono finire quelli del gruppo.
+        let own = p.clone();
+        let p = self.dressed(p);
         let chain = match known.map_or_else(|| self.chain(&p), Ok) {
             Ok(c) => c,
             Err(e) => return self.info(tr("Salto SSH"), e),
@@ -449,6 +453,7 @@ impl App {
         if let Some(Page::Term(t)) = at.and_then(|i| self.tabs.get_mut(i)).map(|t| &mut t.page)
             && t.s.reopen(p.clone(), chain.clone())
         {
+            t.s.profile = own;
             (t.ask, t.parked, t.back.next, t.chain) = (None, false, None, chain);
             self.grab = true;
             return;
@@ -464,9 +469,10 @@ impl App {
         });
         let (group, same) = was.unzip();
         let parked = old.as_ref().is_some_and(|o| o.1);
-        let (log, text) = self.recall(&p, old.map(|o| o.0).or(same.flatten()).as_deref());
-        let group = group.unwrap_or_else(|| p.group.clone());
-        let s = Session::resume(ctx, p, chain.clone(), self.set.scrollback, scheme, &text, parked);
+        let (log, text) = self.recall(&own, old.map(|o| o.0).or(same.flatten()).as_deref());
+        let group = group.unwrap_or_else(|| own.group.clone());
+        let mut s = Session::resume(ctx, p, chain.clone(), self.set.scrollback, scheme, &text, parked);
+        s.profile = own;
         let page = Page::Term(Box::new(Term { s, v: View::default(), ask: None, group, chain, parked, files: Default::default(), back: Back::default(), log, kept: Instant::now(), wipe: None }));
         match at {
             Some(i) => {
@@ -475,6 +481,68 @@ impl App {
             }
             None => self.push(page),
         }
+    }
+
+    /// La connessione con ciò che prende dal suo gruppo e dalle preferenze.
+    fn dressed(&self, p: Profile) -> Profile {
+        let Safe::Open(v) = &self.safe else { return Profile { clear: p.clear || self.set.clear, ..p } };
+        let mut p = match v.data.teams.get(&p.group) {
+            Some(t) => p.under(&t.base),
+            None => p,
+        };
+        p.clear |= self.set.clear;
+        if p.stay
+            && p.cwd.trim().is_empty()
+            && let Some(d) = v.data.folders.get(&p.door_name())
+        {
+            p.cwd.clone_from(d);
+        }
+        p
+    }
+
+    /// Le cartelle in cui si trovano le shell che la volta dopo devono ripartire da lì.
+    fn remember_folders(&mut self) {
+        let Safe::Open(v) = &self.safe else { return };
+        let new: Vec<(String, String)> = self
+            .tabs
+            .iter()
+            .filter_map(|t| {
+                let Page::Term(t) = &t.page else { return None };
+                let (far, key) = (t.s.shared.far()?, t.s.profile.door_name());
+                (v.data.folders.get(&key) != Some(&far)).then_some((key, far))
+            })
+            .collect();
+        if !new.is_empty() {
+            self.amend(|v| v.folders.extend(new));
+        }
+    }
+
+    /// Cosa possono fare gli agenti in un gruppo.
+    fn reach(&self, group: &str) -> crate::model::Reach {
+        match &self.safe {
+            Safe::Open(v) => v.data.teams.get(group).map(|t| t.agents).unwrap_or_default(),
+            _ => Default::default(),
+        }
+    }
+
+    /// Per ogni shell locale, le altre console del suo gruppo: SSH, Telnet, seriali, locali.
+    /// La shell comune no: è di chi usa l'app, e da lì un agente parlerebbe a tutte senza chiederlo.
+    fn seats(tabs: &[Tab], reach: impl Fn(&str) -> crate::model::Reach) -> Vec<crate::agents::Seat> {
+        use crate::agents::{Peer, Seat};
+        let mine = tabs.iter().filter_map(|t| match &t.page {
+            Page::Term(x) if x.s.shared.token().is_some() => Some((t.id, x)),
+            _ => None,
+        });
+        mine.map(|(id, x)| {
+            let list = if x.group.is_empty() { vec![] } else { Self::members(tabs, &x.group) };
+            let peers = list
+                .into_iter()
+                .filter(|m| m.tab != id)
+                .map(|m| Peer { name: m.name, kind: m.s.profile.kind.label(), shared: m.s.shared.clone(), screen: m.s.screen.clone() })
+                .collect();
+            Seat { me: x.s.shared.clone(), group: x.group.clone(), reach: reach(&x.group), peers }
+        })
+        .collect()
     }
 
     /// Le connessioni cadute si riprovano da sole, sempre più di rado. Mai dopo un accesso rifiutato:
@@ -788,6 +856,7 @@ impl App {
 
     fn close(&mut self, i: usize) {
         let Some(id) = self.tabs.get(i).map(|t| t.id) else { return };
+        self.remember_folders();
         let was = self.active == i;
         let w = self.wins.iter().position(|w| w.root.has(id)).unwrap_or(0);
         self.detach(id);
@@ -1027,6 +1096,7 @@ impl App {
     // ---- prove ----
 
     fn test(&mut self, ctx: &Context, p: &Profile, key: String, seen: bool) {
+        let p = &self.dressed(p.clone());
         let x = match self.chain(p) {
             Ok(chain) => Probe::start(ctx, p, chain, schemes::pick(&self.set.scheme, true), seen),
             Err(e) => Probe::failed(e),
@@ -2317,6 +2387,7 @@ impl eframe::App for App {
             }
         }
 
+        crate::agents::publish(Self::seats(&self.tabs, |g| self.reach(g)));
         self.watch_jobs(&ctx);
 
         #[cfg(target_os = "ios")]
@@ -2432,5 +2503,50 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Reach;
+
+    fn tab(id: u64, group: &str, kind: Kind, host: &str) -> Tab {
+        let p = Profile { host: host.into(), command: "sh".into(), group: group.into(), ..Profile::of(kind) };
+        let mut s = Session::resume(&Context::default(), p.clone(), vec![], 10, schemes::pick("", true), b"", true);
+        s.profile = p;
+        if kind == Kind::Local {
+            s.shared.set_token(format!("gettone {id}"));
+        }
+        let page = Page::Term(Box::new(Term { s, v: View::default(), ask: None, group: group.into(), chain: vec![], parked: true, files: Default::default(), back: Back::default(), log: None, kept: Instant::now(), wipe: None }));
+        Tab { id, page, done: None }
+    }
+
+    #[test]
+    fn an_agent_sees_every_console_of_its_group_but_never_the_common_shell() {
+        let mut tabs = vec![
+            tab(1, "web", Kind::Local, ""),
+            tab(2, "web", Kind::Ssh, "srv"),
+            tab(3, "web", Kind::Serial, ""),
+            tab(4, "web", Kind::Local, ""),
+            tab(5, "web", Kind::Telnet, "sw"),
+            tab(6, "db", Kind::Ssh, "altro"),
+            Tab { id: 7, page: Page::Group(Box::new(Group::new("web".into()))), done: None },
+            Tab { id: 8, page: Page::Group(Box::new(Group::new(String::new()))), done: None },
+        ];
+        let kinds = |tabs: &[Tab], id: u64| -> Vec<&str> {
+            let me = format!("gettone {id}");
+            let all = App::seats(tabs, |_| Reach::Ask);
+            assert_eq!(all.len(), 2, "solo le shell di questo computer hanno un agente");
+            all.iter().find(|s| s.me.token().as_ref() == Some(&me)).unwrap().peers.iter().map(|p| p.kind).collect()
+        };
+        assert_eq!(kinds(&tabs, 1), [Kind::Ssh, Kind::Serial, Kind::Local, Kind::Telnet].map(Kind::label));
+        // Portata fuori dal gruppo non vede più niente; in un altro vede quello.
+        for (group, sees) in [("", vec![]), ("db", vec!["SSH"])] {
+            let Page::Term(t) = &mut tabs[0].page else { unreachable!() };
+            t.group = group.into();
+            assert_eq!(kinds(&tabs, 1), sees);
+        }
+        assert_eq!(kinds(&tabs, 4).len(), 3);
     }
 }

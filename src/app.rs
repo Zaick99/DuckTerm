@@ -1308,6 +1308,11 @@ impl App {
         let groups = self.groups();
         let current = self.win();
         self.faces(p, ui.ctx());
+        let seen = Id::unique("in vista");
+        if self.preferring {
+            // Uscendo dalle impostazioni la scheda si riallarga: va riportata in vista.
+            ui.data_mut(|d| d.remove::<((u64, usize), f64)>(seen));
+        }
         // Se non ci stanno tutte restano le icone, e il nome lo mostra quella sotto il mouse.
         let share = self.share(ui, room, self.wins.get(current).map(|w| w.id).filter(|_| !self.preferring));
         let tight = share.is_some();
@@ -1427,7 +1432,7 @@ impl App {
             // Una scheda scelta si porta in vista, e ci resta mentre le altre nascono e la fila
             // cambia misura.
             if on {
-                let (key, now) = (Id::unique("in vista"), ui.input(|i| i.time));
+                let (key, now) = (seen, ui.input(|i| i.time));
                 let is = (win.id, self.wins.len());
                 let (was, since) = ui.data(|d| d.get_temp::<((u64, usize), f64)>(key)).unwrap_or_default();
                 if was != is {

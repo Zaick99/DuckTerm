@@ -85,11 +85,15 @@ jobs:
       matrix:
         os: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
+    env:
+      # Only a trial: less optimised, ready much sooner.
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: rustup update stable --no-self-update && rustup default stable && rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: packaging/ios/build.sh
+        with: { cache-on-failure: true }
       - run: packaging/ios/build.sh sim
       - name: Pictures from the simulator
         run: |
@@ -97,11 +101,14 @@ jobs:
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone')))")
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b > /dev/null
           xcrun simctl install "$id" target/ios/Payload/DuckTerm.app
-          xcrun simctl launch "$id" net.zaick.duckterm | tee launch.txt
+          export SIMCTL_CHILD_RUST_BACKTRACE=1
+          xcrun simctl launch --stdout="$PWD/out.txt" --stderr="$PWD/err.txt" "$id" net.zaick.duckterm | tee launch.txt
           sleep 12; xcrun simctl io "$id" screenshot shots/ios.png
           pid=$(sed 's/.*: //' launch.txt)
           if ! ps -p "$pid" > /dev/null; then
-            echo "::error::DuckTerm closed by itself"; cat ~/Library/Logs/DiagnosticReports/DuckTerm* 2>/dev/null | head -150; exit 1
+            echo "::error::DuckTerm closed by itself"; head -c 6000 out.txt err.txt
+            xcrun simctl spawn "$id" log show --last 2m --style compact --predicate 'process == "DuckTerm" OR (eventMessage CONTAINS "duckterm" AND messageType >= 16)' | cut -c1-300 | tail -80
+            cat ~/Library/Logs/DiagnosticReports/DuckTerm* 2>/dev/null | head -150; exit 1
           fi
       - name: The picture in the log
         if: always()
@@ -111,5 +118,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with: { name: 'shot-ios-${{ matrix.os }}', path: shots }
+      - run: packaging/ios/build.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: 'ios-${{ matrix.os }}', path: dist }

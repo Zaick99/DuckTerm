@@ -149,6 +149,8 @@ pub struct App {
     /// Ogni sessione, gruppo o modulo aperto, ovunque sia mostrato.
     tabs: Vec<Tab>,
     active: usize,
+    /// La scheda da cui si è premuto `+`: Esc ci torna.
+    back: Option<u64>,
     /// Le schede in alto, nell'ordine in cui si vedono.
     wins: Vec<Win>,
     drag: Option<Drag>,
@@ -334,6 +336,7 @@ impl App {
             keep: Keeper::new(),
             waiting: None,
             look: Default::default(),
+            back: None,
         };
         app.apply_theme(&cc.egui_ctx);
         if duck::PHONE {
@@ -343,12 +346,14 @@ impl App {
         }
         app.hist.read_shells();
         app.wake_up(&cc.egui_ctx);
-        // Dal telefono si va su altre macchine: senza nulla da riprendere si comincia da quelle.
-        if (app.tabs.is_empty() && !duck::PHONE) || open.is_some() {
+        // Una shell vuota solo se non c'è altro, nemmeno da riaprire con la password. Dal telefono
+        // si va su altre macchine: senza nulla da riprendere si comincia da quelle.
+        let locked = app.waiting.is_some_and(|n| n > 0);
+        if (app.tabs.is_empty() && !locked && !duck::PHONE) || open.is_some() {
             app.open(&cc.egui_ctx, open.clone().unwrap_or_else(|| Profile::of(Kind::Local)), None);
         }
         // Senza la password le connessioni di prima non tornano: la si chiede subito.
-        if open.is_none() && app.waiting.is_some_and(|n| n > 0) {
+        if open.is_none() && locked {
             app.start_tab();
         }
         if app.tabs.is_empty() {
@@ -394,6 +399,9 @@ impl App {
 
     /// Una pagina sola, dietro al `+`: se c'è già si torna lì.
     fn start_tab(&mut self) {
+        if let Some(t) = self.tabs.get(self.active).filter(|t| !matches!(t.page, Page::Start)) {
+            self.back = Some(t.id);
+        }
         match self.wins.iter().position(|w| self.blank(w)) {
             Some(w) => self.go_win(w),
             None => self.push(Page::Start),
@@ -833,7 +841,7 @@ impl App {
                 self.unlock_error = None;
                 self.unsealed(ctx);
                 if let Some(p) = self.pending_save.take() {
-                    self.save_profile(p);
+                    self.save_profile(p, None);
                 }
             }
             Ok(Err(e)) => {
@@ -861,30 +869,35 @@ impl App {
     }
 
     /// Il nome di un'altra connessione salvata non si riusa: la si perderebbe, password compresa.
-    fn own_name(&mut self, mut q: Profile) -> Profile {
+    /// Con lei torna il nome che aveva quella che si stava modificando.
+    fn own_name(&mut self, mut q: Profile) -> (Profile, Option<String>) {
         let all = self.profiles();
         let free = |n: &String| self.form.from.as_ref() == Some(n) || all.iter().all(|x| x.name != *n);
         let base = q.title();
         q.name = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base} ({n})") }).find(free).unwrap_or(base);
         self.form.p.name.clone_from(&q.name);
-        self.form.from = Some(q.name.clone());
-        q
+        let was = self.form.from.replace(q.name.clone());
+        (q, was)
     }
 
-    fn save_profile(&mut self, mut p: Profile) {
+    fn save_profile(&mut self, mut p: Profile, was: Option<String>) {
         match &mut self.safe {
             Safe::Open(v) => {
                 p.name = p.title();
                 self.probes.remove(&p.name);
                 let before = v.data.clone();
-                match v.data.profiles.iter_mut().find(|x| x.name == p.name) {
-                    Some(x) => *x = p,
-                    None => v.data.profiles.push(p),
-                }
-                v.data.profiles.sort_by_key(|p| p.name.to_lowercase());
+                let was = was.filter(|w| *w != p.name && before.profiles.iter().any(|q| q.name == *w));
+                let name = p.name.clone();
+                crate::model::put(&mut v.data.profiles, p, was.as_deref());
                 if let Err(e) = v.save() {
                     v.data = before;
+                    self.form.from = was.or(self.form.from.take());
                     self.info(tr("Connessione non salvata"), e.to_string());
+                } else if let Some(was) = was {
+                    // Le schede già aperte restano sue, anche col nome nuovo.
+                    self.probes.remove(&was);
+                    let open = self.tabs.iter_mut().filter_map(|t| if let Page::Term(t) = &mut t.page { Some(&mut t.s.profile) } else { None });
+                    open.chain(&mut self.closed).filter(|q| q.name == was).for_each(|q| q.name.clone_from(&name));
                 }
             }
             Safe::None => self.dialog = Some(Dialog::Create { a: String::new(), b: String::new(), then: Some(p), focus: true }),
@@ -927,7 +940,7 @@ impl App {
                 t.s.profile.icon = icon.into();
                 let name = t.s.profile.name.clone();
                 if let Some(p) = self.profiles().into_iter().find(|p| p.name == name) {
-                    self.save_profile(Profile { icon: icon.into(), ..p });
+                    self.save_profile(Profile { icon: icon.into(), ..p }, None);
                 }
             }
             Page::Group(_) | Page::Start => {}
@@ -941,7 +954,7 @@ impl App {
         t.s.profile.group = group.into();
         let name = t.s.profile.name.clone();
         if let Some(p) = self.profiles().into_iter().find(|p| p.name == name && p.group != group) {
-            self.save_profile(Profile { group: group.into(), ..p });
+            self.save_profile(Profile { group: group.into(), ..p }, None);
         }
     }
 
@@ -2060,7 +2073,8 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut egui::RawInput) {
         frame::grab_edges(ctx, raw);
         let in_term = matches!(self.tabs.get(self.active), Some(Tab { id, page: Page::Term(_) }) if ctx.memory(|m| m.has_focus(view::focus_id(*id))));
-        let in_page = !self.preferring && self.dialog.is_none() && !ctx.any_popup_open() && !self.wins.is_empty();
+        let asked = self.tabs.len() > 1 && matches!(self.tabs.get(self.active), Some(Tab { page: Page::Start, .. }));
+        let in_page = !self.preferring && self.dialog.is_none() && !ctx.any_popup_open() && !self.wins.is_empty() && !asked;
         let mac = cfg!(target_os = "macos");
         let mut paste = false;
         raw.events.retain_mut(|e| {

@@ -98,6 +98,14 @@ impl App {
     pub(super) fn start_page(&mut self, ui: &mut Ui, p: &Palette, i: usize) {
         let grab = self.take_grab(i);
         let ctx = ui.ctx().clone();
+        // Esc ci ripensa: la pagina si chiude e si torna da dove si era. Da sola resta.
+        if i == self.active && self.tabs.len() > 1 && !self.preferring && self.dialog.is_none() && !egui::Popup::is_any_open(&ctx) && ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.close(i);
+            if let Some(i) = self.back.take().and_then(|id| self.index(id)) {
+                self.go(i);
+            }
+            return ctx.request_repaint();
+        }
         let (mut deed, mut fresh) = (None, false);
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             let room = ui.available_width();

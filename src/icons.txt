@@ -482,9 +482,102 @@ lexmark|Lexmark|
 kyocera|Kyocera|DF0522
 ricoh|Ricoh|CF3E2F
 cups|CUPS|000000
+@Server di gioco
+minecraft|Minecraft|
+rust-game|Rust (gioco)|CD412B
+ark|ARK: Survival|3FB6C6
+counterstrike|Counter-Strike|000000
+counter-strike-2|Counter Strike 2|
+garrys-mod|Garry's Mod|
+valheim|Valheim|
+palworld|Palworld|
+terraria|Terraria|
+factorio|Factorio|
+satisfactory|Satisfactory|
+enshrouded|Enshrouded|
+7-days-to-die|7 Days to Die|
+project-zomboid|Project Zomboid|
+dayz|DayZ|000000
+dont-starve-together|Don't Starve Together|
+rimworld|Rimworld|000000
+hytale|Hytale|
+fivem|FiveM|F40552
+roblox|Roblox|000000
+dota2|Dota 2|BF2E1A
+valve|Valve|F74843
+steam|Steam|000000
+epicgames|Epic Games|313131
+facepunch|Facepunch|EC1C24
+battledotnet|Battle.net|4381C3
+riotgames|Riot Games|EB0029
+ubisoft|Ubisoft|000000
+foundry-vtt|Foundry VTT|
+romm|RomM|
+gamevault|GameVault|
+pterodactyl|Pterodactyl|10539F
+pelican-panel|Pelican Panel|
+pufferpanel|PufferPanel|00ABE3
+crafty-controller|Crafty Controller|
+amp|AMP (CubeCoders)|
+linuxgsm|LinuxGSM|
+playit-gg|playit.gg|
+spigotmc|SpigotMC|ED8106
+curseforge|CurseForge|F16436
+modrinth|Modrinth|00AF5C
+@Media e download
+prowlarr|Prowlarr|
+sonarr|sonarr|2596BE
+radarr|radarr|FFCB3D
+lidarr|Lidarr|
+readarr|Readarr|
+bazarr|Bazarr|
+whisparr|Whisparr|
+byparr|Byparr|
+flaresolverr|FlareSolverr|
+jackett|Jackett|000000
+nzbhydra2|NZBHydra2|
+qbittorrent|qbittorrent|2F67BA
+transmission|Transmission|D70008
+deluge|Deluge|4C7FD0
+rutorrent|ruTorrent|
+flood|Flood|
+qui|qui|8A8A8A
+sabnzbd|SABnzbd|
+nzbget|NZBGet|
+jdownloader|JDownloader|
+pyload|pyLoad|
+rdt-client|RDT-Client|
+slskd|slskd|
+metube|MeTube|F65848
+autobrr|autobrr|
+recyclarr|Recyclarr|
+profilarr|Profilarr|
+notifiarr|Notifiarr|
+unpackerr|Unpackerr|
+cleanuparr|Cleanuparr|
+huntarr|Huntarr|
+maintainerr|Maintainerr|
+overseerr|Overseerr|
+jellyseerr|Jellyseerr|
+seerr|Seerr|
+ombi|Ombi|
+tautulli|Tautulli|
+jellystat|Jellystat|
+wizarr|Wizarr|
+tdarr|Tdarr|
+kometa|Kometa|
+gluetun|Gluetun|
 plex|Plex|EBAF00
 jellyfin|Jellyfin|00A4DC
 emby|Emby|52B54B
+tunarr|Tunarr|
+ersatztv|ErsatzTV|
+navidrome|Navidrome|
+audiobookshelf|Audiobookshelf|
+kavita|Kavita|
+komga|Komga|
+calibre-web|Calibre-Web|46B59F
+stash|Stash|654E40
 immich|Immich|4250AF
 @Generiche
 server|Server|FF9F2E
@@ -547,4 +640,15 @@ battery|Batteria|FF9F2E
 thermometer|Temperatura|FF9F2E
 tv|Schermo|FF9F2E
 gamepad-2|Giochi|FF9F2E
+joystick|Joystick|FF9F2E
+swords|Spade|FF9F2E
+pickaxe|Piccone|FF9F2E
+castle|Castello|FF9F2E
+skull|Teschio|FF9F2E
+dices|Dadi|FF9F2E
+trophy|Trofeo|FF9F2E
+magnet|Magnete|FF9F2E
+download|Download|FF9F2E
+film|Film|FF9F2E
+music|Musica|FF9F2E
 bot|Bot|FF9F2E

@@ -202,6 +202,9 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look) -> Option<Want> {
     let mut list: Vec<&Profile> = k.profiles.iter().filter(|q| format!("{} {} {}", q.name, q.host, q.group).to_lowercase().contains(&needle)).collect();
     list.sort_by_key(|q| (q.group.is_empty(), q.group.to_lowercase(), q.group.clone()));
     let named = list.iter().any(|q| !q.group.is_empty());
+    // La barra ha una corsia sua: sopra alle righe coprirebbe testo e interruttori.
+    let bar = &mut ui.spacing_mut().scroll;
+    bar.floating_allocated_width = bar.bar_width + 4.0;
     ScrollArea::vertical().id_salt("elenco").auto_shrink([false, true]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         for part in list.chunk_by(|a, b| a.group == b.group) {
@@ -276,7 +279,7 @@ fn entry(ui: &mut Ui, f: &mut Form, k: &mut Look, q: &Profile) -> Option<Want> {
         want = Some(Want::Drag(q.name.clone()));
     }
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &q.name));
-    let on = f.p.name == q.name;
+    let on = f.from.as_ref() == Some(&q.name);
     let bg = if on { p.chosen } else if resp.hovered() { p.bg_hover } else { egui::Color32::TRANSPARENT };
     ui.painter().rect_filled(r, duck::ROW, bg);
     let knob = egui::Rect::from_center_size(r.right_center() - vec2(22.0, 0.0), vec2(28.0, 14.0));
@@ -304,7 +307,8 @@ fn entry(ui: &mut Ui, f: &mut Form, k: &mut Look, q: &Profile) -> Option<Want> {
                 duck::mark(ui, at, 7.0, tone(p, *v));
                 resp = resp.on_hover_text(say);
             }
-            None => drop(ui.put(egui::Rect::from_center_size(at, vec2(9.0, 9.0)), egui::Spinner::new().size(9.0))),
+            // Dipinta soltanto: messa come elemento riporterebbe qui la riga dopo.
+            None => egui::Spinner::new().paint_at(ui, egui::Rect::from_center_size(at, vec2(9.0, 9.0))),
         }
         text.min.x += 12.0;
     }
@@ -480,7 +484,9 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
     if let Some(e) = f.error {
         ui.label(RichText::new(e).color(p.red));
     }
-    if k.profiles.iter().any(|q| q.name == f.p.name) {
+    // Quella salvata che si sta modificando, anche mentre le si cambia nome.
+    let mine = f.from.clone().filter(|n| k.profiles.iter().any(|q| q.name == *n));
+    if mine.is_some() {
         f.copied = None;
     }
     if let Some(from) = &f.copied {
@@ -503,13 +509,13 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
             let saved = k.profiles.contains(&f.p);
             want = Some(Want::Test(f.p.clone(), if saved { f.p.name.clone() } else { String::new() }));
         }
-        if k.profiles.iter().any(|q| q.name == f.p.name) {
+        if let Some(name) = &mine {
             if duck::soft(ui, tr("Copia")).on_hover_text(tr("Riempie un modulo nuovo con questi dati: cambi quello che serve e lo salvi")).clicked() {
                 let q = f.p.clone();
                 f.copy(&q, k.profiles);
             }
             if duck::soft(ui, tr("Elimina…")).clicked() {
-                want = Some(Want::Delete(f.p.name.clone()));
+                want = Some(Want::Delete(name.clone()));
             }
         }
     });
@@ -538,7 +544,8 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
             }
             return want;
         }
-        ui.horizontal(|ui| match &x.end {
+        // In alto: al centro, un esito su più righe salirebbe sopra ai tasti.
+        ui.horizontal_top(|ui| match &x.end {
             Some((v, say)) => {
                 let (r, _) = ui.allocate_exact_size(vec2(10.0, 16.0), Sense::hover());
                 duck::mark(ui, r.center(), 8.0, tone(p, *v));

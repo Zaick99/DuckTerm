@@ -323,9 +323,40 @@ impl Default for Settings {
     }
 }
 
+/// Mette `p` fra le connessioni salvate, al posto di `was`, quella che si stava modificando, o di
+/// quella con lo stesso nome. Chi saltava da `was` continua a passarci.
+pub fn put(list: &mut Vec<Profile>, p: Profile, was: Option<&str>) {
+    let was = was.filter(|w| list.iter().any(|q| q.name == *w)).unwrap_or(&p.name).to_string();
+    let name = p.name.clone();
+    match list.iter_mut().find(|q| q.name == was) {
+        Some(q) => *q = p,
+        None => list.push(p),
+    }
+    if was != name && !was.is_empty() {
+        list.iter_mut().filter(|q| q.jump == was).for_each(|q| q.jump.clone_from(&name));
+    }
+    list.sort_by_key(|q| q.name.to_lowercase());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saving_an_edited_connection_never_leaves_a_copy() {
+        let made = |name: &str, jump: &str| Profile { name: name.into(), jump: jump.into(), ..Profile::default() };
+        let names = |l: &[Profile]| l.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+        let mut l = vec![made("bastione", ""), made("web", "bastione")];
+        put(&mut l, made("ponte", ""), Some("bastione"));
+        assert_eq!(names(&l), ["ponte", "web"]);
+        assert_eq!(l[1].jump, "ponte");
+        put(&mut l, Profile { port: 2222, ..made("web", "ponte") }, Some("web"));
+        assert_eq!((l.len(), l[1].port), (2, 2222));
+        put(&mut l, made("db", ""), None);
+        // Cancellata intanto: si salva come nuova.
+        put(&mut l, made("nas", ""), Some("sparita"));
+        assert_eq!(names(&l), ["db", "nas", "ponte", "web"]);
+    }
 
     #[test]
     fn targets() {

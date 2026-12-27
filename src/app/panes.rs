@@ -1094,7 +1094,7 @@ impl App {
         match (&drop, thing) {
             (Drop::Group(g), Thing::Saved(name)) => {
                 if let Some(q) = self.profiles().into_iter().find(|p| p.name == *name) {
-                    self.save_profile(crate::model::Profile { group: g.clone(), ..q });
+                    self.save_profile(crate::model::Profile { group: g.clone(), ..q }, None);
                 }
                 return true;
             }

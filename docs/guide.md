@@ -138,7 +138,7 @@ the local shells work all the same.
 Connections are added in **Settings › Connections**. **Test** signs in with the data in the form, says how it went and
 closes, without running anything; **Test all** does it for the whole list.
 
-**536 icons** of systems, network brands, NAS, AI tools and applications tell tabs apart at a glance: **Icon** in
+**638 icons** of systems, network brands, NAS, game servers, media tools, AI tools and applications tell tabs apart at a glance: **Icon** in
 the form, or a right click on the tab; groups have
 their own, in the right click on their tab. **Import from other programs**, in **Settings › Vault**, brings in
 the connections of OpenSSH, PuTTY and Tabby you already have; passwords stay where they are.

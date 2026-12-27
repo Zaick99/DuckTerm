@@ -139,6 +139,7 @@ impl App {
     fn restore(&mut self, ctx: &Context, s: Saved, stay: bool) {
         let (was, prefs) = (self.tabs.get(self.active).map(|t| (t.id, matches!(t.page, Page::Start))), self.preferring);
         let mut to: HashMap<u64, u64> = HashMap::new();
+        let logs: Vec<String> = s.tabs.iter().filter_map(|o| if let What::Term { log, .. } = &o.page { Some(log.clone()) } else { None }).collect();
         for o in s.tabs {
             match o.page {
                 What::Group(name) => {
@@ -154,10 +155,10 @@ impl App {
                         to.insert(o.id, t.id);
                         continue;
                     }
-                    // La shell aperta da sola all'avvio, mai toccata, è quella di prima.
+                    // Una shell del computer già aperta prende il posto di quella di prima: mai due.
                     if profile.kind == Kind::Local
                         && let Some(t) = self.tabs.iter().find(|x| {
-                            !to.values().any(|id| *id == x.id) && matches!(&x.page, Page::Term(t) if !t.s.shared.touched() && t.s.profile == Profile { cwd: t.s.profile.cwd.clone(), ..(*profile).clone() })
+                            !to.values().any(|id| *id == x.id) && matches!(&x.page, Page::Term(t) if !t.log.as_ref().is_some_and(|l| logs.contains(&l.id)) && t.s.profile == Profile { cwd: t.s.profile.cwd.clone(), ..(*profile).clone() })
                         })
                     {
                         to.insert(o.id, t.id);

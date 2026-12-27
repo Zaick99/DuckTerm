@@ -2,6 +2,27 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **101 more tab icons**: game servers (Minecraft, Rust, ARK, Valheim, Palworld, Counter-Strike and their panels) and media tools
+  (Prowlarr, Sonarr, Radarr, Byparr, qBittorrent, SABnzbd, Overseerr and the rest of the family).
+
+### Changed
+
+- **One local shell at start, or none.** DuckTerm opens an empty shell only when there is nothing else to show: not beside
+  a shell that comes back, nor while the last tabs wait for the vault password.
+
+- **Esc leaves the page opened with `+`** and goes back to the tab you were on.
+
+### Fixed
+
+- **The scroll bar of the saved connections has room of its own** and no longer covers names and switches.
+- **Renaming a saved connection no longer leaves a copy** under the old name. Open tabs and the connections that jump
+  through it follow the new one.
+- **Testing a connection no longer piles up the list**, and a long result stays below the buttons.
+
 ## [0.3.8] - 2026-12-27
 
 **Files move by dragging, dropped connections come back, and one page opens everything.**

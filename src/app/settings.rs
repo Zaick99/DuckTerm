@@ -885,13 +885,13 @@ impl App {
         match form::show(ui, &mut self.form, &mut look, grab) {
             Some(Want::Open(q)) => self.open(&ctx, q, None),
             Some(Want::Save(q)) => {
-                let q = self.own_name(q);
+                let (q, was) = self.own_name(q);
                 self.form.open = false;
-                self.save_profile(q);
+                self.save_profile(q, was);
             }
             Some(Want::SaveOpen(q)) => {
-                let q = self.own_name(q);
-                self.save_profile(q.clone());
+                let (q, was) = self.own_name(q);
+                self.save_profile(q.clone(), was);
                 self.open(&ctx, q, None);
             }
             Some(Want::Delete(n)) => self.dialog = Some(Dialog::Delete(n)),
@@ -918,7 +918,7 @@ impl App {
             Some(Want::Switch(n)) => {
                 self.amend(|v| v.profiles.iter_mut().filter(|q| q.name == n).for_each(|q| q.off = !q.off));
                 // Il modulo che la mostra non deve riaccenderla salvando.
-                if self.form.p.name == n {
+                if self.form.from.as_ref() == Some(&n) {
                     self.form.p.off = self.profiles().iter().any(|q| q.name == n && q.off);
                 }
             }

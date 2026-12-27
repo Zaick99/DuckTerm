@@ -67,6 +67,8 @@ pub struct View {
     selecting: bool,
     /// I file premuti: portati fuori dal terminale si copiano.
     pub held: Option<Found>,
+    /// Il tasto destro su un nome: dove, cosa c'è sotto, e da quando si cerca.
+    menu: Option<(egui::Pos2, Found, Instant)>,
     /// La misura che servirebbe, e da quando.
     want: ((usize, usize), f64),
     /// Li si sta portando fuori: la selezione resta ferma.
@@ -115,6 +117,8 @@ pub enum Out {
     Paste(String),
     /// Incollare ciò che c'è negli appunti, testo o file.
     Clip,
+    /// Dei file della sessione, da mettere nella cartella Download.
+    Fetch(Vec<String>),
     /// Due dita: il carattere nuovo.
     Zoom(f32),
     Reconnect,
@@ -286,6 +290,7 @@ impl View {
         if focused {
             self.keyboard(ui, s, &mut out);
         }
+        self.file_menu(ui, &resp, set, &mut out);
         self.catch_up(ui, s, &mut out);
 
         s.shared.frame_begins();
@@ -813,6 +818,15 @@ impl View {
                 }
             }
         }
+        // Il tasto destro sul nome di un file apre il suo menu; sul resto incolla, come sempre.
+        let name = resp.interact_pointer_pos().filter(|_| resp.secondary_clicked()).and_then(|pos| {
+            let point = viewport_to_point(off, self.cell_at(area, pos).0);
+            let chosen = t.selection.as_ref().and_then(|s| s.to_range(&*t)).is_some_and(|r| r.contains(point));
+            if !chosen && t.grid()[point].c == ' ' {
+                return None;
+            }
+            Some((pos, sight(&t, point, chosen, s)?))
+        });
         let ended = self.selecting && resp.drag_stopped();
         self.selecting &= !ended && resp.dragged();
         if set.copy_on_select
@@ -822,8 +836,11 @@ impl View {
             ui.ctx().copy_text(text);
         }
         drop(t);
-        if set.right_click_paste && resp.secondary_clicked() {
-            out.push(Out::Clip);
+        if resp.secondary_clicked() {
+            self.menu = name.map(|(pos, f)| (pos, f, Instant::now()));
+            if self.menu.is_none() && set.right_click_paste {
+                out.push(Out::Clip);
+            }
         }
         // Su X11 il tasto centrale incolla la selezione primaria.
         for e in events {
@@ -832,6 +849,52 @@ impl View {
             {
                 out.push(Out::Paste(text));
             }
+        }
+    }
+
+    /// Il menu dei file sotto al tasto destro, appena si sa che lo sono davvero.
+    fn file_menu(&mut self, ui: &Ui, resp: &egui::Response, set: &Settings, out: &mut Vec<Out>) {
+        let Some((pos, found, since)) = &self.menu else { return };
+        // Il clic che lo apre non è un clic fuori.
+        if resp.secondary_clicked() {
+            return ui.ctx().request_repaint();
+        }
+        let files = match found.get() {
+            None if since.elapsed() < Duration::from_millis(1500) => return ui.ctx().request_repaint_after(Duration::from_millis(30)),
+            Some(f) if !f.is_empty() => f,
+            _ => {
+                self.menu = None;
+                if set.right_click_paste {
+                    out.push(Out::Clip);
+                }
+                return;
+            }
+        };
+        let mut open = true;
+        egui::Popup::new(resp.id.with("menu dei file"), ui.ctx().clone(), *pos, resp.layer_id)
+            .kind(egui::PopupKind::Menu)
+            .layout(egui::Layout::top_down_justified(egui::Align::Min))
+            .style(egui::containers::menu::menu_style)
+            .gap(0.0)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .open_bool(&mut open)
+            .show(|ui| {
+                crate::duck::menu(ui, |ui| {
+                    let what = match files.as_slice() {
+                        [one] => one.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(one).to_string(),
+                        all => crate::tf!("{} elementi", all.len()),
+                    };
+                    ui.add(egui::Label::new(egui::RichText::new(what).size(12.0).weak()).truncate());
+                    if ui.button(tr("Scarica")).clicked() {
+                        out.push(Out::Fetch(files.clone()));
+                    }
+                    if ui.button(tr("Incolla")).clicked() {
+                        out.push(Out::Clip);
+                    }
+                })
+            });
+        if !open {
+            self.menu = None;
         }
     }
 
@@ -926,6 +989,8 @@ impl View {
         let alt = ui.input(|i| i.modifiers.alt) && !cfg!(target_os = "macos");
         for e in events {
             match e {
+                // Chiude il menu, e la shell non ne sa nulla.
+                Event::Key { key: Key::Escape, .. } if self.menu.is_some() => {}
                 Event::Key { key, pressed: true, modifiers: m, .. } => {
                     if !open {
                         if key == Key::Enter && matches!(s.shared.status(), Status::Closed(_)) {

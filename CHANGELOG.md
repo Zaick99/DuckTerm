@@ -18,6 +18,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Right click on a name printed by `ls`** and choose **Download**: the file, or the folder with all its content, goes to your
+  downloads folder. With several names selected it takes them all. Elsewhere the right click pastes as before.
 - **Drop a console onto another one and they become a group**, with its common shell already below. When only one console is
   left, the common shell goes away and that console takes the whole tab.
 

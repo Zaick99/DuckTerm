@@ -1566,9 +1566,10 @@ impl App {
             files::strips(ui, p, whole.intersect(room), low, files::term_strips(t))
         } };
         t.s.shared.moves(|m| !gone.iter().any(|g| std::ptr::eq(&**g, m)));
-        let (mut pastes, mut clip) = (vec![], false);
+        let (mut pastes, mut clip, mut fetch) = (vec![], false, vec![]);
         for o in out {
             match o {
+                Out::Fetch(f) => fetch = f,
                 Out::Paste(x) => pastes.push(x),
                 Out::Clip => clip = true,
                 Out::Zoom(size) => {
@@ -1593,6 +1594,9 @@ impl App {
         }
         for x in pastes {
             self.paste(id, x, true);
+        }
+        if !fetch.is_empty() {
+            self.fetch(ui.ctx(), id, fetch);
         }
         if clip {
             self.go(i);

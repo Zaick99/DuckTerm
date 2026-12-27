@@ -230,7 +230,7 @@ impl Sheet<'_> {
                     if let Some(l) = lead {
                         let (r, _) = ui.allocate_exact_size(Vec2::splat(if step { 32.0 } else { 26.0 }), Sense::hover());
                         let (glyph, size) = match l {
-                            Lead::Icon(id) => (Some('\u{f009}').filter(|_| !glyphs::paint(ui, &id, r)), 18.0),
+                            Lead::Icon(id) => ((!glyphs::paint(ui, &id, r)).then_some('\u{f009}'), 18.0),
                             Lead::Step(g) => {
                                 ui.painter().rect_filled(r, duck::CONTROL, p.accent_soft);
                                 (Some(g), 15.0)

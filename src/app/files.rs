@@ -638,6 +638,17 @@ impl App {
         }
     }
 
+    /// Dei file della sessione, nella cartella Download di questo computer.
+    pub(super) fn fetch(&mut self, ctx: &Context, tab: u64, paths: Vec<String>) {
+        match self.tabs.iter().find(|t| t.id == tab).map(|t| &t.page) {
+            Some(Page::Term(t)) if t.s.profile.kind == Kind::Local => {
+                self.next += 1;
+                files::copy(&t.s.shared, self.next, paths.into_iter().map(|x| Spot::Here(x.into())).collect(), Dest::Here(files::downloads()), Default::default());
+            }
+            _ => self.land(ctx, Load::There(tab, paths), Haven::Downloads),
+        }
+    }
+
     fn land(&mut self, ctx: &Context, load: Load, to: Haven) {
         self.next += 1;
         let batch = self.next;

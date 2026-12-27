@@ -38,7 +38,8 @@ window and back. The empty part of the bar moves the window. On a phone, sliding
 | paste or drop files on an SSH session | they are uploaded to the folder the shell is in, folders included |
 | do it on the common shell of a group | they go to every machine of the group that is connected over SSH |
 | press on a name printed by `ls` and pull it out of the window | a copy lands on your desktop |
-| select several names first, then pull the selection | all of them, in one go |
+| right click on a name printed by `ls`, **Download** | the file, or the whole folder, lands in your downloads folder |
+| select several names first, then pull the selection or right click it | all of them, in one go |
 | pull it onto another pane | from one machine to the other, or into the folder of a local shell |
 | drop files on a local shell | their paths are typed, quoted |
 

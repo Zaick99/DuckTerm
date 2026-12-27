@@ -46,7 +46,7 @@ else
     echo "::warning::no APPLE_CERTIFICATE_BASE64 secret: macOS will ask to confirm the first launch"
     codesign --force --sign - "$app"
 fi
-python3 -m venv target/dmgbuild
+python3 -m venv --clear target/dmgbuild
 target/dmgbuild/bin/pip install --quiet --only-binary :all: --require-hashes -r packaging/macos/requirements.txt
 rm -f "$dmg"
 target/dmgbuild/bin/dmgbuild -s packaging/macos/window.py -D app="$app" DuckTerm "$dmg"

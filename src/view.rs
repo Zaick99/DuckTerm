@@ -1,6 +1,7 @@
 //! Il terminale sullo schermo: disegno, tastiera, mouse, ricerca.
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -9,7 +10,7 @@ use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Direction, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::Flags;
-use alacritty_terminal::term::search::RegexSearch;
+use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
 use alacritty_terminal::term::{Term, TermMode, viewport_to_point};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 use eframe::egui::text::{LayoutJob, TextFormat};
@@ -109,7 +110,88 @@ struct Typing {
 pub struct Find {
     pub text: String,
     pub focus: bool,
-    pub missing: bool,
+    /// Dove compare, dall'alto in basso, e quale si sta guardando.
+    all: Vec<Match>,
+    at: usize,
+    /// Per quale testo e quale contenuto si è cercato, con quanto storico, e quando.
+    was: Option<(String, u64, usize, Instant)>,
+}
+
+impl Find {
+    /// Oltre non si conta: nessuno le guarda una per una.
+    const MOST: usize = 9999;
+    /// Mentre scorre altro testo non si ricerca a ogni riga.
+    const REST: Duration = Duration::from_millis(250);
+
+    /// Quale si guarda e quante sono; nulla se non si cerca niente.
+    pub fn count(&self) -> Option<(usize, usize)> {
+        let n = self.all.len();
+        (!self.text.is_empty()).then_some((if n == 0 { 0 } else { self.at + 1 }, n))
+    }
+
+    /// Senza maiuscole non le distingue; ogni altro carattere vale per sé.
+    fn pattern(&self) -> String {
+        let mut out = String::from(if self.text.chars().any(char::is_uppercase) { "" } else { "(?i)" });
+        for c in self.text.chars() {
+            if !c.is_alphanumeric() && c.is_ascii() && c != ' ' {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        out
+    }
+
+    /// Ricerca se il testo o lo schermo sono cambiati. Torna quanto aspettare, se è presto.
+    fn refresh<T: EventListener>(&mut self, t: &mut Term<T>) -> Option<Duration> {
+        let mut h = std::hash::DefaultHasher::new();
+        for l in 0..t.screen_lines() as i32 {
+            t.grid()[Line(l)][..].iter().for_each(|c| c.c.hash(&mut h));
+        }
+        let key = h.finish();
+        let typed = self.was.as_ref().is_none_or(|w| w.0 != self.text);
+        if let Some((_, k, hist, since)) = &mut self.was
+            && !typed
+        {
+            // Ciò che è scorso in su, nel frattempo, si segue.
+            let by = t.history_size() as i32 - *hist as i32;
+            if by != 0 {
+                self.all.iter_mut().for_each(|m| *m = Point::new(m.start().line - by, m.start().column)..=Point::new(m.end().line - by, m.end().column));
+                *hist = t.history_size();
+            }
+            if *k == key {
+                return None;
+            }
+            if let Some(left) = Self::REST.checked_sub(since.elapsed()).filter(|d| !d.is_zero()) {
+                return Some(left);
+            }
+        }
+        self.all.clear();
+        if !self.text.is_empty()
+            && let Ok(mut re) = RegexSearch::new(&self.pattern())
+        {
+            let (from, to) = (Point::new(t.topmost_line(), Column(0)), Point::new(t.bottommost_line(), t.last_column()));
+            self.all.extend(RegexIter::new(from, to, Direction::Right, t, &mut re).take(Self::MOST));
+        }
+        self.was = Some((self.text.clone(), key, t.history_size(), Instant::now()));
+        if typed {
+            // La più vicina risalendo da ciò che si sta guardando.
+            let low = Line(t.screen_lines() as i32 - 1 - t.grid().display_offset() as i32);
+            self.at = self.all.partition_point(|m| m.start().line <= low).saturating_sub(1);
+            self.reveal(t);
+        }
+        self.at = self.at.min(self.all.len().saturating_sub(1));
+        None
+    }
+
+    /// Porta in vista quella che si guarda, con del testo attorno.
+    fn reveal<T: EventListener>(&self, t: &mut Term<T>) {
+        let Some(m) = self.all.get(self.at) else { return };
+        let (rows, off) = (t.screen_lines() as i32, t.grid().display_offset() as i32);
+        let y = m.start().line.0 + off;
+        if !(1..rows - 1).contains(&y) {
+            t.scroll_display(Scroll::Delta(rows / 2 - y));
+        }
+    }
 }
 
 /// Cosa chiede la vista all'applicazione.
@@ -313,10 +395,15 @@ impl View {
         self.catch_up(ui, s, &mut out);
 
         s.shared.frame_begins();
+        if let Some(wait) = self.find.as_mut().and_then(|f| f.refresh(&mut s.screen.lock())) {
+            ui.ctx().request_repaint_after(wait);
+        }
+        let accent = duck::window_palette(ui.visuals().dark_mode).accent;
         let cursor = self.snapshot(s, scheme);
         if set.tint && !s.screen.lock().mode().contains(TermMode::ALT_SCREEN) {
             self.colour(scheme);
         }
+        self.mark_found(s, accent);
         self.ghost.clear();
         if set.suggest && focused && s.shared.status() == Status::Open {
             self.suggest(s, group, hist);
@@ -348,6 +435,7 @@ impl View {
                 });
             }
         }
+        self.paint_found(ui, rect, s, accent);
         if s.shared.take_bell() {
             ui.ctx().animate_bool_with_time(id.with("bell"), true, 0.0);
         }
@@ -1147,55 +1235,64 @@ impl View {
         }
     }
 
-    /// Cerca verso l'alto (o il basso) a partire dalla selezione corrente. Testo letterale.
-    pub fn search(&mut self, s: &Session, up: bool) {
-        let Some(f) = &mut self.find else { return };
-        f.missing = false;
-        if f.text.is_empty() {
-            return;
-        }
-        let mut pattern = String::new();
-        for c in f.text.chars() {
-            if !c.is_alphanumeric() && c.is_ascii() && c != ' ' {
-                pattern.push('\\');
-            }
-            pattern.push(c);
-        }
-        if !f.text.chars().any(char::is_uppercase) {
-            pattern.insert_str(0, "(?i)");
-        }
-        let Ok(mut re) = RegexSearch::new(&pattern) else { return };
-        let mut t = s.screen.lock();
-        let range = t.selection.as_ref().and_then(|x| x.to_range(&*t));
-        let (dir, from) = if up {
-            let end = Point::new(t.bottommost_line(), t.last_column());
-            (Direction::Left, range.map_or(end, |r| step(&*t, r.start, -1)))
-        } else {
-            let start = Point::new(t.topmost_line(), Column(0));
-            (Direction::Right, range.map_or(start, |r| step(&*t, r.end, 1)))
-        };
-        match t.search_next(&mut re, from, dir, Side::Left, None) {
-            Some(m) => {
-                let mut sel = Selection::new(SelectionType::Simple, *m.start(), Side::Left);
-                sel.update(*m.end(), Side::Right);
-                t.scroll_to_point(*m.start());
-                t.selection = Some(sel);
-            }
-            None => f.missing = true,
+    /// Alla corrispondenza sopra, o sotto, ricominciando dall'altro capo.
+    pub fn step(&mut self, s: &Session, up: bool) {
+        let Some(f) = self.find.as_mut().filter(|f| !f.all.is_empty()) else { return };
+        let n = f.all.len();
+        f.at = if up { f.at + n - 1 } else { f.at + 1 } % n;
+        f.reveal(&mut s.screen.lock());
+    }
+
+    /// Apre la ricerca, su ciò che è selezionato se sta in una riga.
+    pub fn seek(&mut self, s: &Session) {
+        let f = self.find.get_or_insert_with(Find::default);
+        f.focus = true;
+        if let Some(x) = s.screen.lock().selection_to_string().filter(|x| !x.trim().is_empty() && !x.trim_end().contains('\n') && x.len() < 200) {
+            f.text = x.trim().into();
         }
     }
-}
 
-/// La cella precedente o successiva, ricominciando dall'altro capo.
-fn step(t: &impl Dimensions, p: Point, by: i32) -> Point {
-    let (top, bottom, last) = (t.topmost_line(), t.bottommost_line(), t.last_column());
-    match (by < 0, p.column.0) {
-        (true, 0) if p.line <= top => Point::new(bottom, last),
-        (true, 0) => Point::new(p.line - 1, last),
-        (true, c) => Point::new(p.line, Column(c - 1)),
-        (false, c) if c >= last.0 && p.line >= bottom => Point::new(top, Column(0)),
-        (false, c) if c >= last.0 => Point::new(p.line + 1, Column(0)),
-        (false, c) => Point::new(p.line, Column(c + 1)),
+    /// Le corrispondenze in vista, evidenziate; quella che si guarda è piena.
+    fn mark_found(&mut self, s: &Session, accent: Color32) {
+        let Some(f) = &self.find else { return };
+        let off = s.screen.lock().grid().display_offset() as i32;
+        let (cols, rows) = (self.size.0, self.size.1 as i32);
+        let from = f.all.partition_point(|m| m.end().line.0 + off < 0);
+        for (i, m) in f.all.iter().enumerate().skip(from).take_while(|(_, m)| m.start().line.0 + off < rows) {
+            let at = |p: &Point| (p.line.0 + off) * cols as i32 + p.column.0 as i32;
+            for k in at(m.start()).max(0)..=at(m.end()) {
+                let Some(c) = self.cells.get_mut(k as usize) else { break };
+                if i == f.at {
+                    (c.look.bg, c.look.fg) = (accent, Color32::from_rgb(0x1A, 0x1A, 0x1A));
+                } else {
+                    c.look.bg = c.look.bg.lerp_to_gamma(accent, 0.38);
+                }
+            }
+        }
+    }
+
+    /// Lungo il bordo, dove stanno in tutto lo storico, e la parte che si vede.
+    fn paint_found(&self, ui: &Ui, rect: Rect, s: &Session, accent: Color32) {
+        let Some(f) = self.find.as_ref().filter(|f| !f.all.is_empty()) else { return };
+        let (hist, off) = {
+            let t = s.screen.lock();
+            (t.history_size() as f32, t.grid().display_offset() as f32)
+        };
+        let all = hist + self.size.1 as f32;
+        let y = |line: f32| rect.top() + 2.0 + (line + hist) / all * (rect.height() - 4.0);
+        let p = ui.painter().with_clip_rect(rect);
+        let bar = |a: f32, b: f32| Rect::from_min_max(pos2(rect.right() - 5.0, a), pos2(rect.right() - 1.0, b));
+        if hist > 0.0 {
+            p.rect_filled(bar(y(-off), y(self.size.1 as f32 - off)), 2, duck::alpha(accent, 0x30));
+        }
+        let mut last = f32::MIN;
+        for (i, m) in f.all.iter().enumerate() {
+            let at = y(m.start().line.0 as f32);
+            if i == f.at || at - last >= 1.0 {
+                last = at;
+                p.rect_filled(bar(at, at + if i == f.at { 3.0 } else { 1.5 }), 0, if i == f.at { accent } else { duck::alpha(accent, 0x90) });
+            }
+        }
     }
 }
 
@@ -1366,6 +1463,30 @@ mod tests {
         roll(&mut t);
         assert_eq!((t.grid().history_size(), t.grid().cursor.point.line), (3, Line(1)));
         assert_eq!((t.grid()[Line(0)][Column(0)].c, t.grid()[Line(-3)][Column(0)].c), ('~', 'u'));
+    }
+
+    #[test]
+    fn find_counts_everything_and_follows_the_scroll() {
+        let mut t = Term::new(alacritty_terminal::term::Config::default(), &Size { cols: 20, rows: 4 }, alacritty_terminal::event::VoidListener);
+        let feed = |t: &mut Term<_>, b: &[u8]| alacritty_terminal::vte::ansi::Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(t, b);
+        for i in 0..20 {
+            feed(&mut t, format!("riga {i} a.b\r\n").as_bytes());
+        }
+        let mut f = Find { text: "A.B".to_lowercase(), ..Default::default() };
+        f.refresh(&mut t);
+        assert_eq!(f.count(), Some((20, 20)));
+        let line = f.all[19].start().line;
+        feed(&mut t, b"axb\r\n");
+        // Presto per ricercare: intanto si sposta con il testo.
+        assert!(f.refresh(&mut t).is_some());
+        assert_eq!(f.all[19].start().line, line - 1);
+        f.at = 0;
+        f.reveal(&mut t);
+        assert!(t.grid().display_offset() > 10);
+        f.text = "A.B".into();
+        f.refresh(&mut t);
+        assert_eq!(f.count(), Some((0, 0)));
+        assert_eq!(Find::default().count(), None);
     }
 
     #[test]

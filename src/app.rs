@@ -26,7 +26,7 @@ use crate::sound::{self, Sound};
 use crate::term::{Ask, Status};
 use crate::update::{self, How, State, Updater};
 use crate::vault::{self, Vault};
-use crate::view::{self, Find, Out, View};
+use crate::view::{self, Out, View};
 use crate::{schemes, store};
 #[cfg(not(target_os = "android"))]
 use crate::import;
@@ -1459,7 +1459,7 @@ impl App {
 
     fn start_find(&mut self) {
         if let Some(t) = self.term() {
-            t.v.find.get_or_insert_with(Find::default).focus = true;
+            t.v.seek(&t.s);
         }
     }
 
@@ -1512,35 +1512,6 @@ impl App {
         t.s.shared.set_scheme(scheme.clone());
         let mut reconnect = false;
 
-        if t.v.find.is_some() {
-            Panel::top(Id::unique(("cerca", id))).frame(Frame::new().fill(p.bg_sidebar).inner_margin(Margin::symmetric(10, 6))).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let f = t.v.find.as_mut().expect("appena visto");
-                    let r = ui.add(TextEdit::singleline(&mut f.text).hint_text(tr("Cerca nello storico")).desired_width(240.0));
-                    if std::mem::take(&mut f.focus) {
-                        r.request_focus();
-                    }
-                    let missing = f.missing;
-                    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                    let down = ui.input(|i| i.modifiers.shift);
-                    if enter {
-                        r.request_focus();
-                    }
-                    let up = ui.button(tr("Precedente")).clicked();
-                    let next = ui.button(tr("Successivo")).clicked();
-                    if enter || up || next {
-                        t.v.search(&t.s, up || (enter && !down));
-                    }
-                    if missing {
-                        ui.label(RichText::new(tr("Nessun risultato")).color(p.red));
-                    }
-                    if ui.button(tr("Chiudi")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                        t.v.find = None;
-                        self.grab = true;
-                    }
-                });
-            });
-        }
         #[cfg(any(target_os = "android", feature = "phone"))]
         Panel::bottom(Id::unique(("tasti", id))).frame(Frame::new().fill(p.bg_sidebar).inner_margin(Margin::symmetric(4, 4))).show(ui, |ui| {
             touch_keys(ui, t, p);
@@ -1565,6 +1536,10 @@ impl App {
             });
         }
         let out = CentralPanel::default().frame(Frame::NONE).show(ui, |ui| t.v.show(ui, id, &t.s, &t.group, &set, &scheme, &self.hist, grab)).inner;
+        if t.v.find.is_some() && find_bar(ui, p, id, t, room) {
+            t.v.find = None;
+            self.grab = true;
+        }
         if let Some(c) = t.s.shared.take_clipboard() {
             ui.ctx().copy_text(c);
         }
@@ -2003,6 +1978,72 @@ fn dialog_width(ui: &Ui) -> f32 {
 
 fn answer(tx: oneshot::Sender<Option<Vec<String>>>, v: Option<Vec<String>>) {
     let _ = tx.send(v);
+}
+
+/// La ricerca sta sopra al testo, in un angolo: la sessione non cambia misura. Vero se si chiude.
+fn find_bar(ui: &Ui, p: &Palette, id: u64, t: &mut Term, room: egui::Rect) -> bool {
+    let Some(f) = &mut t.v.find else { return false };
+    let id = Id::unique(("cerca", id));
+    let edge = if t.s.shared.recording().is_some() { 30.0 } else { 14.0 };
+    let wide = (room.width() - edge - 180.0).clamp(60.0, 190.0);
+    let (mut step, mut close) = (None, false);
+    let frame = Frame::popup(ui.style()).inner_margin(Margin::symmetric(8, 5)).corner_radius(duck::PANEL);
+    egui::Area::new(id).order(egui::Order::Middle).pivot(egui::Align2::RIGHT_TOP).fixed_pos(room.right_top() + vec2(-edge, 8.0)).constrain_to(room).show(ui.ctx(), |ui| {
+        frame.show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let r = ui.add(TextEdit::singleline(&mut f.text).id(id.with("testo")).hint_text(tr("Cerca nello storico")).desired_width(wide).vertical_align(Align::Center).frame(Frame::NONE));
+                if std::mem::take(&mut f.focus) {
+                    r.request_focus();
+                    let mut s = egui::text_edit::TextEditState::load(ui.ctx(), r.id).unwrap_or_default();
+                    let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(f.text.chars().count()));
+                    s.cursor.set_char_range(Some(all));
+                    s.store(ui.ctx(), r.id);
+                }
+                let (enter, down) = ui.input(|i| (i.key_pressed(Key::Enter), i.modifiers.shift));
+                if r.lost_focus() && enter {
+                    r.request_focus();
+                    step = Some(!down);
+                } else if r.has_focus() {
+                    ui.input(|i| step = if i.key_pressed(Key::ArrowUp) { Some(true) } else if i.key_pressed(Key::ArrowDown) { Some(false) } else { None });
+                }
+                close = (r.has_focus() || r.lost_focus()) && ui.input(|i| i.key_pressed(Key::Escape));
+                // Il posto dei numeri c'è sempre: aprendoli non si muove nulla.
+                let (at, _) = ui.allocate_exact_size(vec2(70.0, 20.0), Sense::hover());
+                if let Some((now, n)) = f.count() {
+                    let (text, c) = if n == 0 { (tr("Nessun risultato").to_string(), p.red) } else { (format!("{now} / {n}"), p.label_2) };
+                    let mut job = egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(11.5), c);
+                    job.wrap = egui::text::TextWrapping::truncate_at_width(at.width() - 6.0);
+                    let g = ui.painter().layout_job(job);
+                    ui.painter().galley(at.right_center() - vec2(g.size().x + 6.0, g.size().y / 2.0), g, c);
+                }
+                let button = |ui: &mut Ui, tip: &str| {
+                    let (r, resp) = ui.allocate_exact_size(egui::Vec2::splat(if duck::PHONE { 34.0 } else { 22.0 }), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+                    if resp.hovered() {
+                        ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
+                    }
+                    (r.center(), resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand))
+                };
+                for (up, tip) in [(true, tr("Precedente")), (false, tr("Successivo"))] {
+                    let (c, b) = button(ui, tip);
+                    duck::arrow(ui, c, if up { -1.0 } else { 1.0 }, p.label);
+                    if b.clicked() {
+                        step = Some(up);
+                        f.focus = true;
+                    }
+                }
+                let (c, b) = button(ui, tr("Chiudi"));
+                panes::cross(ui, c, 3.0, if b.hovered() { p.red } else { p.label });
+                close |= b.clicked();
+            });
+        });
+    });
+    if let Some(up) = step {
+        t.v.step(&t.s, up);
+        ui.ctx().request_repaint();
+    }
+    close
 }
 
 /// `Some(true)` confermato, `Some(false)` annullato.

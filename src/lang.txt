@@ -3966,3 +3966,24 @@ Terminado con errores en {}
 Terminé avec des erreurs en {}
 Mit Fehlern beendet nach {}
 Concluído com erros em {}
+
+Recenti
+Recent
+Recientes
+Récentes
+Zuletzt benutzt
+Recentes
+
+Nuovo indirizzo
+New address
+Nueva dirección
+Nouvelle adresse
+Neue Adresse
+Novo endereço
+
+Connessione SSH
+SSH connection
+Conexión SSH
+Connexion SSH
+SSH-Verbindung
+Conexão SSH

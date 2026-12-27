@@ -1074,7 +1074,7 @@ impl App {
             zones: &mut self.zones.groups,
         };
         match form::show(ui, &mut self.form, &mut look, grab) {
-            Some(Want::Open(q)) => self.open(&ctx, q, None),
+            Some(Want::Open(q)) => self.act(&ctx, Deed::Open(q)),
             Some(Want::Save(q)) => {
                 let (q, was) = self.own_name(q);
                 self.form.open = false;
@@ -1086,7 +1086,7 @@ impl App {
                 self.open(&ctx, q, None);
             }
             Some(Want::Delete(n)) => self.dialog = Some(Dialog::Delete(n)),
-            Some(Want::OpenGroup(g)) => self.open_group(&ctx, &g),
+            Some(Want::OpenGroup(g)) => self.act(&ctx, Deed::Gather(g)),
             Some(Want::Icon) => self.dialog = Some(Dialog::Icon { of: Whose::Form, filter: String::new(), focus: true }),
             Some(Want::GroupIcon(g)) => self.dialog = Some(Dialog::Icon { of: Whose::Group(g), filter: String::new(), focus: true }),
             Some(Want::Drag(n)) => self.start_drag(Thing::Saved(n), None, p, &ctx),

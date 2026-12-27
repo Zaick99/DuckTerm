@@ -7,7 +7,7 @@ use eframe::egui::{
     self, Color32, Context, CursorIcon, FontId, Frame, Id, Key, LayerId, Margin, Order, Panel, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
-use super::{App, Dialog, Page, Tab, Whose};
+use super::{App, Dialog, Page, Safe, Tab, Whose};
 use crate::duck::{self, Palette};
 use crate::form::GroupZone;
 use crate::glyphs;
@@ -310,6 +310,11 @@ impl App {
             return x.clone();
         }
         let icons: Vec<&String> = self.tabs.iter().filter(|t| Self::in_group(t, g)).filter_map(|t| if let Page::Term(x) = &t.page { Some(&x.s.profile.icon) } else { None }).filter(known).collect();
+        // Da chiuso valgono quelle salvate: aprendolo non deve cambiare faccia.
+        let icons = match &self.safe {
+            Safe::Open(v) if icons.is_empty() => v.data.profiles.iter().filter(|q| q.group == g).map(|q| &q.icon).filter(known).collect(),
+            _ => icons,
+        };
         icons.iter().rev().max_by_key(|x| icons.iter().filter(|y| y == x).count()).map(|x| x.to_string()).unwrap_or_default()
     }
 

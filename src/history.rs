@@ -50,6 +50,27 @@ impl History {
         self.dirty = true;
     }
 
+    /// Una connessione o un gruppo aperti da chi usa l'app: una riga senza comando, che non si propone mai.
+    pub fn opened(&mut self, place: &str) {
+        self.list.retain(|x| x.place != place || !x.text.is_empty());
+        self.list.push(Entry { place: place.into(), group: String::new(), text: String::new() });
+        self.dirty = true;
+    }
+
+    /// I posti usati, dall'ultimo; e se li si è aperti da qui, o solo ci si è scritto.
+    pub fn recent(&self) -> Vec<(&str, bool)> {
+        let mut at = std::collections::HashMap::new();
+        let mut out: Vec<(&str, bool)> = vec![];
+        for e in self.list.iter().rev() {
+            let i = *at.entry(e.place.as_str()).or_insert_with(|| {
+                out.push((&e.place, false));
+                out.len() - 1
+            });
+            out[i].1 |= e.text.is_empty();
+        }
+        out
+    }
+
     /// Come finisce il comando più recente che comincia così: prima della stessa macchina, poi
     /// del suo gruppo, poi di tutte.
     pub fn complete(&self, place: &str, group: &str, typed: &str) -> Option<&str> {
@@ -84,7 +105,11 @@ impl History {
         let new = std::mem::replace(&mut self.list, old);
         let dirty = self.dirty || !new.is_empty();
         for e in new {
-            self.add(&e.place, &e.group, &e.text);
+            if e.text.is_empty() {
+                self.opened(&e.place);
+            } else {
+                self.add(&e.place, &e.group, &e.text);
+            }
         }
         self.dirty = dirty;
     }
@@ -177,6 +202,19 @@ mod tests {
         h.merge(&old.to_bytes());
         assert_eq!(h.list.len(), 2);
         assert_eq!(h.complete("a", "", "up"), Some("time"));
+    }
+
+    #[test]
+    fn recent_places_come_first_and_never_suggest() {
+        let mut old = History::default();
+        old.opened("a");
+        old.add("b", "", "uptime");
+        old.opened("c");
+        let mut h = History::default();
+        h.opened("a");
+        h.merge(&old.to_bytes());
+        assert_eq!(h.recent(), [("a", true), ("c", true), ("b", false)]);
+        assert_eq!((h.list.len(), h.complete("a", "", "x")), (3, None));
     }
 
     #[test]

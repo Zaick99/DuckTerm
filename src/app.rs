@@ -737,6 +737,13 @@ impl App {
         }
     }
 
+    /// Aperta da chi usa l'app: sta fra le recenti. Senza un nome salvato si ritrova solo un indirizzo SSH.
+    fn used(&mut self, p: &Profile) {
+        if p.kind != Kind::Local && (!p.name.is_empty() || p.kind == Kind::Ssh) {
+            self.hist.opened(&p.title());
+        }
+    }
+
     fn remember_group(&mut self, name: &str, command: &str) {
         if self.set.suggest {
             self.hist.add(&format!("❯ {name}"), name, command);
@@ -1070,8 +1077,14 @@ impl App {
 
     fn act(&mut self, ctx: &Context, d: Deed) {
         match d {
-            Deed::Open(p) => self.open(ctx, p, None),
-            Deed::Gather(g) => self.open_group(ctx, &g),
+            Deed::Open(p) => {
+                self.used(&p);
+                self.open(ctx, p, None);
+            }
+            Deed::Gather(g) => {
+                self.hist.opened(&format!("❯ {g}"));
+                self.open_group(ctx, &g);
+            }
             Deed::Disconnect(g) => self.ask_disconnect(&g),
             Deed::Common(g) => self.group_tab(&g),
             Deed::Lend(g, p) => self.lend(ctx, &g, p),

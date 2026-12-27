@@ -18,20 +18,52 @@ struct Tile<'a> {
     sign: char,
     name: &'a str,
     note: &'a str,
+    /// Quella che apre Invio.
+    first: bool,
 }
+
+/// Cosa apre Invio con ciò che si è scritto.
+#[derive(PartialEq)]
+enum Goal {
+    Address(Box<Profile>),
+    Saved(String),
+    Group(String),
+    /// Vuoto: la console locale.
+    Shell(String),
+}
+
+/// Quante stanno in una fila, e quanto è larga ognuna.
+fn columns(room: f32) -> (usize, f32) {
+    let n = ((room + GAP) / (200.0 + GAP)).floor().max(1.0);
+    (n as usize, ((room - GAP * (n - 1.0)) / n).floor())
+}
+
+const GAP: f32 = 8.0;
+/// Con meno connessioni di così si vedono tutte: le recenti sarebbero un doppione.
+const MANY: usize = 7;
 
 impl Tile<'_> {
     fn show(&self, ui: &mut Ui, p: &Palette, wide: f32) -> egui::Response {
         let (r, resp) = ui.allocate_exact_size(vec2(wide, 52.0), Sense::click_and_drag());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, self.name));
         let hot = resp.hovered() || resp.has_focus();
-        let line = Stroke::new(1.0_f32, if hot { p.accent } else { p.separator });
-        ui.painter().rect(r, duck::PANEL, if hot { p.bg_hover } else { p.bg_field_alt.gamma_multiply(duck::cover()) }, line, StrokeKind::Inside);
+        let line = Stroke::new(1.0_f32, if hot || self.first { p.accent } else { p.separator });
+        if resp.gained_focus() {
+            resp.scroll_to_me(None);
+        }
+        ui.painter().rect(r, duck::PANEL, if hot { p.bg_hover } else if self.first { p.accent_soft } else { p.bg_field_alt.gamma_multiply(duck::cover()) }, line, StrokeKind::Inside);
         let at = Rect::from_center_size(r.left_center() + vec2(27.0, 0.0), Vec2::splat(24.0));
         if !glyphs::paint(ui, self.icon, at) {
             ui.painter().text(at.center(), egui::Align2::CENTER_CENTER, self.sign, FontId::proportional(18.0), p.accent);
         }
-        let text = Rect::from_min_max(r.min + vec2(50.0, 9.0), r.max - vec2(10.0, 4.0));
+        if self.first {
+            // Il tasto Invio, disegnato: quale si apre si vede prima di premerlo.
+            let c = r.right_center() - vec2(18.0, 0.0);
+            let s = Stroke::new(1.4_f32, p.accent);
+            ui.painter().line(vec![c + vec2(5.0, -5.0), c + vec2(5.0, 2.0), c + vec2(-5.0, 2.0)], s);
+            ui.painter().line(vec![c + vec2(-1.5, -1.5), c + vec2(-5.0, 2.0), c + vec2(-1.5, 5.5)], s);
+        }
+        let text = Rect::from_min_max(r.min + vec2(50.0, 9.0), r.max - vec2(if self.first { 32.0 } else { 10.0 }, 4.0));
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(text).layout(Layout::top_down(Align::Min)));
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.add(egui::Label::new(RichText::new(self.name).size(13.0)).truncate().selectable(false));
@@ -45,18 +77,28 @@ fn shelf(ui: &mut Ui, p: &Palette, title: &str, add: impl FnOnce(&mut Ui, f32)) 
     ui.add_space(14.0);
     ui.label(RichText::new(title.to_uppercase()).size(11.0).color(p.label_3));
     ui.add_space(2.0);
-    const GAP: f32 = 8.0;
-    let room = ui.available_width();
-    let n = ((room + GAP) / (200.0 + GAP)).floor().max(1.0);
+    let wide = columns(ui.available_width()).1;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(GAP);
-        add(ui, ((room - GAP * (n - 1.0)) / n).floor());
+        add(ui, wide);
     });
 }
 
 /// Il margine ai due lati della pagina.
 fn side(room: f32) -> f32 {
     ((room - 700.0) / 2.0).max(18.0)
+}
+
+fn members(n: usize) -> String {
+    if n == 1 { tr("1 connessione").into() } else { tf!("{} connessioni", n) }
+}
+
+fn place(q: &Profile) -> String {
+    format!("{} · {}", q.kind.label(), panes::cut(q.place(), 48))
+}
+
+fn near(q: &Profile, needle: &str) -> bool {
+    format!("{} {} {}", q.name, q.host, q.group).to_lowercase().contains(needle)
 }
 
 impl App {
@@ -123,7 +165,7 @@ impl App {
         if open {
             let area = ui.available_rect_before_wrap();
             let area = area.shrink2(vec2(side(area.width()), 0.0)).with_min_y(area.top() + 14.0);
-            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| self.ask_bar(ui, grab, &mut deed));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| self.ask_bar(ui, grab, i == self.active, &mut deed));
             ui.add_space(4.0);
         }
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -136,16 +178,28 @@ impl App {
                     self.lock_face(ui, p, grab);
                     ui.add_space(12.0);
                 }
+                let goal = self.goal();
+                if let Some(Goal::Address(q)) = &goal {
+                    shelf(ui, p, tr("Nuovo indirizzo"), |ui, wide| {
+                        let note = tr("Connessione SSH");
+                        if (Tile { icon: "", sign: '\u{f0c1}', name: &q.title(), note, first: true }).show(ui, p, wide).clicked() {
+                            deed = Some(Deed::Open((**q).clone()));
+                        }
+                    });
+                }
+                if !self.locked() && self.quick.trim().is_empty() {
+                    self.recent_tiles(ui, p, &mut deed);
+                }
                 // Dal telefono si va altrove: la sua shell sta in fondo.
                 if duck::PHONE && !self.locked() {
-                    self.saved_tiles(ui, p, &mut deed);
+                    self.saved_tiles(ui, p, &goal, &mut deed);
                 }
-                self.shells(ui, p, &mut deed);
+                self.shells(ui, p, &goal, &mut deed);
                 if self.locked() {
                     return;
                 }
                 if !duck::PHONE {
-                    self.saved_tiles(ui, p, &mut deed);
+                    self.saved_tiles(ui, p, &goal, &mut deed);
                 }
                 ui.add_space(16.0);
                 fresh = duck::soft(ui, tr("Nuova connessione…")).clicked();
@@ -154,9 +208,14 @@ impl App {
         });
         match deed {
             // La pagina diventa la console: non resta indietro vuota.
-            Some(Deed::Open(q)) => self.open(&ctx, q, Some(i)),
+            Some(Deed::Open(q)) => {
+                self.used(&q);
+                self.quick.clear();
+                self.open(&ctx, q, Some(i));
+            }
             Some(d) => {
                 let (id, wins) = (self.tabs[i].id, self.wins.len());
+                self.quick.clear();
                 self.act(&ctx, d);
                 if self.wins.len() > wins
                     && let Some(i) = self.index(id)
@@ -173,29 +232,122 @@ impl App {
     fn ask_bar(&mut self, ui: &mut Ui, grab: bool, deed: &mut Option<Deed>) {
         let field = TextEdit::singleline(&mut self.quick).hint_text(tr("Cerca, o scrivi utente@host")).desired_width(f32::INFINITY).margin(Margin::symmetric(10, 8));
         let r = duck::secret(ui, field);
+    /// Un campo solo: filtra mentre si scrive, e Invio apre quella segnata. Con le frecce si passa alle tessere.
+    fn ask_bar(&mut self, ui: &mut Ui, grab: bool, active: bool, deed: &mut Option<Deed>) {
+        let id = egui::Id::unique("cerca o scrivi");
+        // Scrivendo da una tessera si torna qui, senza perdere la lettera.
+        let typed: String = ui.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Text(t) = e { Some(t.as_str()) } else { None }).collect());
+        let away = active && self.dialog.is_none() && ui.memory(|m| m.focused()).is_some_and(|f| f != id);
+        if away && !typed.trim().is_empty() {
+            self.quick.push_str(&typed);
+            // Presa qui: il campo, appena a fuoco, la scriverebbe di nuovo.
+            ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Text(_))));
+            let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+            let end = egui::text::CCursor::new(self.quick.chars().count());
+            state.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
+            state.store(ui.ctx(), id);
+            ui.memory_mut(|m| m.request_focus(id));
+        }
+        let field = TextEdit::singleline(&mut self.quick).id(id).hint_text(tr("Cerca, o scrivi utente@host")).desired_width(f32::INFINITY).margin(Margin::symmetric(10, 8));
+        let r = ui.add(field);
         if grab && !duck::PHONE {
             r.request_focus();
         }
-        if !(r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) || self.quick.trim().is_empty() {
+        if r.has_focus() && ui.input(|i| i.key_pressed(Key::ArrowDown)) {
+            ui.memory_mut(|m| m.move_focus(egui::FocusDirection::Down));
+        }
+        if !(r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
             return;
         }
-        let needle = self.quick.trim().to_lowercase();
-        let all: Vec<Profile> = self.profiles().into_iter().filter(|q| !q.off).collect();
-        let target = Profile::parse_target(&self.quick);
-        // Chi scrive un indirizzo intero vuole quello, non la prima che gli somiglia.
-        let exact = |q: &&Profile| q.name.to_lowercase() == needle || q.host.to_lowercase() == needle;
-        let near = |q: &&Profile| format!("{} {} {}", q.name, q.host, q.group).to_lowercase().contains(&needle);
-        let found = all.iter().find(exact).or_else(|| if needle.contains('@') { None } else { all.iter().find(near) }).cloned();
-        if let Some(q) = found.or(target) {
-            self.quick.clear();
-            *deed = Some(Deed::Open(q));
+        *deed = match self.goal() {
+            Some(Goal::Address(q)) => Some(Deed::Open(*q)),
+            Some(Goal::Saved(n)) => self.profiles().into_iter().find(|q| q.name == n).map(Deed::Open),
+            Some(Goal::Group(g)) => Some(Deed::Gather(g)),
+            Some(Goal::Shell(command)) => Some(Deed::Open(Profile { command, ..Profile::of(Kind::Local) })),
+            None => None,
+        };
+        if deed.is_none() {
+            r.request_focus();
         }
     }
 
-    /// La shell scelta nelle impostazioni, poi le altre trovate.
-    fn shells(&self, ui: &mut Ui, p: &Palette, deed: &mut Option<Deed>) {
+    /// Un nome intero vince; poi la prima connessione che gli somiglia, il gruppo, la shell. Chi scrive
+    /// un indirizzo vuole quello.
+    fn goal(&self) -> Option<Goal> {
+        let needle = self.quick.trim().to_lowercase();
+        if needle.is_empty() || self.locked() {
+            return None;
+        }
+        let all: Vec<Profile> = self.profiles().into_iter().filter(|q| !q.off).collect();
+        let same = |s: &str| s.to_lowercase() == needle;
+        let saved = |q: &Profile| Goal::Saved(q.name.clone());
+        if let Some(q) = all.iter().find(|q| same(&q.name)) {
+            return Some(saved(q));
+        }
+        let groups = || all.iter().map(|q| &q.group).filter(|g| !g.is_empty());
+        if let Some(g) = groups().find(|g| same(g)) {
+            return Some(Goal::Group(g.clone()));
+        }
+        if let Some(q) = all.iter().find(|q| same(&q.host)) {
+            return Some(saved(q));
+        }
+        let address = || Profile::parse_target(&self.quick).map(|q| Goal::Address(Box::new(q)));
+        if needle.contains('@') {
+            return address();
+        }
+        if let Some(q) = all.iter().find(|q| near(q, &needle)) {
+            return Some(saved(q));
+        }
+        if tr("Console locale").to_lowercase().contains(&needle) {
+            return Some(Goal::Shell(String::new()));
+        }
+        local::shells().iter().find(|s| s.0.to_lowercase().contains(&needle)).map(|s| Goal::Shell(if self.first_shell() == Some(s) { String::new() } else { s.1.clone() })).or_else(address)
+    }
+
+    fn first_shell(&self) -> Option<&'static (String, String)> {
         let all = local::shells();
-        let first = all.iter().find(|s| s.1 == self.set.shell).or(all.first());
+        all.iter().find(|s| s.1 == self.set.shell).or(all.first())
+    }
+
+    /// Ciò che si è aperto per ultimo, connessioni e gruppi: una fila sola, e solo se serve.
+    fn recent_tiles(&mut self, ui: &mut Ui, p: &Palette, deed: &mut Option<Deed>) {
+        let all: Vec<Profile> = self.profiles().into_iter().filter(|q| !q.off).collect();
+        let list: Vec<(Option<String>, Profile)> = self
+            .hist
+            .recent()
+            .into_iter()
+            .filter_map(|(place, opened)| {
+                if let Some(g) = place.strip_prefix("❯ ") {
+                    return all.iter().any(|q| q.group == g).then(|| (Some(g.to_string()), Profile::default()));
+                }
+                let q = all.iter().find(|q| q.name == place).cloned();
+                // Un indirizzo scritto a mano non è salvato: si ritrova da com'era scritto.
+                q.or_else(|| Profile::parse_target(place).filter(|_| opened && place.contains('@'))).map(|q| (None, q))
+            })
+            .take(columns(ui.available_width()).0.max(2))
+            .collect();
+        if list.is_empty() || (all.len() < MANY && list.iter().all(|x| x.0.is_some() || !x.1.name.is_empty())) {
+            return;
+        }
+        shelf(ui, p, tr("Recenti"), |ui, wide| {
+            for (group, q) in list {
+                if let Some(g) = group {
+                    let n = all.iter().filter(|q| q.group == g).count();
+                    if (Tile { icon: &self.group_icon(&g), sign: '\u{f009}', name: &g, note: &members(n), first: false }).show(ui, p, wide).clicked() {
+                        *deed = Some(Deed::Gather(g));
+                    }
+                } else if (Tile { icon: &q.icon, sign: '\u{f0c1}', name: &q.title(), note: &place(&q), first: false }).show(ui, p, wide).clicked() {
+                    *deed = Some(Deed::Open(q));
+                }
+            }
+        });
+    }
+
+    /// La shell scelta nelle impostazioni, poi le altre trovate.
+    fn shells(&self, ui: &mut Ui, p: &Palette, goal: &Option<Goal>, deed: &mut Option<Deed>) {
+        let all = local::shells();
+        let first = self.first_shell();
+        let is = |c: &str| matches!(goal, Some(Goal::Shell(x)) if x == c);
         // Cercando, restano solo quelle che c'entrano.
         let needle = if self.locked() { String::new() } else { self.quick.trim().to_lowercase() };
         let hit = |name: &str| name.to_lowercase().contains(&needle);
@@ -205,18 +357,18 @@ impl App {
         }
         shelf(ui, p, if duck::PHONE { tr("Su questo telefono") } else { tr("Su questo computer") }, |ui, wide| {
             let name = first.map_or("", |s| s.0.as_str());
-            if local && (Tile { icon: "", sign: '\u{f120}', name: tr("Console locale"), note: name }).show(ui, p, wide).clicked() {
+            if local && (Tile { icon: "", sign: '\u{f120}', name: tr("Console locale"), note: name, first: is("") }).show(ui, p, wide).clicked() {
                 *deed = Some(Deed::Open(Profile::of(Kind::Local)));
             }
             for (name, command) in all.iter().filter(|s| Some(*s) != first && hit(&s.0)) {
-                if (Tile { icon: "", sign: '\u{f489}', name, note: tr("Shell locale") }).show(ui, p, wide).clicked() {
+                if (Tile { icon: "", sign: '\u{f489}', name, note: tr("Shell locale"), first: is(command) }).show(ui, p, wide).clicked() {
                     *deed = Some(Deed::Open(Profile { command: command.clone(), ..Profile::of(Kind::Local) }));
                 }
             }
         });
     }
 
-    fn saved_tiles(&mut self, ui: &mut Ui, p: &Palette, deed: &mut Option<Deed>) {
+    fn saved_tiles(&mut self, ui: &mut Ui, p: &Palette, goal: &Option<Goal>, deed: &mut Option<Deed>) {
         let mut all: Vec<Profile> = self.profiles().into_iter().filter(|q| !q.off).collect();
         let needle = self.quick.trim().to_lowercase();
         let mut groups = std::collections::BTreeMap::<String, usize>::new();
@@ -224,12 +376,12 @@ impl App {
             *groups.entry(q.group.clone()).or_default() += 1;
         }
         groups.retain(|g, _| g.to_lowercase().contains(&needle));
-        all.retain(|q| format!("{} {} {}", q.name, q.host, q.group).to_lowercase().contains(&needle));
+        all.retain(|q| near(q, &needle));
         if !groups.is_empty() {
             shelf(ui, p, tr("Gruppi"), |ui, wide| {
                 for (g, n) in &groups {
-                    let note = if *n == 1 { tr("1 connessione").to_string() } else { tf!("{} connessioni", n) };
-                    let r = Tile { icon: &self.group_icon(g), sign: '\u{f009}', name: g, note: &note }.show(ui, p, wide);
+                    let first = matches!(goal, Some(Goal::Group(x)) if x == g);
+                    let r = Tile { icon: &self.group_icon(g), sign: '\u{f009}', name: g, note: &members(*n), first }.show(ui, p, wide);
                     if r.clicked() {
                         *deed = Some(Deed::Gather(g.clone()));
                     }
@@ -243,8 +395,8 @@ impl App {
         let (mut drag, mut edit) = (None, None);
         shelf(ui, p, tr("Connessioni"), |ui, wide| {
             for q in all {
-                let note = format!("{} · {}", q.kind.label(), panes::cut(q.place(), 48));
-                let r = Tile { icon: &q.icon, sign: '\u{f0c1}', name: &q.name, note: &note }.show(ui, p, wide);
+                let first = matches!(goal, Some(Goal::Saved(x)) if *x == q.name);
+                let r = Tile { icon: &q.icon, sign: '\u{f0c1}', name: &q.name, note: &place(&q), first }.show(ui, p, wide);
                 duck::context(&r, |ui| {
                     if ui.button(tr("Apri")).clicked() {
                         *deed = Some(Deed::Open(q.clone()));

@@ -413,10 +413,12 @@ fn files_go_where_the_shell_is_and_come_back_whole() {
     eprintln!("giù: {:.0} MB/s", 40.0 / t.elapsed().as_secs_f64());
     assert!(std::fs::read(back.join("cosa/grande")).unwrap() == big);
 
-    // Un file che dichiara di essere vuoto e non lo è.
-    let m = copy(&s.shared, 3, vec![Spot::There(r.clone(), "/proc/version".into())], Dest::Here(back.clone()), Default::default());
-    assert_eq!(finish(&s, &m, yes).0, End::Done);
-    assert_eq!(std::fs::read(back.join("version")).unwrap(), std::fs::read("/proc/version").unwrap());
+    // Un file che dichiara di essere vuoto e non lo è: di quelli ce n'è in /proc, solo su Linux.
+    if cfg!(target_os = "linux") {
+        let m = copy(&s.shared, 3, vec![Spot::There(r.clone(), "/proc/version".into())], Dest::Here(back.clone()), Default::default());
+        assert_eq!(finish(&s, &m, yes).0, End::Done);
+        assert_eq!(std::fs::read(back.join("version")).unwrap(), std::fs::read("/proc/version").unwrap());
+    }
 
     // Chi c'è già si sostituisce solo se si dice di sì, tenendo i suoi permessi.
     use std::os::unix::fs::PermissionsExt;

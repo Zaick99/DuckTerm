@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: preview
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -64,6 +68,12 @@ jobs:
           test -d /Volumes/DuckTerm/DuckTerm.app && test -L /Volumes/DuckTerm/Applications
           codesign --verify --strict --deep /Volumes/DuckTerm/DuckTerm.app
           open /Volumes/DuckTerm; sleep 12; screencapture -x shots/macos.png
+          sips -g pixelWidth -g pixelHeight shots/macos.png
+      - name: The picture among the notices
+        if: always()
+        run: |
+          sips -Z 900 -s format jpeg -s formatOptions 55 shots/macos.png --out small.jpg > /dev/null
+          base64 -i small.jpg | tr -d '\n' | fold -w 20000 | awk '{printf "::notice title=macos %03d::%s\n", NR, $0}' | head -10
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with: { name: shot-macos, path: shots }
@@ -88,6 +98,11 @@ jobs:
           if ! ps -p "$pid" > /dev/null; then
             echo "::error::DuckTerm closed by itself"; cat ~/Library/Logs/DiagnosticReports/DuckTerm* 2>/dev/null | head -150; exit 1
           fi
+      - name: The picture among the notices
+        if: always()
+        run: |
+          sips -Z 800 -s format jpeg -s formatOptions 55 shots/ios.png --out small.jpg > /dev/null
+          base64 -i small.jpg | tr -d '\n' | fold -w 20000 | awk '{printf "::notice title=ios %03d::%s\n", NR, $0}' | head -10
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with: { name: shot-ios, path: shots }

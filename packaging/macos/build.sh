@@ -46,8 +46,10 @@ else
     echo "::warning::no APPLE_CERTIFICATE_BASE64 secret: macOS will ask to confirm the first launch"
     codesign --force --sign - "$app"
 fi
-ln -s /Applications target/dmg/Applications
-hdiutil create -quiet -volname DuckTerm -srcfolder target/dmg -ov -format UDZO "$dmg"
+python3 -m venv target/dmgbuild
+target/dmgbuild/bin/pip install --quiet --only-binary :all: --require-hashes -r packaging/macos/requirements.txt
+rm -f "$dmg"
+target/dmgbuild/bin/dmgbuild -s packaging/macos/window.py -D app="$app" DuckTerm "$dmg"
 if [ -n "${APPLE_CERTIFICATE_BASE64:-}" ]; then
     codesign --force --timestamp --sign "$who" "$dmg"
     # Se Apple rifiuta, il motivo sta nel suo registro.

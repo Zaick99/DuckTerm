@@ -1412,6 +1412,10 @@ impl Drop for Source {
 
 /// Dove finisce ciò che si scarica senza dire dove.
 pub fn downloads() -> PathBuf {
+    // La cartella dell'app che si vede in «File».
+    #[cfg(target_os = "ios")]
+    return PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Documents");
+    #[cfg(not(target_os = "ios"))]
     personal("Downloads", "XDG_DOWNLOAD_DIR").unwrap_or_else(|p| p)
 }
 

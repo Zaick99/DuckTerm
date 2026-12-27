@@ -1091,9 +1091,12 @@ impl View {
 
     /// Pressione lunga: prende la parola e la si allarga; sopra, Copia e Incolla. Due dita: il carattere.
     fn fingers(&mut self, ui: &mut Ui, resp: &egui::Response, area: Rect, s: &Session, set: &Settings, out: &mut Vec<Out>) {
-        #[cfg(target_os = "android")]
+        #[cfg(handheld)]
         if resp.clicked() {
-            crate::android::show_keyboard();
+            #[cfg(target_os = "android")]
+            crate::handset::show_keyboard();
+            #[cfg(target_os = "ios")]
+            crate::handset::toggle_keyboard();
         }
         match (ui.input(|i| i.multi_touch()), &mut self.pinch) {
             (Some(m), None) => self.pinch = Some((set.font_size, m.zoom_delta)),

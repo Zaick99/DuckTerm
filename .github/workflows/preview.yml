@@ -1,0 +1,95 @@
+# Builds the installers and photographs them. It publishes nothing.
+name: Preview
+
+on:
+  push:
+    branches: [main]
+    paths: ['packaging/**', 'src/setup.rs', 'src/ios.rs', '.github/workflows/preview.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup update stable --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo build --release --locked
+      - name: Install, start, remove
+        shell: pwsh
+        run: |
+          Copy-Item target/release/DuckTerm.exe DuckTerm-Setup.exe
+          $dir = "$env:LOCALAPPDATA\Programs\DuckTerm"; $exe = "$dir\DuckTerm.exe"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DuckTerm'
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\DuckTerm.lnk"
+          function Check($ok, $what) { if ($ok) { "ok: $what" } else { "::error::$what"; $script:bad = $true } }
+          foreach ($n in 1, 2) {
+            $p = Start-Process ./DuckTerm-Setup.exe /S -Wait -PassThru
+            Check ($p.ExitCode -eq 0) "install $n exits 0"
+          }
+          Check (Test-Path $exe) 'program in place'
+          Check ((New-Object -ComObject WScript.Shell).CreateShortcut($menu).TargetPath -eq $exe) 'Start menu shortcut'
+          Get-ItemProperty $key | Out-String
+          Check ((Get-ItemProperty $key).DisplayName -eq 'DuckTerm') 'listed among the apps'
+          $p = Start-Process $exe '--uninstall /S' -Wait -PassThru
+          Check ($p.ExitCode -eq 0) 'uninstall exits 0'
+          foreach ($i in 1..30) { if (Test-Path $dir) { Start-Sleep 1 } }
+          Check (-not (Test-Path $dir)) 'folder removed'
+          Check (-not (Test-Path $menu)) 'shortcut removed'
+          Check (-not (Test-Path $key)) 'no longer listed'
+          if ($bad) { exit 1 }
+
+  macos:
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup update stable --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo build --release --locked --target aarch64-apple-darwin
+      - run: packaging/macos/build.sh
+      - name: Picture of the window
+        run: |
+          mkdir -p shots
+          hdiutil attach -noautoopen dist/*.dmg; ls -la /Volumes/DuckTerm
+          test -d /Volumes/DuckTerm/DuckTerm.app && test -L /Volumes/DuckTerm/Applications
+          codesign --verify --strict --deep /Volumes/DuckTerm/DuckTerm.app
+          open /Volumes/DuckTerm; sleep 12; screencapture -x shots/macos.png
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: shot-macos, path: shots }
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup update stable --no-self-update && rustup default stable && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: packaging/ios/build.sh
+      - run: packaging/ios/build.sh sim
+      - name: Pictures from the simulator
+        run: |
+          mkdir -p shots; xcodebuild -version
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone')))")
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b > /dev/null
+          xcrun simctl install "$id" target/ios/Payload/DuckTerm.app
+          xcrun simctl launch "$id" net.zaick.duckterm | tee launch.txt
+          sleep 12; xcrun simctl io "$id" screenshot shots/ios.png
+          pid=$(sed 's/.*: //' launch.txt)
+          if ! ps -p "$pid" > /dev/null; then
+            echo "::error::DuckTerm closed by itself"; cat ~/Library/Logs/DiagnosticReports/DuckTerm* 2>/dev/null | head -150; exit 1
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: shot-ios, path: shots }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: ios, path: dist }

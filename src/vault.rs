@@ -64,7 +64,7 @@ const MAX_PASSES: u32 = 16;
 const MAX_LANES: u32 = 16;
 
 #[cfg(not(test))]
-const KDF: (u32, u32, u32) = if cfg!(target_os = "android") { (64 * 1024, 3, 1) } else { (256 * 1024, 3, 4) };
+const KDF: (u32, u32, u32) = if cfg!(handheld) { (64 * 1024, 3, 1) } else { (256 * 1024, 3, 4) };
 #[cfg(test)]
 const KDF: (u32, u32, u32) = (64, 1, 1);
 

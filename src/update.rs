@@ -101,8 +101,8 @@ fn writable(dir: &Path) -> bool {
 }
 
 fn how() -> How {
-    if cfg!(target_os = "android") {
-        return How::ByHand(tr("Su Android si installa dalla pagina di download"));
+    if cfg!(handheld) {
+        return How::ByHand(tr("Sul telefono si installa dalla pagina di download"));
     }
     let Some(exe) = exe() else { return How::ByHand(tr("Non si trova il file del programma")) };
     if cfg!(target_os = "macos") {
@@ -150,9 +150,9 @@ fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<String, String> {
 fn agent(https: bool) -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig};
     // Con le autorità del sistema funziona anche dietro il proxy di un'azienda.
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(handheld))]
     let roots = RootCerts::PlatformVerifier;
-    #[cfg(target_os = "android")]
+    #[cfg(handheld)]
     let roots = RootCerts::WebPki;
     // Per scaricare un file pubblico, di cui si controlla l'impronta, lo scambio classico basta;
     // l'altro motore vorrebbe CMake e NASM su ogni sistema.

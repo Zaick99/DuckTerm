@@ -140,6 +140,9 @@ impl OnResize for Tap {
 pub fn shells() -> &'static [(String, String)] {
     static FOUND: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
     FOUND.get_or_init(|| {
+        if cfg!(target_os = "ios") {
+            return vec![];
+        }
         if cfg!(target_os = "android") {
             return vec![("sh".into(), "/system/bin/sh".into())];
         }

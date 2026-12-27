@@ -67,6 +67,9 @@ jobs:
           mkdir dist
           cp target/x86_64-pc-windows-msvc/release/DuckTerm.exe dist/DuckTerm.exe
           cp target/aarch64-pc-windows-msvc/release/DuckTerm.exe dist/DuckTerm-arm64.exe
+          # The installer is the same program: its name tells it what to do.
+          cp dist/DuckTerm.exe dist/DuckTerm-Setup.exe
+          cp dist/DuckTerm-arm64.exe dist/DuckTerm-Setup-arm64.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: windows, path: dist, if-no-files-found: error }
 
@@ -136,8 +139,19 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: android, path: dist, if-no-files-found: error }
 
+  ios:
+    needs: version
+    if: needs.version.outputs.fresh == '1'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup update stable --no-self-update && rustup default stable && rustup target add aarch64-apple-ios
+      - run: packaging/ios/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: ios, path: dist, if-no-files-found: error }
+
   release:
-    needs: [version, test, windows, macos, linux, android]
+    needs: [version, test, windows, macos, linux, android, ios]
     runs-on: ubuntu-latest
     permissions:
       contents: write

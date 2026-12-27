@@ -146,7 +146,7 @@ pub const PANEL: CornerRadius = CornerRadius::same(6);
 /// La barra in alto: celle alte quanto lei, divise da filetti.
 /// Sul telefono resta alta quanto serve al dito.
 /// Schermo piccolo e dita al posto del mouse. `--features phone` lo mostra anche su un computer.
-pub const PHONE: bool = cfg!(any(target_os = "android", feature = "phone"));
+pub const PHONE: bool = cfg!(any(handheld, feature = "phone"));
 pub const BAR: f32 = if PHONE { 46.0 } else { 34.0 };
 
 /// Sul telefono il dito vuole bersagli più alti del mouse.

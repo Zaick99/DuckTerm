@@ -1993,12 +1993,12 @@ Shell non démarré : {}
 Shell nicht gestartet: {}
 Shell não iniciada: {}
 
-Porte seriali non disponibili su Android
-Serial ports are not available on Android
-Los puertos serie no están disponibles en Android
-Les ports série ne sont pas disponibles sur Android
-Serielle Ports sind unter Android nicht verfügbar
-Portas seriais não disponíveis no Android
+Porte seriali non disponibili sul telefono
+Serial ports are not available on a phone
+Los puertos serie no están disponibles en el teléfono
+Les ports série ne sont pas disponibles sur le téléphone
+Serielle Ports sind auf dem Telefon nicht verfügbar
+Portas seriais não disponíveis no telemóvel
 
 Connessione chiusa
 Connection closed
@@ -2287,12 +2287,12 @@ Terminé par un signal
 Durch ein Signal beendet
 Terminado por um sinal
 
-Su Android si installa dalla pagina di download
-On Android it is installed from the download page
-En Android se instala desde la página de descarga
-Sur Android, l'installation se fait depuis la page de téléchargement
-Unter Android wird es über die Downloadseite installiert
-No Android instala-se pela página de download
+Sul telefono si installa dalla pagina di download
+On a phone it is installed from the download page
+En el teléfono se instala desde la página de descarga
+Sur le téléphone, l'installation se fait depuis la page de téléchargement
+Auf dem Telefon wird es über die Downloadseite installiert
+No telemóvel instala-se pela página de download
 
 Non si trova il file del programma
 The file of the program cannot be found
@@ -4141,3 +4141,178 @@ Cierra el registro
 Ferme le journal
 Schließt das Protokoll
 Fecha o registo
+
+Linguaggi e framework
+Languages and frameworks
+Lenguajes y frameworks
+Langages et frameworks
+Sprachen und Frameworks
+Linguagens e frameworks
+
+Windows non dice qual è la cartella dei programmi
+Windows does not say which is the programs folder
+Windows no indica cuál es la carpeta de programas
+Windows n'indique pas le dossier des programmes
+Windows nennt den Programmordner nicht
+O Windows não indica qual é a pasta dos programas
+
+Non è riuscito
+It did not work
+No ha funcionado
+Cela n'a pas fonctionné
+Das hat nicht geklappt
+Não resultou
+
+DuckTerm è pronto
+DuckTerm is ready
+DuckTerm está listo
+DuckTerm est prêt
+DuckTerm ist bereit
+O DuckTerm está pronto
+
+Lo trovi nel menu Start. Da qui in poi si aggiorna da solo.
+You find it in the Start menu. From here on it updates itself.
+Lo encuentras en el menú Inicio. A partir de ahora se actualiza solo.
+Vous le trouvez dans le menu Démarrer. Il se met désormais à jour tout seul.
+Du findest es im Startmenü. Ab jetzt aktualisiert es sich selbst.
+Está no menu Iniciar. A partir de agora atualiza-se sozinho.
+
+Installo…
+Installing…
+Instalando…
+Installation…
+Wird installiert…
+A instalar…
+
+È già installata la {}, più nuova
+A newer version, {}, is already installed
+Ya está instalada la {}, más reciente
+La {}, plus récente, est déjà installée
+Die neuere {} ist bereits installiert
+Já está instalada a {}, mais recente
+
+Se continui torni a una versione precedente, che potrebbe non aprire la tua cassaforte.
+If you go on you return to an older version, which may not open your vault.
+Si continúas vuelves a una versión anterior, que podría no abrir tu caja fuerte.
+Si vous continuez, vous revenez à une version antérieure, qui pourrait ne pas ouvrir votre coffre.
+Wenn du fortfährst, kehrst du zu einer älteren Version zurück, die deinen Tresor vielleicht nicht öffnet.
+Se continuares voltas a uma versão anterior, que pode não abrir o teu cofre.
+
+La {} è già installata
+{} is already installed
+La {} ya está instalada
+La {} est déjà installée
+{} ist bereits installiert
+A {} já está instalada
+
+Puoi reinstallarla: le connessioni restano come sono.
+You can install it again: your connections stay as they are.
+Puedes reinstalarla: las conexiones quedan como están.
+Vous pouvez la réinstaller : les connexions restent telles quelles.
+Du kannst sie neu installieren: Die Verbindungen bleiben, wie sie sind.
+Podes reinstalá-la: as ligações ficam como estão.
+
+Dalla {} alla {}
+From {} to {}
+De la {} a la {}
+De la {} à la {}
+Von {} auf {}
+Da {} para a {}
+
+Le connessioni e le impostazioni restano come sono.
+Connections and settings stay as they are.
+Las conexiones y los ajustes quedan como están.
+Les connexions et les réglages restent tels quels.
+Verbindungen und Einstellungen bleiben, wie sie sind.
+As ligações e as definições ficam como estão.
+
+Pronto da installare
+Ready to install
+Listo para instalar
+Prêt à installer
+Bereit zur Installation
+Pronto a instalar
+
+Solo per il tuo utente, senza password di amministratore.
+For your user only, with no administrator password.
+Solo para tu usuario, sin contraseña de administrador.
+Pour votre utilisateur seulement, sans mot de passe administrateur.
+Nur für deinen Benutzer, ohne Administratorpasswort.
+Só para o teu utilizador, sem palavra-passe de administrador.
+
+DuckTerm è stato rimosso
+DuckTerm has been removed
+DuckTerm se ha eliminado
+DuckTerm a été supprimé
+DuckTerm wurde entfernt
+O DuckTerm foi removido
+
+Le connessioni e la cassaforte sono ancora in {}
+Connections and vault are still in {}
+Las conexiones y la caja fuerte siguen en {}
+Les connexions et le coffre sont toujours dans {}
+Verbindungen und Tresor liegen noch in {}
+As ligações e o cofre continuam em {}
+
+Rimuovo…
+Removing…
+Eliminando…
+Suppression…
+Wird entfernt…
+A remover…
+
+Vuoi rimuovere DuckTerm?
+Remove DuckTerm?
+¿Eliminar DuckTerm?
+Supprimer DuckTerm ?
+DuckTerm entfernen?
+Remover o DuckTerm?
+
+Le connessioni e la cassaforte restano in {}: se lo reinstalli le ritrovi.
+Connections and vault stay in {}: install it again and you find them there.
+Las conexiones y la caja fuerte se quedan en {}: si lo reinstalas, las recuperas.
+Les connexions et le coffre restent dans {} : en le réinstallant, vous les retrouvez.
+Verbindungen und Tresor bleiben in {}: Nach einer Neuinstallation sind sie wieder da.
+As ligações e o cofre ficam em {}: se o reinstalares, voltas a encontrá-los.
+
+Collegamento sul desktop
+Shortcut on the desktop
+Acceso directo en el escritorio
+Raccourci sur le bureau
+Verknüpfung auf dem Desktop
+Atalho no ambiente de trabalho
+
+Reinstalla
+Install again
+Reinstalar
+Réinstaller
+Neu installieren
+Reinstalar
+
+Installa
+Install
+Instalar
+Installer
+Installieren
+Instalar
+
+Rimuovi
+Remove
+Eliminar
+Supprimer
+Entfernen
+Remover
+
+Apri DuckTerm
+Open DuckTerm
+Abrir DuckTerm
+Ouvrir DuckTerm
+DuckTerm öffnen
+Abrir o DuckTerm
+
+Riprova
+Try again
+Reintentar
+Réessayer
+Erneut versuchen
+Tentar de novo

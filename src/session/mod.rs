@@ -18,7 +18,7 @@ use crate::term::{self, Cmd, Screen, Shared, Sink, Status};
 
 mod dress;
 pub mod local;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(handheld))]
 pub mod serial;
 pub(crate) mod ssh;
 mod telnet;
@@ -73,10 +73,10 @@ impl Session {
         let (profile, shared) = (&self.profile, &self.shared);
         match profile.kind {
             Kind::Local => local::start(profile, self.screen.clone(), sink),
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(handheld))]
             Kind::Serial => serial::start(profile.clone(), sink),
-            #[cfg(target_os = "android")]
-            Kind::Serial => shared.set_status(Status::Closed(Some(tr("Porte seriali non disponibili su Android").into()))),
+            #[cfg(handheld)]
+            Kind::Serial => shared.set_status(Status::Closed(Some(tr("Porte seriali non disponibili sul telefono").into()))),
             _ => {
                 let (tx, rx) = unbounded_channel();
                 let (stop, stopped) = watch::channel(false);

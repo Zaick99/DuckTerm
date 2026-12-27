@@ -14,8 +14,11 @@ pub enum Kind {
 }
 
 impl Kind {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(handheld))]
     pub const ALL: &[Kind] = &[Kind::Ssh, Kind::Telnet, Kind::Serial, Kind::Raw, Kind::Local];
+    /// iOS non lascia avviare altri programmi, quindi neppure una shell.
+    #[cfg(target_os = "ios")]
+    pub const ALL: &[Kind] = &[Kind::Ssh, Kind::Telnet, Kind::Raw];
     /// Android non espone le porte seriali alle app senza root.
     #[cfg(target_os = "android")]
     pub const ALL: &[Kind] = &[Kind::Ssh, Kind::Telnet, Kind::Raw, Kind::Local];
@@ -323,7 +326,7 @@ impl Default for Settings {
             theme: ThemeChoice::Dark,
             transparency: 0,
             scheme: String::new(),
-            font_size: if cfg!(target_os = "android") { 11.5 } else { 13.0 },
+            font_size: if cfg!(handheld) { 11.5 } else { 13.0 },
             scrollback: 10_000,
             copy_on_select: true,
             right_click_paste: true,

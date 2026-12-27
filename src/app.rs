@@ -28,7 +28,7 @@ use crate::update::{self, How, State, Updater};
 use crate::vault::{self, Vault};
 use crate::view::{self, Out, View};
 use crate::{schemes, store};
-#[cfg(not(target_os = "android"))]
+#[cfg(not(handheld))]
 use crate::import;
 
 pub enum Safe {
@@ -41,9 +41,11 @@ pub enum Safe {
 
 mod done;
 mod files;
-mod frame;
+pub(crate) mod frame;
 mod memory;
 mod panes;
+#[cfg(windows)]
+pub(crate) use panes::cross;
 mod pics;
 mod settings;
 mod start;
@@ -222,7 +224,7 @@ pub enum Want {
     Drag(String),
 }
 
-fn icon() -> egui::IconData {
+pub(crate) fn icon() -> egui::IconData {
     // Su macOS vale quella dell'app, con i margini che vuole il Dock: una vuota non la sostituisce.
     if cfg!(target_os = "macos") {
         return egui::IconData::default();
@@ -236,7 +238,7 @@ pub fn options() -> eframe::NativeOptions {
             egui::ViewportBuilder::default()
                 .with_title("DuckTerm")
                 // Va deciso alla creazione; finché non serve, `frame::glass` la dichiara piena.
-                .with_transparent(cfg!(not(target_os = "android")))
+                .with_transparent(cfg!(not(handheld)))
                 .with_app_id("duckterm")
                 .with_icon(icon())
                 .with_inner_size([980.0, 660.0])
@@ -244,9 +246,10 @@ pub fn options() -> eframe::NativeOptions {
         ),
         // Dimensioni, posizione e se era ingrandita: eframe le salva qui e le riprende all'avvio.
         persist_window: true,
-        persistence_path: (!cfg!(target_os = "android")).then(|| store::dir().join("window.ron")),
+        persistence_path: (!cfg!(handheld)).then(|| store::dir().join("window.ron")),
         // Si disegna solo quando cambia qualcosa: aspettare il vsync aggiungerebbe soltanto
         // fino a un fotogramma di ritardo fra il tasto e la lettera.
+        #[cfg(not(target_os = "ios"))]
         glow_options: eframe::egui_glow::GlowConfiguration { vsync: false, ..Default::default() },
         clipboard_shortcuts: false,
         ..Default::default()
@@ -353,8 +356,8 @@ impl App {
         app.apply_theme(&cc.egui_ctx);
         if duck::PHONE {
             cc.egui_ctx.set_zoom_factor(1.1);
-            #[cfg(target_os = "android")]
-            crate::android::watch_insets(cc.egui_ctx.clone());
+            #[cfg(handheld)]
+            crate::handset::watch_insets(cc.egui_ctx.clone());
         }
         app.hist.read_shells();
         app.wake_up(&cc.egui_ctx);
@@ -640,7 +643,7 @@ impl App {
 
     /// Uscendo le schede tornano la volta dopo: si chiede solo per ciò che andrebbe perso.
     fn ask_exit(&mut self, ctx: &Context) {
-        if self.leaving || cfg!(target_os = "android") || !ctx.input(|i| i.viewport().close_requested()) {
+        if self.leaving || cfg!(handheld) || !ctx.input(|i| i.viewport().close_requested()) {
             return;
         }
         let (live, copies) = self.at_stake(|_| true);
@@ -1054,7 +1057,7 @@ impl App {
         }
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(handheld))]
     fn import(&mut self) {
         let found = import::all();
         let Safe::Open(v) = &mut self.safe else {
@@ -1202,7 +1205,7 @@ impl App {
             out = Some(Deed::Files(tab.id));
             ui.close();
         }
-        if !cfg!(target_os = "android") && ui.button(if t.s.shared.recording().is_some() { tr("Smetti di registrare") } else { tr("Registra in un file") }).clicked() {
+        if !cfg!(handheld) && ui.button(if t.s.shared.recording().is_some() { tr("Smetti di registrare") } else { tr("Registra in un file") }).clicked() {
             out = Some(Deed::Record(tab.id));
             ui.close();
         }
@@ -1512,8 +1515,8 @@ impl App {
     }
 
     fn request_paste(&mut self, ctx: &Context) {
-        #[cfg(target_os = "android")]
-        if let Some(text) = crate::android::clipboard() {
+        #[cfg(handheld)]
+        if let Some(text) = crate::handset::clipboard() {
             let id = self.tabs[self.active].id;
             return self.paste(id, text, true);
         }
@@ -1560,7 +1563,7 @@ impl App {
         t.s.shared.set_scheme(scheme.clone());
         let mut reconnect = false;
 
-        #[cfg(any(target_os = "android", feature = "phone"))]
+        #[cfg(any(handheld, feature = "phone"))]
         Panel::bottom(Id::unique(("tasti", id))).frame(Frame::new().fill(p.bg_sidebar).inner_margin(Margin::symmetric(4, 4))).show(ui, |ui| {
             touch_keys(ui, t, p);
         });
@@ -2152,7 +2155,7 @@ fn two_passwords(ui: &mut Ui, p: &Palette, a: &mut String, b: &mut String, focus
 
 /// I tasti che una tastiera da telefono non ha: due file che riempiono la larghezza, le frecce
 /// a croce sotto al pollice. Di traverso lo schermo è basso: una fila sola.
-#[cfg(any(target_os = "android", feature = "phone"))]
+#[cfg(any(handheld, feature = "phone"))]
 fn touch_keys(ui: &mut Ui, t: &mut Term, p: &Palette) {
     #[derive(Clone, Copy)]
     enum K {
@@ -2220,6 +2223,8 @@ impl eframe::App for App {
     /// Ctrl+C in un terminale è un segnale, in un campo di testo è una copia: decide chi ha
     /// la tastiera, prima che egui veda gli eventi.
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut egui::RawInput) {
+        #[cfg(target_os = "ios")]
+        raw.events.extend(crate::handset::typed());
         frame::grab_edges(ctx, raw);
         let in_term = matches!(self.tabs.get(self.active), Some(Tab { id, page: Page::Term(_), .. }) if ctx.memory(|m| m.has_focus(view::focus_id(*id))));
         let asked = self.tabs.len() > 1 && matches!(self.tabs.get(self.active), Some(Tab { page: Page::Start, .. }));
@@ -2232,7 +2237,7 @@ impl eframe::App for App {
             if *key == Key::BrowserBack {
                 if in_page {
                     #[cfg(target_os = "android")]
-                    crate::android::to_back();
+                    crate::handset::to_back();
                     return false;
                 }
                 *key = Key::Escape;
@@ -2256,8 +2261,8 @@ impl eframe::App for App {
             !matches!(e, Event::Key { .. })
         });
         if paste {
-            #[cfg(target_os = "android")]
-            if let Some(t) = crate::android::clipboard() {
+            #[cfg(handheld)]
+            if let Some(t) = crate::handset::clipboard() {
                 raw.events.push(Event::Paste(t));
                 return;
             }
@@ -2272,7 +2277,7 @@ impl eframe::App for App {
         false
     }
 
-    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self, #[cfg(not(target_os = "ios"))] _: Option<&eframe::glow::Context>) {
         self.save_history();
         self.settle_memory();
         // Le copie a metà tolgono i loro pezzi prima che il programma sparisca.
@@ -2312,9 +2317,19 @@ impl eframe::App for App {
 
         self.watch_jobs(&ctx);
 
+        #[cfg(target_os = "ios")]
+        {
+            let cut = ctx.input(|i| i.safe_area_insets()).0;
+            let f = Frame::new().fill(p.solid);
+            let low = cut.bottom.max(crate::handset::keyboard() / ctx.zoom_factor());
+            Panel::top("stato").exact_size(cut.top).frame(f).show_separator_line(false).show(ui, |_| {});
+            Panel::bottom("tastiera").exact_size(low).frame(f).show_separator_line(false).show(ui, |_| {});
+            Panel::left("sinistra").exact_size(cut.left).frame(f).show_separator_line(false).show(ui, |_| {});
+            Panel::right("destra").exact_size(cut.right).frame(f).show_separator_line(false).show(ui, |_| {});
+        }
         #[cfg(target_os = "android")]
         {
-            let (top, bottom) = crate::android::insets(ctx.content_rect().height(), ctx.pixels_per_point());
+            let (top, bottom) = crate::handset::insets(ctx.content_rect().height(), ctx.pixels_per_point());
             let f = Frame::new().fill(p.solid);
             Panel::top("stato").exact_size(top).frame(f).show_separator_line(false).show(ui, |_| {});
             Panel::bottom("tastiera").exact_size(bottom).frame(f).show_separator_line(false).show(ui, |_| {});
@@ -2350,19 +2365,28 @@ impl eframe::App for App {
         }
         self.dialogs(&ctx, &p);
         self.motion.finish(&ctx);
-        #[cfg(target_os = "android")]
+        #[cfg(handheld)]
         {
             // Nessuno scrive più: la tastiera se ne va.
             let (key, now) = (Id::unique("si scrive"), ctx.output(|o| o.ime.is_some()));
-            if ctx.data_mut(|d| std::mem::replace(d.get_temp_mut_or_default::<bool>(key), now)) && !now {
-                crate::android::hide_keyboard();
+            let was = ctx.data_mut(|d| std::mem::replace(d.get_temp_mut_or_default::<bool>(key), now));
+            if was && !now {
+                crate::handset::hide_keyboard();
+            }
+            #[cfg(target_os = "ios")]
+            {
+                if now && !was {
+                    crate::handset::show_keyboard();
+                }
+                // Winit aprirebbe la sua, che perde Invio.
+                ctx.output_mut(|o| o.ime = None);
             }
         }
-        #[cfg(target_os = "android")]
+        #[cfg(handheld)]
         ctx.output(|o| {
             for c in &o.commands {
                 if let egui::OutputCommand::CopyText(t) = c {
-                    crate::android::set_clipboard(t);
+                    crate::handset::set_clipboard(t);
                 }
             }
         });

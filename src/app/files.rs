@@ -632,12 +632,12 @@ impl App {
 
     /// Incollare dei file: vanno dove andrebbero trascinandoli sul riquadro attivo.
     pub(super) fn paste_files(&mut self, ctx: &Context) -> bool {
-        #[cfg(target_os = "android")]
+        #[cfg(handheld)]
         {
             let _ = ctx;
             false
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(handheld))]
         {
             if self.preferring || self.dialog.is_some() {
                 return false;

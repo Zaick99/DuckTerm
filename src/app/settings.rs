@@ -28,7 +28,7 @@ enum Do {
     Change,
     Lock,
     Unlock,
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(handheld))]
     Import,
     /// Ciò che si fa anche dal tasto destro delle schede.
     Tab(Deed),
@@ -36,7 +36,7 @@ enum Do {
     Update,
     Icon(Whose),
     Gather(u64),
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(handheld))]
     Quit,
 }
 
@@ -533,12 +533,12 @@ impl App {
             },
             Some(Do::Lock) => self.lock(),
             Some(Do::Unlock) => self.unlock(&ctx),
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(handheld))]
             Some(Do::Import) => self.import(),
             Some(Do::Tab(d)) => self.act(&ctx, d),
             Some(Do::Icon(of)) => self.dialog = Some(Dialog::Icon { of, filter: String::new(), focus: true }),
             Some(Do::Gather(tab)) => self.dialog = Some(Dialog::NewGroup { tab, name: String::new(), focus: true }),
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(handheld))]
             Some(Do::Quit) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             None => {}
         }
@@ -851,7 +851,7 @@ impl App {
             UPDATES => self.update_rows(ui, s, act),
             SYSTEM => s.card(ui, "", |ui, s| {
                 let p = s.p;
-                #[cfg(not(target_os = "android"))]
+                #[cfg(not(handheld))]
                 s.row(ui, tr("Esci da DuckTerm"), "", |ui| {
                     if ui.button(tr("Esci")).clicked() {
                         *act = Some(Do::Quit);
@@ -1268,7 +1268,7 @@ impl App {
                         }
                     });
                 });
-                #[cfg(not(target_os = "android"))]
+                #[cfg(not(handheld))]
                 sheet.card(ui, tr("Da altri programmi"), |ui, sheet| {
                     sheet.row(ui, tr("Importa da altri programmi"), tr("Le connessioni di OpenSSH, PuTTY e Tabby che non ci sono già"), |ui| {
                         if ui.button(tr("Importa")).clicked() {

@@ -46,6 +46,8 @@ fn parse(args: &[String]) -> Result<Option<Profile>, String> {
 }
 
 fn main() -> eframe::Result {
+    #[cfg(target_os = "ios")]
+    duckterm::ready();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("-h" | "--help") => {
@@ -61,6 +63,14 @@ fn main() -> eframe::Result {
         _ => {}
     }
     lang::set(&duckterm::store::load_settings().language);
+    #[cfg(windows)]
+    {
+        let exe = std::env::current_exe().unwrap_or_default();
+        if let Some((task, quiet)) = duckterm::setup::task(&args, &exe.file_stem().unwrap_or_default().to_string_lossy()) {
+            std::process::exit(duckterm::setup::run(task, quiet));
+        }
+        duckterm::setup::refresh();
+    }
     let open = parse(&args).unwrap_or_else(|e| {
         eprintln!("{e}\n\n{}", help());
         std::process::exit(2);

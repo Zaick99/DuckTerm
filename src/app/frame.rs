@@ -34,7 +34,7 @@ impl Win {
             let (x, y) = self.on_screen()?;
             Some((egui::pos2(x as f32 / ppp, y as f32 / ppp) - inner.min).to_pos2())
         }
-        #[cfg(target_os = "android")]
+        #[cfg(handheld)]
         {
             let _ = ctx;
             None
@@ -100,7 +100,7 @@ fn big(ctx: &Context) -> bool {
 
 /// Il bordo sotto il puntatore, dove il sistema non ne mette uno suo.
 fn edge(ctx: &Context, at: egui::Pos2) -> Option<ResizeDirection> {
-    if cfg!(any(target_os = "macos", target_os = "android")) || big(ctx) {
+    if cfg!(any(target_os = "macos", handheld)) || big(ctx) {
         return None;
     }
     hit(ctx.content_rect(), at)

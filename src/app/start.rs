@@ -362,6 +362,9 @@ impl App {
 
     /// La shell scelta nelle impostazioni, poi le altre trovate.
     fn shells(&self, ui: &mut Ui, p: &Palette, goal: &Option<Goal>, deed: &mut Option<Deed>) {
+        if cfg!(target_os = "ios") {
+            return;
+        }
         let all = local::shells();
         let first = self.first_shell();
         let is = |c: &str| matches!(goal, Some(Goal::Shell(x)) if x == c);

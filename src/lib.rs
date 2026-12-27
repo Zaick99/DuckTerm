@@ -1,7 +1,11 @@
 //! DuckTerm: terminale, SSH, Telnet e seriale con le connessioni in una cassaforte post-quantum.
 
 #[cfg(target_os = "android")]
-mod android;
+#[path = "android.rs"]
+mod handset;
+#[cfg(target_os = "ios")]
+#[path = "ios.rs"]
+mod handset;
 pub mod app;
 pub mod capture;
 mod compare;
@@ -13,7 +17,7 @@ mod form;
 mod glyphs;
 pub mod group;
 mod history;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(handheld))]
 pub mod import;
 mod journal;
 pub mod keys;
@@ -26,6 +30,8 @@ pub mod motion;
 pub mod probe;
 pub mod schemes;
 pub mod session;
+#[cfg(windows)]
+pub mod setup;
 mod sound;
 pub mod sshconfig;
 pub mod store;
@@ -35,6 +41,12 @@ mod update;
 pub mod vault;
 mod view;
 
+/// Prima di leggere qualunque file.
+#[cfg(target_os = "ios")]
+pub fn ready() {
+    handset::init();
+}
+
 /// `open`: la connessione da aprire subito, se il comando ne indica una.
 pub fn run(options: eframe::NativeOptions, open: Option<model::Profile>) -> eframe::Result {
     eframe::run_native("DuckTerm", options, Box::new(|cc| Ok(Box::new(app::App::new(cc, open)))))
@@ -43,7 +55,7 @@ pub fn run(options: eframe::NativeOptions, open: Option<model::Profile>) -> efra
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
-    android::init(&app);
+    handset::init(&app);
     let mut o = app::options();
     o.android_app = Some(app);
     let _ = run(o, None);

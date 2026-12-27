@@ -574,9 +574,9 @@ fn same_door(a: &Profile, b: &Profile) -> bool {
 }
 
 fn serial(ui: &mut Ui, f: &mut Form, p: &Palette) {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(handheld))]
     let ports = f.ports.get_or_insert_with(crate::session::serial::ports).clone();
-    #[cfg(target_os = "android")]
+    #[cfg(handheld)]
     let ports: Vec<(String, String)> = vec![];
     ui.horizontal_top(|ui| {
         let room = ui.available_width();

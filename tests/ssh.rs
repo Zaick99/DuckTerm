@@ -53,6 +53,8 @@ fn server(name: &str, extra: &str) -> Option<Server> {
     let dir = std::env::temp_dir().join(format!("duckterm-ssh-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    // Su macOS /var è un collegamento, e la shell dice il percorso vero.
+    let dir = dir.canonicalize().unwrap();
     keygen(&dir.join("host"), "");
     keygen(&dir.join("user"), "");
     keygen(&dir.join("locked"), "papera");
@@ -614,7 +616,9 @@ fn nothing_is_lost_when_something_goes_wrong() {
 }
 
 /// Morto il canale dei file se ne apre un altro, e caduta la connessione i pezzi si tolgono tornando.
+/// Il processo da chiudere si riconosce da `/proc`: solo Linux.
 #[test]
+#[cfg(target_os = "linux")]
 fn sftp_comes_back_and_cleans_up() {
     use duckterm::files::{Browser, Dest, End, Spot, copy};
     let Some(srv) = server("torna", "Subsystem sftp /usr/lib/openssh/sftp-server") else { return };

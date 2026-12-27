@@ -2,7 +2,9 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.3.9] - 2026-12-27
+
+**Saved connections behave, Esc takes you back, and 101 more icons.**
 
 ### Added
 
@@ -13,7 +15,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **One local shell at start, or none.** DuckTerm opens an empty shell only when there is nothing else to show: not beside
   a shell that comes back, nor while the last tabs wait for the vault password.
-
 - **Esc leaves the page opened with `+`** and goes back to the tab you were on.
 
 ### Fixed

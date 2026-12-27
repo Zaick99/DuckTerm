@@ -848,6 +848,7 @@ dependencies = [
  "getrandom 0.4.4",
  "jni",
  "libc",
+ "log",
  "ml-kem",
  "objc2 0.6.5",
  "objc2-core-foundation",

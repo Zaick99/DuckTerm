@@ -150,8 +150,34 @@ fn special(k: &UIKey) -> Option<(Key, Modifiers)> {
     Some((key, m))
 }
 
+/// Se la finestra non si apre, l'app sparisce: il perché resta nel registro del sistema.
+struct Notes;
+
+impl log::Log for Notes {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        m.level() <= log::Level::Warn || m.target().starts_with("eframe") || m.target().starts_with("egui_wgpu")
+    }
+    fn log(&self, r: &log::Record) {
+        if self.enabled(r.metadata()) {
+            eprintln!("{} {}: {}", r.level(), r.target(), r.args());
+        }
+    }
+    fn flush(&self) {}
+}
+
+/// Al chip si chiedono i limiti che ha: quelli predefiniti di wgpu, più alti, non li hanno tutti.
+pub fn graphics() -> eframe::WgpuConfiguration {
+    use eframe::egui_wgpu::{WgpuSetup, WgpuSetupCreateNew};
+    let setup = WgpuSetupCreateNew {
+        device_descriptor: std::sync::Arc::new(|adapter| wgpu::DeviceDescriptor { label: Some("DuckTerm"), required_limits: adapter.limits(), ..Default::default() }),
+        ..WgpuSetupCreateNew::without_display_handle()
+    };
+    eframe::WgpuConfiguration { wgpu_setup: WgpuSetup::CreateNew(setup), ..Default::default() }
+}
+
 /// Prima di tutto il resto: i dati nella cartella dell'app, che il backup di iOS conserva.
 pub fn init() {
+    let _ = log::set_logger(&Notes).map(|()| log::set_max_level(log::LevelFilter::Info));
     if let Some(h) = std::env::var_os("HOME") {
         crate::store::set_dir(std::path::PathBuf::from(h).join("Library/Application Support/DuckTerm"));
     }

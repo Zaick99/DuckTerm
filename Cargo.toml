@@ -54,6 +54,7 @@ eframe = { version = "0.38", default-features = false, features = ["glow"] }
 eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features"] }
 wgpu = { version = "30", default-features = false, features = ["metal", "wgsl"] }
 block2 = "0.6"
+log = "0.4"
 objc2 = "0.6"
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFCGTypes"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["block2", "NSDictionary", "NSNotification", "NSOperation", "NSSet", "NSString", "NSValue", "NSArray"] }

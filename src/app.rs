@@ -249,6 +249,8 @@ pub fn options() -> eframe::NativeOptions {
         persistence_path: (!cfg!(handheld)).then(|| store::dir().join("window.ron")),
         // Si disegna solo quando cambia qualcosa: aspettare il vsync aggiungerebbe soltanto
         // fino a un fotogramma di ritardo fra il tasto e la lettera.
+        #[cfg(target_os = "ios")]
+        wgpu_options: crate::handset::graphics(),
         #[cfg(not(target_os = "ios"))]
         glow_options: eframe::egui_glow::GlowConfiguration { vsync: false, ..Default::default() },
         clipboard_shortcuts: false,

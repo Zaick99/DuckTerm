@@ -50,6 +50,8 @@ const KDF: (u32, u32, u32) = (64, 1, 1);
 #[serde(default)]
 pub struct Contents {
     pub profiles: Vec<Profile>,
+    /// L'icona scelta per un gruppo: nome del gruppo, nome dell'icona.
+    pub groups: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, PartialEq)]

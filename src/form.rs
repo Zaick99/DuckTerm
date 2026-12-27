@@ -16,11 +16,34 @@ pub struct Form {
     keep: bool,
     ports: Option<Vec<(String, String)>>,
     error: Option<&'static str>,
+    /// La connessione da cui si è copiata questa, finché non la si salva.
+    copied: Option<String>,
+    focus: bool,
+}
+
+/// Un nome libero per la copia: «web1 (copia)», poi «web1 (copia 2)».
+fn copy_name(name: &str, taken: &[Profile]) -> String {
+    let base = name.rsplit_once(" (copia").filter(|x| x.1.ends_with(')')).map_or(name, |x| x.0);
+    let nth = |n: usize| if n == 1 { format!("{base} (copia)") } else { format!("{base} (copia {n})") };
+    (1..).map(nth).find(|n| taken.iter().all(|q| q.name != *n)).unwrap_or_default()
 }
 
 impl Form {
     pub fn new(p: Profile) -> Self {
-        Form { p, filter: String::new(), more: false, keep: false, ports: None, error: None }
+        Form { p, filter: String::new(), more: false, keep: false, ports: None, error: None, copied: None, focus: false }
+    }
+
+    /// Una connessione già fatta come modello: stessi campi, nome nuovo.
+    fn copy(&mut self, q: &Profile, all: &[Profile]) {
+        self.p = Profile { name: copy_name(&q.name, all), ..q.clone() };
+        self.copied = Some(q.name.clone());
+        self.error = None;
+    }
+
+    /// Il modulo vuoto, senza perdere il filtro dell'elenco.
+    fn blank(&mut self) {
+        let filter = std::mem::take(&mut self.filter);
+        *self = Form { filter, focus: true, ..Form::new(Profile::default()) };
     }
 
     fn try_open(&mut self) -> Option<Want> {
@@ -54,6 +77,8 @@ pub struct Look<'a> {
     pub p: &'a Palette,
     pub id: u64,
     pub profiles: &'a [Profile],
+    /// Le icone scelte per i gruppi.
+    pub icons: std::collections::BTreeMap<String, String>,
     pub safe: &'a Safe,
     pub unlock: &'a mut String,
     pub unlock_error: &'a Option<String>,
@@ -67,6 +92,7 @@ pub fn show(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want>
         let frame = Frame::new().fill(k.p.bg_sidebar).inner_margin(Margin::same(12));
         Panel::left(egui::Id::unique(("salvate", k.id))).default_size(236.0).size_range(170.0..=420.0).resizable(true).frame(frame).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
+            Panel::bottom(egui::Id::unique(("nuova", k.id))).frame(Frame::new().inner_margin(Margin { top: 8, ..Margin::ZERO })).show_separator_line(false).show(ui, |ui| add(ui, f, k.p));
             want = saved(ui, f, k, grab);
         });
     }
@@ -87,11 +113,27 @@ pub fn show(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want>
                     ui.add_space(18.0);
                     let w = saved(ui, f, k, false);
                     want = want.take().or(w);
+                    ui.add_space(8.0);
+                    add(ui, f, k.p);
                 }
             });
         });
     });
     want
+}
+
+/// Il `+` in fondo all'elenco: un modulo nuovo, da capo.
+fn add(ui: &mut Ui, f: &mut Form, p: &Palette) {
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), duck::HEIGHT + 2.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Modulo nuovo"));
+    let c = if resp.hovered() { p.accent } else { p.border };
+    ui.painter().rect(r, duck::CONTROL, if resp.hovered() { p.accent_soft } else { egui::Color32::TRANSPARENT }, egui::Stroke::new(1.0_f32, c), egui::StrokeKind::Inside);
+    let s = egui::Stroke::new(1.8_f32, p.accent);
+    ui.painter().line_segment([r.center() - vec2(5.5, 0.0), r.center() + vec2(5.5, 0.0)], s);
+    ui.painter().line_segment([r.center() - vec2(0.0, 5.5), r.center() + vec2(0.0, 5.5)], s);
+    if resp.on_hover_text("Una connessione nuova, dal modulo vuoto").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        f.blank();
+    }
 }
 
 fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
@@ -153,6 +195,10 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
                 group = &q.group;
                 let head = ui.horizontal(|ui| {
                     ui.add_space(4.0);
+                    if let Some(icon) = k.icons.get(group) {
+                        let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                        glyphs::paint(ui, icon, r);
+                    }
                     duck::caption(ui, p, if group.is_empty() { "Senza gruppo" } else { group });
                     if !group.is_empty() {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -162,6 +208,17 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
                         });
                     }
                 });
+                if !group.is_empty() {
+                    let zone = ui.interact(head.response.rect, ui.scope_id().with(("gruppo", group)), Sense::hover());
+                    duck::context(&zone, |ui| {
+                        if ui.button("Apri tutte").clicked() {
+                            want = Some(Want::OpenGroup(group.into()));
+                        }
+                        if ui.button("Icona del gruppo…").clicked() {
+                            want = Some(Want::GroupIcon(group.into()));
+                        }
+                    });
+                }
                 k.zones.push((q.group.clone(), head.response.rect.intersect(ui.clip_rect())));
             }
             let h = duck::HEIGHT + 10.0;
@@ -192,16 +249,17 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
             if resp.clicked() {
                 f.p = q.clone();
                 f.error = None;
+                f.copied = None;
             }
             if resp.double_clicked() {
                 want = Some(Want::Open(q.clone()));
             }
-            resp.context_menu(|ui| {
+            duck::context(&resp, |ui| {
                 if ui.button("Apri").clicked() {
                     want = Some(Want::Open(q.clone()));
                 }
-                if ui.button("Duplica").clicked() {
-                    f.p = Profile { name: format!("{} (copia)", q.name), ..q.clone() };
+                if ui.button("Copia").clicked() {
+                    f.copy(q, k.profiles);
                 }
                 if ui.button("Elimina…").clicked() {
                     want = Some(Want::Delete(q.name.clone()));
@@ -249,7 +307,7 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
                     line(ui, p, "Host", |ui| {
                         let hint = if f.p.kind == Kind::Ssh { "nome, indirizzo o utente@host" } else { "nome o indirizzo" };
                         let r = ui.add(edit(&mut f.p.host, hint));
-                        if grab {
+                        if grab || std::mem::take(&mut f.focus) {
                             r.request_focus();
                         }
                         enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
@@ -343,6 +401,12 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
     if let Some(e) = f.error {
         ui.label(RichText::new(e).color(p.red));
     }
+    if k.profiles.iter().any(|q| q.name == f.p.name) {
+        f.copied = None;
+    }
+    if let Some(from) = &f.copied {
+        duck::caption(ui, p, &format!("Copia di «{from}», non ancora salvata: cambia quello che serve e premi Salva."));
+    }
     let note = if f.p.kind == Kind::Local { "Salva la connessione" } else { "Salva la connessione con le credenziali" };
     ui.checkbox(&mut f.keep, note).on_hover_text("Aprendola resta nella cassaforte cifrata: la prossima volta basta un clic.");
     ui.horizontal(|ui| {
@@ -356,8 +420,14 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
                 want = Some(Want::Save(f.p.clone()));
             }
         }
-        if k.profiles.iter().any(|q| q.name == f.p.name) && duck::soft(ui, "Elimina…").clicked() {
-            want = Some(Want::Delete(f.p.name.clone()));
+        if k.profiles.iter().any(|q| q.name == f.p.name) {
+            if duck::soft(ui, "Copia").on_hover_text("Riempie un modulo nuovo con questi dati: cambi quello che serve e lo salvi").clicked() {
+                let q = f.p.clone();
+                f.copy(&q, k.profiles);
+            }
+            if duck::soft(ui, "Elimina…").clicked() {
+                want = Some(Want::Delete(f.p.name.clone()));
+            }
         }
     });
     want
@@ -524,5 +594,22 @@ fn steps(ui: &mut Ui, p: &Palette, list: &mut Vec<Step>) {
     }
     if let Some(i) = gone {
         list.remove(i);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_never_take_a_name_in_use() {
+        let q = |n: &str| Profile { name: n.into(), host: "192.0.2.1".into(), ..Profile::default() };
+        let mut all = vec![q("web1")];
+        let mut f = Form::new(Profile::default());
+        f.copy(&all[0], &all);
+        assert_eq!((f.p.name.as_str(), f.p.host.as_str()), ("web1 (copia)", "192.0.2.1"));
+        all.push(f.p.clone());
+        f.copy(&all[1], &all);
+        assert_eq!(f.p.name, "web1 (copia 2)");
     }
 }

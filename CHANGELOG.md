@@ -2,6 +2,35 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.1] - 2026-12-27
+
+**Drag and see the result while you drag; tabs in the colour of their icon; the console of a group is just a console.**
+
+### Added
+
+- **A live preview while dragging.** The panes slide into the arrangement they will have, contents
+  included, and the tabs open a gap where the one you carry will land. The sessions are resized once, when you let go.
+- **Copia** starts a new connection from a saved one: same fields, new name, ready to change and save.
+- **A `+` at the bottom of the saved connections** opens the empty form.
+- **Resizing finds its place.** The line between two panes stops by itself halfway between them, or in
+  line with the others, and says so; keep pulling to go past.
+- **An icon for every group**, from **☰ › Gruppi**, or a right click on its tab or on its name in the
+  saved connections. Without one it takes the icon most of its machines have.
+
+### Changed
+
+- **The console of a group ends with its prompt.** No box, no line and no **Esegui**: type at the
+  bottom, next to the last answer, and press Enter. Ctrl+C stops the machines still at work.
+- **Filters in one thin row.** **Riscontri**, **Tutte** and **Errori** with their counts, and a list to
+  choose which machines receive the command, in place of a row of labels.
+- **Tabs carry the name of their group**, its icon, and a shade in the main colour of that icon.
+- **Rounder.** Tabs, panes, their buttons and the state marks, with some room between the panes.
+- **The sounds are drops of water**, only when a tab opens and when a connection succeeds.
+- The logo and the buttons keep a little more distance from the buttons of the window.
+- **The duck alone, and larger**, in the bar: white on black, black on white, with its orange eye.
+- **A smaller settings wheel.**
+- **Menus in one piece.** Sections open inside the menu instead of beside it, and every menu has the same width and rows.
+
 ## [0.2.0] - 2026-12-26
 
 **A new look, black or white and little else: one thin bar, files with their icons, rounded buttons, soft sounds, and it updates itself.**

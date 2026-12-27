@@ -36,14 +36,60 @@ pub fn all() -> &'static [Glyph] {
     })
 }
 
+static TONES: OnceLock<Vec<Color32>> = OnceLock::new();
+
+/// Il colore che si nota di più in un disegno: la tinta con più superficie, o la media se è grigio.
+fn main_tone(px: impl Iterator<Item = [u8; 4]>) -> Color32 {
+    let mut bins = [[0f32; 4]; 13];
+    for [r, g, b, a] in px {
+        let (rgb, a) = ([r, g, b].map(f32::from), f32::from(a) / 255.0);
+        let (max, min) = (rgb[0].max(rgb[1]).max(rgb[2]), rgb[0].min(rgb[1]).min(rgb[2]));
+        let hue = egui::ecolor::Hsva::from(Color32::from_rgb(r, g, b)).h;
+        let vivid = (max - min) / 255.0;
+        for (bin, w) in [((hue * 12.0) as usize % 12, a * vivid), (12, a * 0.12)] {
+            for (sum, v) in bins[bin].iter_mut().zip([rgb[0] * w, rgb[1] * w, rgb[2] * w, w]) {
+                *sum += v;
+            }
+        }
+    }
+    let best = bins.into_iter().max_by(|a, b| a[3].total_cmp(&b[3])).unwrap_or_default();
+    let [r, g, b] = [0, 1, 2].map(|i| (best[i] / best[3].max(0.001)) as u8);
+    Color32::from_rgb(r, g, b)
+}
+
+/// Il colore principale di un'icona, leggibile sul tema in uso.
+pub fn tone(ctx: &egui::Context, id: &str) -> Option<Color32> {
+    let i = all().iter().position(|g| g.id == id)?;
+    sheet(ctx);
+    let c = all()[i].colour.or_else(|| TONES.get()?.get(i).copied())?;
+    Some(readable(c, ctx.global_style().visuals.dark_mode))
+}
+
 fn sheet(ctx: &egui::Context) -> &'static TextureHandle {
     static SHEET: OnceLock<TextureHandle> = OnceLock::new();
     SHEET.get_or_init(|| {
         let i = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icons.png")).expect("atlante nell'eseguibile");
+        TONES.get_or_init(|| tones(&i.rgba, i.width as usize));
         let img = egui::ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.rgba);
         let opt = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
         ctx.load_texture("icone", img, opt)
     })
+}
+
+/// Uno per icona; per quelle bianche, che hanno il colore nell'elenco, non serve.
+fn tones(rgba: &[u8], width: usize) -> Vec<Color32> {
+    let side = width / COLS;
+    let one = |(i, g): (usize, &Glyph)| {
+        if g.colour.is_some() {
+            return Color32::WHITE;
+        }
+        let (x, y) = (i % COLS * side, i / COLS * side);
+        main_tone((0..side * side).step_by(3).map(|k| {
+            let at = ((y + k / side) * width + x + k % side) * 4;
+            [rgba[at], rgba[at + 1], rgba[at + 2], rgba[at + 3]]
+        }))
+    };
+    all().iter().enumerate().map(one).collect()
 }
 
 /// Il colore del marchio, schiarito o scurito quanto basta per leggersi sul tema in uso.
@@ -108,5 +154,12 @@ mod tests {
         assert_eq!((i.width as usize, i.height as usize), (super::COLS * 64, n.div_ceil(super::COLS) * 64));
         let ids: std::collections::HashSet<_> = super::all().iter().map(|g| g.id).collect();
         assert_eq!(ids.len(), n);
+        // Zabbix è rosso, Grafana arancione: il colore principale è quello che si vede.
+        let tones = super::tones(&i.rgba, i.width as usize);
+        for g in ["zabbix", "grafana"] {
+            let k = super::all().iter().position(|x| x.id == g).unwrap();
+            let c = super::all()[k].colour.unwrap_or(tones[k]);
+            assert!(c.r() > 180 && c.b() < 90, "{g} {c:?}");
+        }
     }
 }

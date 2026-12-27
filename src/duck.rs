@@ -221,22 +221,43 @@ pub fn soft(ui: &mut Ui, text: &str) -> Response {
     ui.add(egui::Button::new(text).min_size(Vec2::new(0.0, HEIGHT)))
 }
 
-/// Rettangolo che sfuma dall'alto al basso.
-fn fade(ui: &Ui, r: egui::Rect, top: Color32, bottom: Color32) {
+/// Rettangolo dagli angoli tondi che sfuma dall'alto al basso.
+fn fade(ui: &Ui, r: egui::Rect, radius: f32, top: Color32, bottom: Color32) {
+    let at = |y: f32| top.lerp_to_gamma(bottom, ((y - r.top()) / r.height()).clamp(0.0, 1.0));
     let mut m = egui::Mesh::default();
-    for (at, c) in [(r.left_top(), top), (r.right_top(), top), (r.right_bottom(), bottom), (r.left_bottom(), bottom)] {
-        m.colored_vertex(at, c);
+    m.colored_vertex(r.center(), at(r.center().y));
+    let inner = r.shrink(radius);
+    const STEPS: u32 = 6;
+    for (k, c) in [inner.right_bottom(), inner.left_bottom(), inner.left_top(), inner.right_top()].into_iter().enumerate() {
+        for i in 0..=STEPS {
+            let v = c + radius * Vec2::angled(std::f32::consts::FRAC_PI_2 * (k as f32 + i as f32 / STEPS as f32));
+            m.colored_vertex(v, at(v.y));
+        }
     }
-    m.add_triangle(0, 1, 2);
-    m.add_triangle(0, 2, 3);
+    let n = 4 * (STEPS + 1);
+    for i in 0..n {
+        m.add_triangle(0, 1 + i, 1 + (i + 1) % n);
+    }
     ui.painter().add(m);
 }
 
-/// Una scheda o una testata: quella attiva ha in basso un filo acceso e un velo che sfuma.
-pub fn lit(ui: &Ui, p: &Palette, r: egui::Rect, on: bool, hover: bool) {
+/// Una scheda: quella attiva sfuma verso il basso nel suo colore, con un filo acceso.
+pub fn lit(ui: &Ui, p: &Palette, r: egui::Rect, tone: Color32, on: bool, hover: bool) {
+    const ROUND: f32 = 9.0;
     if on {
-        fade(ui, r, alpha(p.accent, 0), alpha(p.accent, 0x1E));
-        ui.painter().rect_filled(r.with_min_y(r.bottom() - 1.5), 0, p.accent);
+        fade(ui, r, ROUND, alpha(tone, 0x08), alpha(tone, 0x48));
+        ui.painter().rect_stroke(r, ROUND, Stroke::new(1.0_f32, alpha(tone, 0x58)), egui::StrokeKind::Inside);
+        let line = egui::Rect::from_min_max(r.left_bottom() + vec2(ROUND + 2.0, -2.0), r.right_bottom() - vec2(ROUND + 2.0, 0.0));
+        ui.painter().rect_filled(line, 1, tone);
+    } else if hover {
+        ui.painter().rect_filled(r, ROUND, p.bg_hover);
+    }
+}
+
+/// La testata di un riquadro: gli angoli glieli dà il riquadro.
+pub fn veil(ui: &Ui, p: &Palette, r: egui::Rect, tone: Color32, on: bool, hover: bool) {
+    if on {
+        fade(ui, r, 0.0, alpha(tone, 0x08), alpha(tone, 0x38));
     } else if hover {
         ui.painter().rect_filled(r, 0, p.bg_hover);
     }
@@ -247,9 +268,74 @@ pub fn menu_padding(ui: &mut Ui) {
     ui.spacing_mut().interact_size.y = if cfg!(target_os = "android") { 36.0 } else { 26.0 };
 }
 
-/// Il marcatore di stato: un quadratino pieno.
+fn folded() -> egui::Id {
+    egui::Id::unique("voce aperta o chiusa ora")
+}
+
+/// Il contenuto di ogni menu: un pannello solo, largo sempre uguale. Le sezioni si aprono qui dentro
+/// con `fold`; scegliere qualunque altra voce lo chiude.
+pub fn menu<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    menu_padding(ui);
+    ui.set_width(250.0);
+    ui.spacing_mut().item_spacing.y = 2.0;
+    let most = (ui.ctx().content_rect().height() - 70.0).max(120.0);
+    let out = egui::ScrollArea::vertical().max_height(most).min_scrolled_height(most).show(ui, add).inner;
+    let fold = ui.data_mut(|d| d.remove_temp::<bool>(folded())).is_some();
+    if !fold && ui.input(|i| i.pointer.any_click()) && ui.rect_contains_pointer(ui.min_rect()) {
+        ui.close();
+    }
+    out
+}
+
+/// Il menu del clic destro, uguale agli altri.
+pub fn context(resp: &Response, add: impl FnOnce(&mut Ui)) {
+    egui::Popup::context_menu(resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| menu(ui, add));
+}
+
+pub fn menu_button(ui: &mut Ui, b: egui::Button<'_>, add: impl FnOnce(&mut Ui)) -> Response {
+    let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    egui::containers::menu::MenuButton::from_button(b).config(config).ui(ui, |ui| menu(ui, add)).0
+}
+
+/// Una voce che ne contiene altre: si aprono sotto, nello stesso pannello, e chiudono la sorella.
+pub fn fold(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
+    let p = palette(ui.visuals().dark_mode);
+    let level = ui.scope_id().with("sezione");
+    let me = level.with(label);
+    let mut open = ui.data(|d| d.get_temp::<egui::Id>(level)) == Some(me);
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ui.spacing().interact_size.y), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, label));
+    if resp.clicked() {
+        open = !open;
+        ui.data_mut(|d| {
+            d.insert_temp(level, if open { me } else { level });
+            d.insert_temp(folded(), true);
+        });
+    }
+    if open || resp.hovered() {
+        ui.painter().rect_filled(r, ROW, if resp.hovered() { p.bg_hover } else { p.bg_field_alt });
+    }
+    let c = if open { p.accent } else { p.label_2 };
+    ui.painter().text(r.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, label, FontId::proportional(13.0), p.label);
+    let at = r.right_center() - vec2(14.0, 0.0);
+    let turn = ui.ctx().animate_bool_with_time(me, open, 0.12);
+    let v = |x: f32, y: f32| at + egui::emath::Rot2::from_angle(turn * std::f32::consts::FRAC_PI_2) * vec2(x, y);
+    ui.painter().line(vec![v(-2.0, -4.0), v(2.0, 0.0), v(-2.0, 4.0)], Stroke::new(1.5_f32, c));
+    if open {
+        ui.push_id(me, |ui| {
+            let body = egui::Frame::new().inner_margin(Margin { left: 12, ..Margin::ZERO }).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                add(ui);
+            });
+            let r = body.response.rect;
+            ui.painter().vline(r.left() + 5.0, (r.top() + 3.0)..=(r.bottom() - 3.0), Stroke::new(1.0_f32, p.separator));
+        });
+    }
+}
+
+/// Il marcatore di stato: un punto pieno; più grande è il fondo di un'icona.
 pub fn mark(ui: &Ui, at: egui::Pos2, size: f32, c: Color32) {
-    ui.painter().rect_filled(egui::Rect::from_center_size(at, Vec2::splat(size)), 0, c);
+    ui.painter().rect_filled(egui::Rect::from_center_size(at, Vec2::splat(size)), if size > 12.0 { 6.0 } else { size / 2.0 }, c);
 }
 
 /// Per le azioni accanto a un testo, dove uno normale sposterebbe la riga.
@@ -286,6 +372,29 @@ pub fn pills(ui: &mut Ui, p: &Palette, labels: &[&str], chosen: &mut usize) -> b
     }
     ui.painter().rect_stroke(rect, FIELD, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
     changed
+}
+
+/// Una scelta fra poche in una riga bassa: larga quanto le parole.
+pub fn segments(ui: &mut Ui, p: &Palette, items: &[(String, &str)], chosen: &mut usize) {
+    let h = if cfg!(target_os = "android") { 30.0 } else { 20.0 };
+    let texts: Vec<_> = items.iter().map(|x| ui.painter().layout_no_wrap(x.0.clone(), FontId::proportional(11.5), Color32::PLACEHOLDER)).collect();
+    let (all, _) = ui.allocate_exact_size(vec2(texts.iter().map(|g| g.size().x + 16.0).sum(), h), Sense::hover());
+    ui.painter().rect_filled(all, h / 2.0, p.bg_field_alt);
+    let mut x = all.left();
+    for (i, (g, (label, tip))) in texts.into_iter().zip(items).enumerate() {
+        let r = egui::Rect::from_min_size(egui::pos2(x, all.top()), vec2(g.size().x + 16.0, h));
+        x = r.right();
+        let resp = ui.interact(r, ui.scope_id().with(("scelta", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(*tip);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, i == *chosen, label));
+        if resp.clicked() {
+            *chosen = i;
+        }
+        let on = i == *chosen;
+        if on || resp.hovered() {
+            ui.painter().rect_filled(r, h / 2.0, if on { p.accent } else { p.bg_hover });
+        }
+        ui.painter().galley_with_override_text_color(r.center() - g.size() / 2.0, g, if on { p.on_accent } else { p.label_2 });
+    }
 }
 
 /// Stato: un quadratino del suo colore e il testo, su un velo dello stesso colore.

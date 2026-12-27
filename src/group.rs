@@ -256,78 +256,46 @@ impl Group {
     pub fn show(&mut self, ui: &mut Ui, k: &Look, id: u64, members: &[Member], unopened: usize, grab: bool) -> Option<Ask> {
         let mut out = None;
         let p = k.p;
-        // Sotto le console, che hanno già nome e stato nella testata, resta la sola riga dei comandi.
-        let low = ui.available_height() < 330.0;
-        let bar = Frame::new().fill(p.bg_sidebar).inner_margin(Margin::symmetric(14, if low { 4 } else { 8 }));
-        Panel::top(egui::Id::unique(("macchine", id))).frame(bar).show(ui, |ui| {
-            let title = if self.name.is_empty() { "Tutte le sessioni aperte" } else { &self.name };
-            let n = members.iter().filter(|m| !self.off.contains(&m.tab)).count();
-            let head = |ui: &mut Ui| {
-                ui.label(RichText::new(title).size(14.0).strong());
-                duck::caption(ui, p, &format!("il comando va a {n} di {}", members.len()));
-            };
-            let off = members.iter().filter(|m| matches!(m.s.shared.status(), Status::Closed(_))).count();
-            let live = members.len() - off;
-            let filter = &mut self.filter;
-            let connect = |ui: &mut Ui, out: &mut Option<Ask>| {
-                if live > 0 && ui.button(format!("Disconnetti ({live})")).on_hover_text("Chiude i collegamenti; il gruppo e le schede restano").clicked() {
-                    *out = Some(Ask::Disconnect);
-                }
-                if live + off > 1 {
-                    let (l, tip, a) = if k.grid { ("Schede", "Ogni console torna nella sua scheda", Ask::Apart) } else { ("Griglia", "Tutte le console insieme, in questa finestra", Ask::Grid) };
-                    if ui.button(l).on_hover_text(tip).clicked() {
-                        *out = Some(a);
-                    }
-                }
-                if off + unopened > 0 {
-                    let l = if off > 0 { "Ricollega" } else { "Apri" };
-                    if ui.button(format!("{l} ({})", off + unopened)).on_hover_text("Collega tutte le macchine del gruppo che non lo sono").clicked() {
-                        *out = Some(Ask::Connect);
-                    }
-                }
-            };
-            if ui.available_width() >= 760.0 {
-                ui.horizontal(|ui| {
-                    head(ui);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.selectable_value(filter, Filter::Errors, "Solo errori");
-                        ui.selectable_value(filter, Filter::All, "Tutte");
-                        ui.selectable_value(filter, Filter::Useful, "Solo con riscontro");
-                        ui.separator();
-                        connect(ui, &mut out);
-                    });
-                });
-            } else {
-                // In un riquadro stretto, o su un telefono, i comandi vanno a capo.
-                ui.horizontal_wrapped(head);
-                ui.horizontal_wrapped(|ui| {
-                    ui.selectable_value(filter, Filter::Useful, "Solo con riscontro");
-                    ui.selectable_value(filter, Filter::All, "Tutte");
-                    ui.selectable_value(filter, Filter::Errors, "Solo errori");
-                    connect(ui, &mut out);
-                });
+        let whole = ui.max_rect();
+        // Una riga bassa sola: a chi va il comando, cosa si guarda, i collegamenti.
+        let bar = Frame::new().fill(rgb(k.scheme.bg)).inner_margin(Margin::symmetric(12, 4));
+        Panel::top(egui::Id::unique(("macchine", id))).frame(bar).show_separator_line(false).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            if !cfg!(target_os = "android") {
+                ui.spacing_mut().interact_size.y = 20.0;
+                ui.spacing_mut().button_padding = egui::vec2(8.0, 2.0);
             }
-            if low {
-                return;
-            }
-            ScrollArea::vertical().max_height(92.0).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for m in members {
-                        let on = !self.off.contains(&m.tab);
-                        let (tone, tip) = match m.s.shared.status() {
-                            _ if m.asking => (p.accent, "Aspetta una risposta"),
-                            Status::Open => (p.green, "Connessa"),
-                            Status::Connecting => (p.accent, "In connessione"),
-                            Status::Closed(None) => (p.label_3, "Scollegata"),
-                            Status::Closed(Some(_)) => (p.red, "Caduta"),
-                        };
-                        let tone = if on { tone } else { p.label_3 };
-                        let r = duck::chip(ui, &if on { m.name.clone() } else { format!("{} (esclusa)", m.name) }, tone);
-                        let r = r.interact(egui::Sense::click()).on_hover_text(format!("{tip}. Clic: includi o escludi. Doppio clic: apri la sua scheda."));
-                        if r.double_clicked() {
-                            out = Some(Ask::Go(m.tab));
-                        } else if r.clicked() && !self.off.remove(&m.tab) {
-                            self.off.insert(m.tab);
+            let narrow = ui.available_width() < 640.0;
+            ui.horizontal(|ui| {
+                // Nella griglia il nome è già nella testata del riquadro.
+                if !k.grid && !narrow {
+                    ui.label(RichText::new(if self.name.is_empty() { "Tutte" } else { &self.name }).size(12.5).strong());
+                }
+                self.who(ui, p, members, &mut out);
+                let hit = self.runs.last().map_or(0, |r| tally(r)[0]);
+                let bad = self.runs.last().map_or(0, |r| r.machines.iter().filter(|m| !m.errors.is_empty() || matches!(m.state, State::Failed(_))).count());
+                let count = |l: &str, n: usize| if n > 0 { format!("{l} {n}") } else { l.into() };
+                let all = [Filter::Useful, Filter::All, Filter::Errors];
+                let mut at = all.iter().position(|f| *f == self.filter).unwrap_or(0);
+                let items = [
+                    (count("Riscontri", hit), "Solo le macchine che hanno trovato qualcosa"),
+                    ("Tutte".into(), "Le risposte di tutte le macchine"),
+                    (count("Errori", bad), "Solo le righe di errore"),
+                ];
+                duck::segments(ui, p, &items, &mut at);
+                self.filter = all[at];
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if narrow {
+                        duck::menu_button(ui, egui::Button::new("⋯"), |ui| self.links(ui, k, members, unopened, &mut out));
+                    } else {
+                        self.links(ui, k, members, unopened, &mut out);
+                    }
+                    if self.busy() {
+                        if duck::small(ui, "Lascia").on_hover_text("Smette di aspettare senza interrompere il comando").clicked() {
+                            self.abandon();
+                        }
+                        if duck::small(ui, "Ctrl+C").on_hover_text("Interrompe il comando sulle macchine non ancora finite").clicked() {
+                            self.interrupt();
                         }
                     }
                 });
@@ -339,8 +307,13 @@ impl Group {
             Some(r) => r.machines.iter().filter_map(|m| if let State::Waiting(w) = &m.state { Some(w.clone()) } else { None }).collect(),
             None => vec![],
         };
-        let line = Frame::new().fill(p.bg_sidebar).inner_margin(Margin::symmetric(14, if low { 5 } else { 10 }));
-        Panel::bottom(egui::Id::unique(("comando", id))).frame(line).show(ui, |ui| {
+        // La riga dei comandi è l'ultima della console: stesso fondo, stesso carattere, Invio la manda.
+        let ground = rgb(k.scheme.bg);
+        let font = FontId::monospace(k.size);
+        let line = Frame::new().fill(ground).inner_margin(Margin { left: 14, right: 14, top: 0, bottom: 8 });
+        let prompt = Panel::bottom(egui::Id::unique(("comando", id))).frame(line).show_separator_line(false).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.spacing_mut().interact_size.y = 0.0;
             ui.horizontal(|ui| {
                 let secret = waiting.iter().any(|w| ["passw", "passphrase", "pin"].iter().any(|k| w.to_lowercase().contains(k)));
                 let hint = if !waiting.is_empty() {
@@ -348,25 +321,28 @@ impl Group {
                 } else if busy {
                     "In corso: quello che scrivi va alle macchine non ancora finite".into()
                 } else {
-                    "Comando per tutte le macchine".into()
+                    String::new()
                 };
-                ui.label(RichText::new(if busy { "…" } else { "❯" }).size(15.0).color(p.accent));
-                let room = ui.available_width() - if busy { 236.0 } else { 116.0 };
-                let edit = TextEdit::singleline(&mut self.input).hint_text(hint).password(secret).desired_width(room).margin(Margin::symmetric(8, 6)).font(egui::TextStyle::Monospace);
-                let o = edit.show(ui);
+                ui.label(RichText::new(if busy { "… " } else { "❯ " }).font(font.clone()).color(p.accent));
+                let edit = TextEdit::singleline(&mut self.input).hint_text(RichText::new(hint).font(font.clone())).password(secret).desired_width(f32::INFINITY);
+                let o = edit.frame(Frame::NONE).margin(Margin::ZERO).font(font.clone()).text_color(rgb(k.scheme.fg)).show(ui);
                 let r = o.response.response.clone();
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Comando per tutte le macchine"));
                 if k.suggest && !busy {
                     self.suggest(ui, k, &o, &r);
                 }
                 if grab {
                     r.request_focus();
                 }
-                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                 if r.has_focus() && !busy {
                     self.walk_history(ui);
                 }
-                let sent = duck::primary(ui, p, if busy { "Rispondi" } else { "Esegui" }).clicked() || enter;
-                if sent {
+                // Come in un terminale, se non c'è testo scelto da copiare.
+                let chosen = o.cursor_range.is_some_and(|c| !c.is_empty());
+                if busy && r.has_focus() && !chosen && ui.input(|i| i.events.iter().any(is_interrupt)) {
+                    self.interrupt();
+                }
+                if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     r.request_focus();
                     // Una risposta può essere vuota (un Invio); un comando no.
                     if busy {
@@ -384,19 +360,16 @@ impl Group {
                         }
                     }
                 }
-                if busy {
-                    if ui.button("Ctrl+C").on_hover_text("Interrompe il comando sulle macchine non ancora finite").clicked() {
-                        self.interrupt();
-                    }
-                    if ui.button("Lascia").on_hover_text("Smette di aspettare senza interrompere il comando").clicked() {
-                        self.abandon();
-                    }
-                }
-            });
+                r.id
+            })
+            .inner
         });
 
-        let ground = rgb(k.scheme.bg);
-        CentralPanel::default().frame(Frame::new().fill(ground).inner_margin(Margin::symmetric(14, 6))).show(ui, |ui| {
+        CentralPanel::default().frame(Frame::new().fill(ground).inner_margin(Margin { left: 14, right: 14, top: 2, bottom: 0 })).show(ui, |ui| {
+            // Un clic sulla console, filtri compresi, porta a scrivere, come in un terminale.
+            if ui.input(|i| i.pointer.primary_clicked()) && ui.rect_contains_pointer(whole) {
+                ui.memory_mut(|m| m.request_focus(prompt.inner));
+            }
             if members.is_empty() && unopened == 0 {
                 ui.add_space(30.0);
                 ui.vertical_centered(|ui| {
@@ -409,6 +382,68 @@ impl Group {
         out
     }
 
+    /// A quante macchine va il comando; aprendolo si scelgono una per una.
+    fn who(&mut self, ui: &mut Ui, p: &Palette, members: &[Member], out: &mut Option<Ask>) {
+        let state = |m: &Member| match m.s.shared.status() {
+            _ if m.asking => (p.accent, "aspetta una risposta"),
+            Status::Open => (p.green, "connessa"),
+            Status::Connecting => (p.accent, "in connessione"),
+            Status::Closed(None) => (p.label_3, "scollegata"),
+            Status::Closed(Some(_)) => (p.red, "caduta"),
+        };
+        let on = members.iter().filter(|m| !self.off.contains(&m.tab)).count();
+        // Il punto dice il peggio: una caduta si vede senza aprire l'elenco.
+        let worst = [p.red, p.accent, p.label_3, p.green].into_iter().find(|c| members.iter().any(|m| state(m).0 == *c)).unwrap_or(p.label_3);
+        let label = RichText::new(format!("    {on}/{} ⏷", members.len())).size(11.5);
+        let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let button = egui::Button::new(label).min_size(egui::vec2(0.0, 20.0));
+        let (r, _) = egui::containers::menu::MenuButton::from_button(button).config(config).ui(ui, |ui| {
+            duck::menu_padding(ui);
+            ui.set_width(250.0);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                for m in members {
+                    ui.horizontal(|ui| {
+                        let mut on = !self.off.contains(&m.tab);
+                        let (tone, tip) = state(m);
+                        if ui.checkbox(&mut on, &m.name).on_hover_text("Riceve i comandi").changed() && !self.off.remove(&m.tab) {
+                            self.off.insert(m.tab);
+                        }
+                        ui.label(RichText::new(tip).size(11.0).color(tone));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if duck::small(ui, "Vai").on_hover_text("Apre la sua console").clicked() {
+                                *out = Some(Ask::Go(m.tab));
+                                ui.close();
+                            }
+                        });
+                    });
+                }
+            });
+        });
+        duck::mark(ui, r.rect.left_center() + egui::vec2(12.0, 0.0), 6.0, worst);
+        r.on_hover_text("Le macchine che ricevono il comando");
+    }
+
+    fn links(&self, ui: &mut Ui, k: &Look, members: &[Member], unopened: usize, out: &mut Option<Ask>) {
+        let off = members.iter().filter(|m| matches!(m.s.shared.status(), Status::Closed(_))).count();
+        let live = members.len() - off;
+        if live > 0 && duck::small(ui, &format!("Disconnetti {live}")).on_hover_text("Chiude i collegamenti; il gruppo e le schede restano").clicked() {
+            *out = Some(Ask::Disconnect);
+        }
+        if live + off > 1 {
+            let (l, tip, a) = if k.grid { ("Schede", "Ogni console torna nella sua scheda", Ask::Apart) } else { ("Griglia", "Tutte le console insieme, in questa finestra", Ask::Grid) };
+            if duck::small(ui, l).on_hover_text(tip).clicked() {
+                *out = Some(a);
+            }
+        }
+        if off + unopened > 0 {
+            let l = if off > 0 { "Ricollega" } else { "Apri" };
+            if duck::small(ui, &format!("{l} {}", off + unopened)).on_hover_text("Collega tutte le macchine del gruppo che non lo sono").clicked() {
+                *out = Some(Ask::Connect);
+            }
+        }
+    }
+
     /// Una console sola: ogni riga dice prima da quale macchina arriva.
     fn console(&self, ui: &mut Ui, k: &Look, out: &mut Option<Ask>) {
         let font = FontId::monospace(k.size);
@@ -416,8 +451,13 @@ impl Group {
         let f = self.filter;
         let sizes: Vec<usize> = self.runs.iter().map(|r| 3 + r.machines.iter().map(|m| m.shown(f)).map(|(n, note)| n + usize::from(note)).sum::<usize>()).collect();
         ui.spacing_mut().item_spacing.y = 0.0;
-        let area = ScrollArea::both().auto_shrink(false).stick_to_bottom(true).show_rows(ui, h, sizes.iter().sum::<usize>().saturating_sub(1), |ui, seen| {
-            let mut first = 0;
+        // Le poche righe di una console quasi vuota stanno in basso, attaccate al prompt.
+        let rows = sizes.iter().sum::<usize>().saturating_sub(1);
+        let above = ((ui.available_height() / h) as usize).saturating_sub(rows);
+        let area = ScrollArea::both().auto_shrink(false).stick_to_bottom(true).show_rows(ui, h, above + rows, |ui, seen| {
+            let blank = above.min(seen.end).saturating_sub(seen.start);
+            ui.add_space(blank as f32 * h);
+            let mut first = above;
             for (r, n) in self.runs.iter().zip(&sizes) {
                 for at in seen.start.max(first)..seen.end.min(first + n) {
                     row(ui, k, &font, r, at - first, *n, f, out);
@@ -427,7 +467,7 @@ impl Group {
         });
         if let Some(r) = self.runs.last() {
             let at = ui.interact(area.inner_rect, ui.scope_id().with("menu"), egui::Sense::hover());
-            at.context_menu(|ui| {
+            duck::context(&at, |ui| {
                 if ui.button("Copia le risposte").clicked() {
                     ui.ctx().copy_text(as_text(r));
                 }
@@ -444,7 +484,7 @@ impl Group {
             return;
         }
         let at = o.galley_pos + egui::vec2(o.galley.size().x, 0.0);
-        let g = ui.painter().layout_no_wrap(format!("{rest}  →"), egui::TextStyle::Monospace.resolve(ui.style()), k.p.label_3);
+        let g = ui.painter().layout_no_wrap(format!("{rest}  →"), FontId::monospace(k.size), k.p.label_3);
         let zone = egui::Rect::from_min_max(at, r.rect.max);
         ui.painter().with_clip_rect(zone.intersect(ui.clip_rect())).galley(at, g, k.p.label_3);
         let tapped = r.clicked() && r.interact_pointer_pos().is_some_and(|q| zone.contains(q));
@@ -474,6 +514,15 @@ impl Group {
 /// `clear` riguarda questa console: alle macchine non arriva, e su uno switch sarebbe un altro comando.
 fn wipes(command: &str) -> bool {
     matches!(command.trim().to_ascii_lowercase().as_str(), "clear" | "cls")
+}
+
+/// Ctrl+C: dove è anche il tasto per copiare arriva come «copia».
+fn is_interrupt(e: &egui::Event) -> bool {
+    match e {
+        egui::Event::Copy => !cfg!(target_os = "macos"),
+        egui::Event::Key { key: Key::C, pressed: true, modifiers, .. } => modifiers.ctrl,
+        _ => false,
+    }
 }
 
 fn tally(r: &Run) -> [usize; 4] {

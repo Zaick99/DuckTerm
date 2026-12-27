@@ -1,41 +1,41 @@
-//! I suoni dell'interfaccia: un «bop» morbido, calcolato e non registrato. Li riproduce il
+//! I suoni dell'interfaccia: gocce d'acqua, calcolate e non registrate. Li riproduce il
 //! sistema; se non può, si resta in silenzio.
 
 use std::sync::OnceLock;
 
 const RATE: u32 = 48_000;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sound {
-    Click,
-    Close,
+    /// Una scheda nuova: una goccia.
     Open,
+    /// Un collegamento riuscito: tre, che si allontanano.
     Connected,
 }
 
 impl Sound {
-    /// Le note: quando comincia, da che frequenza a che frequenza scivola, quanto è forte.
-    fn notes(self) -> &'static [(f32, f32, f32, f32)] {
+    /// Le gocce: quando cade, da che frequenza sale, quanto è forte.
+    fn drops(self) -> &'static [(f32, f32, f32)] {
         match self {
-            Sound::Click => &[(0.0, 390.0, 290.0, 0.10)],
-            Sound::Close => &[(0.0, 330.0, 196.0, 0.14)],
-            Sound::Open => &[(0.0, 330.0, 440.0, 0.14)],
-            Sound::Connected => &[(0.0, 392.0, 392.0, 0.12), (0.09, 587.0, 587.0, 0.12)],
+            Sound::Open => &[(0.0, 430.0, 0.15), (0.075, 760.0, 0.035)],
+            Sound::Connected => &[(0.0, 400.0, 0.14), (0.12, 560.0, 0.11), (0.23, 480.0, 0.06)],
         }
     }
 
     fn samples(self) -> Vec<i16> {
-        let notes = self.notes();
-        let long = notes.iter().map(|n| n.0).fold(0.0, f32::max) + 0.24;
+        const LONG: f32 = 0.3;
+        let drops = self.drops();
+        let long = drops.iter().map(|n| n.0).fold(0.0, f32::max) + LONG;
         let mut out = vec![0f32; (long * RATE as f32) as usize];
-        for &(at, from, to, loud) in notes {
+        for &(at, from, loud) in drops {
             let mut phase = 0.0f32;
             for (i, s) in out[(at * RATE as f32) as usize..].iter_mut().enumerate() {
                 let t = i as f32 / RATE as f32;
-                // Entra in 4 ms e svanisce: niente scatti all'inizio né alla fine.
-                let shape = (t / 0.004).min(1.0) * (-t * 26.0).exp() * ((0.24 - t) / 0.02).clamp(0.0, 1.0);
-                phase += std::f32::consts::TAU * (to + (from - to) * (-t * 30.0).exp()) / RATE as f32;
-                *s += loud * shape * (phase.sin() + 0.18 * (phase * 2.0).sin());
+                // È la bolla d'aria sotto la goccia a suonare: risalendo si stringe, e la nota sale
+                // mentre si spegne. Entra in 5 ms e finisce a zero: niente scatti.
+                let shape = (t / 0.005).min(1.0) * (-t * 27.0).exp() * ((LONG - t) / 0.03).clamp(0.0, 1.0);
+                phase += std::f32::consts::TAU * from * (1.0 + 1.1 * (1.0 - (-t * 16.0).exp())) / RATE as f32;
+                *s += loud * shape * phase.sin();
             }
         }
         out.iter().map(|s| (s.clamp(-1.0, 1.0) * 32767.0) as i16).collect()
@@ -90,8 +90,8 @@ mod system {
 
     pub fn play(s: Sound) {
         // Con SND_ASYNC Windows legge la memoria mentre suona: deve restare lì per sempre.
-        static ALL: OnceLock<[Vec<u8>; 4]> = OnceLock::new();
-        let all = ALL.get_or_init(|| [Sound::Click, Sound::Close, Sound::Open, Sound::Connected].map(Sound::wav));
+        static ALL: OnceLock<[Vec<u8>; 2]> = OnceLock::new();
+        let all = ALL.get_or_init(|| [Sound::Open, Sound::Connected].map(Sound::wav));
         const ASYNC_NODEFAULT_MEMORY: u32 = 0x1 | 0x2 | 0x4;
         // SAFETY: il puntatore è a un WAV completo e statico, come vuole SND_MEMORY.
         unsafe { PlaySoundW(all[s as usize].as_ptr(), std::ptr::null_mut(), ASYNC_NODEFAULT_MEMORY) };
@@ -130,7 +130,7 @@ mod system {
     pub fn play(s: Sound) {
         use std::cell::RefCell;
         // Un solo filo riproduce: l'elenco dei suoni già caricati è suo.
-        thread_local!(static IDS: RefCell<[u32; 4]> = const { RefCell::new([0; 4]) });
+        thread_local!(static IDS: RefCell<[u32; 2]> = const { RefCell::new([0; 2]) });
         IDS.with_borrow_mut(|ids| {
             let id = &mut ids[s as usize];
             if *id == 0 {
@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn soft_and_without_snaps() {
-        for s in [Sound::Click, Sound::Close, Sound::Open, Sound::Connected] {
+        for s in [Sound::Open, Sound::Connected] {
             let x = s.samples();
             let peak = x.iter().map(|v| v.unsigned_abs()).max().unwrap();
             assert!((2000..7000).contains(&peak), "{s:?} {peak}");

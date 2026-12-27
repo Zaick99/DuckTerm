@@ -36,7 +36,7 @@ For Windows, macOS, Linux and Android.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/panes-dark.png">
-  <img src="assets/readme/panes-light.png" alt="Ten simulated switches in one window, four, three and three, with the common shell of the group below: the filter Solo errori lists the error lines of all of them, each with the name of its machine, and the input box suggests the rest of a command used before" width="900">
+  <img src="assets/readme/panes-light.png" alt="Ten simulated switches in one window, four, three and three, with the common shell of the group below: the filter Errori lists the error lines of all of them, each with the name of its machine, and the prompt stands at the bottom" width="900">
 </picture>
 
 </div>
@@ -75,7 +75,8 @@ update. The `.deb` asks for the administrator password; on Android the button op
 ## Everything by dragging
 
 **No key combination to learn.** Take a tab, or the title of a pane, and put it where
-you want it; the place it will take lights up before you let go.
+you want it. The panes slide into the new arrangement while you are still dragging, contents
+included, and the tabs open a gap: what you see is what you get when you let go.
 
 | Drag | Onto | What happens |
 |---|---|---|
@@ -84,7 +85,7 @@ you want it; the place it will take lights up before you let go.
 | the title of a pane | another pane | it moves to that side; on the centre, the two swap |
 | the title of a pane | the edge of the window | it takes the whole side |
 | the title of a pane | the bar | it becomes a tab again |
-| a line between two panes | anywhere | one grows, the other shrinks; a double click makes them equal |
+| a line between two panes | anywhere | one grows, the other shrinks; it stops by itself halfway or in line with the others; a double click makes them equal |
 | a tab or a pane | the tab of a group | the session joins the group |
 | a saved connection | a pane, the bar, another group | it opens there, or changes group |
 
@@ -98,7 +99,7 @@ window and back. The empty part of the bar moves the window. On a phone, sliding
 
 **One command, every machine, only the useful answers.** Give the same **Gruppo** to several
 connections, press **Apri tutte** and type in the common shell. The command runs in the real
-session of each machine, and **Solo con riscontro** shows only the ones that found
+session of each machine, and **Riscontri** shows only the ones that found
 something: `show mac address-table address 0011.22aa.bbcc` answers with the one switch that
 has it, `find / -name app.conf` with the servers that have the file.
 
@@ -112,7 +113,7 @@ has it, `find / -name app.conf` with the servers that have the file.
   each console its own tab back, **Griglia** gathers them again.
 - **Every line says who wrote it.** The answers are one plain console, with the name of the machine
   in front; a click on the name goes to its session.
-- **Solo errori** collects the error lines of every machine in one list, Cisco messages of severity
+- **Errori** collects the error lines of every machine in one list, Cisco messages of severity
   0 to 3 included.
 - **It waits for the prompt**, so a long `apt update` shows its state machine by machine, and ends
   as done or **con errori** when the output says so.
@@ -142,8 +143,8 @@ has it, `find / -name app.conf` with the servers that have the file.
   your servers show theirs too.
 - **The window comes back as you left it**: size, position, maximized or not. On Linux with Wayland the
   position is up to the system.
-- **Soft sounds** on clicks and when a tab opens, closes or connects; typing stays silent, and **Suoni**
-  turns them off. On Linux they need `pw-play`, `paplay` or `aplay`.
+- **A drop of water** when a tab opens and when a connection succeeds; the rest is silent, and **Suoni**
+  turns it off. On Linux it needs `pw-play`, `paplay` or `aplay`.
 
 The wheel at the top right opens **Impostazioni**: theme, colours, font, shell, suggestions,
 groups, copy and paste, and the vault, all in one page.
@@ -165,8 +166,12 @@ groups, copy and paste, and the vault, all in one page.
 | **Locale** | a shell of this computer, or any program |
 
 **472 icons** of systems, network brands and applications tell tabs apart at a glance: **Icona** in
-the connection window, or a right click on the tab. **Importa da ~/.ssh/config**, in the
+the connection window, or a right click on the tab; groups have
+their own, in **☰ › Gruppi**. **Importa da ~/.ssh/config**, in the
 menu **☰ › Connessioni**, brings in the hosts you already have.
+
+Any saved connection is also a template: **Copia** fills a new one with its data, and the **+** at the
+bottom of the list starts from an empty form.
 
 What Tabby has and DuckTerm does not: SFTP, X11 and agent forwarding, Zmodem, plugins,
 HTTP proxies, import of Tabby or PuTTY sessions.

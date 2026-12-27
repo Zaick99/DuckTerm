@@ -26,16 +26,6 @@ impl Side {
             .expect("quattro lati")
             .1
     }
-    /// La parte di `r` che un nuovo riquadro occuperebbe da questo lato.
-    pub fn part(self, r: Rect, share: f32) -> Rect {
-        let (w, h) = (r.width() * share, r.height() * share);
-        match self {
-            Side::Left => r.with_max_x(r.left() + w),
-            Side::Right => r.with_min_x(r.right() - w),
-            Side::Top => r.with_max_y(r.top() + h),
-            Side::Bottom => r.with_min_y(r.bottom() - h),
-        }
-    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -53,9 +43,40 @@ pub struct Divider {
     pub rect: Rect,
     /// Lo spazio che i pesi della divisione si spartiscono.
     pub room: f32,
+    /// Da dove comincia il primo dei due a dove finisce il secondo.
+    pub span: (f32, f32),
 }
 
-pub const GAP: f32 = 1.0;
+/// A cosa si è agganciato un confine.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Snap {
+    /// I due vicini diventano uguali.
+    Half,
+    /// In linea con un altro confine.
+    Line,
+}
+
+impl Divider {
+    fn center(&self) -> f32 {
+        if self.stacked { self.rect.center().y } else { self.rect.center().x }
+    }
+
+    /// Dove mettere questo confine se il puntatore è in `at`: vicino alla metà fra i due riquadri, o
+    /// alla linea di un altro confine, ci va da sé.
+    pub fn snap(&self, at: f32, all: &[Divider]) -> (f32, Option<Snap>) {
+        const NEAR: f32 = 8.0;
+        // I confini dentro i due vicini si spostano insieme a questo: non sono un riferimento.
+        let carried = |d: &Divider| d.path.starts_with(&self.path) && d.path.get(self.path.len()).is_some_and(|k| *k == self.at || *k == self.at + 1);
+        let lines = all.iter().filter(|d| d.stacked == self.stacked && (d.at != self.at || d.path != self.path) && !carried(d));
+        std::iter::once(((self.span.0 + self.span.1) / 2.0, Snap::Half))
+            .chain(lines.map(|d| (d.center(), Snap::Line)))
+            .filter(|x| x.0 > self.span.0 && x.0 < self.span.1 && (x.0 - at).abs() < NEAR)
+            .min_by(|a, b| (a.0 - at).abs().total_cmp(&(b.0 - at).abs()))
+            .map_or((at, None), |x| (x.0, Some(x.1)))
+    }
+}
+
+pub const GAP: f32 = 6.0;
 const LEAST: f32 = 90.0;
 
 impl Node {
@@ -187,7 +208,9 @@ impl Node {
             k.place_in(cut(from, to), path, panes, dividers);
             path.pop();
             if i + 1 < kids.len() {
-                dividers.push(Divider { path: path.clone(), at: i, stacked, rect: cut(to, to + GAP), room });
+                let start = if stacked { r.top() } else { r.left() };
+                let span = (start + from, start + to + GAP + room * kids[i + 1].1 / sum);
+                dividers.push(Divider { path: path.clone(), at: i, stacked, rect: cut(to, to + GAP), room, span });
             }
             from = to + GAP;
         }
@@ -220,7 +243,7 @@ mod tests {
 
     fn rects(n: &Node) -> (Vec<(u64, Rect)>, Vec<Divider>) {
         let (mut p, mut d) = (vec![], vec![]);
-        n.place(Rect::from_min_max(pos2(0.0, 0.0), pos2(801.0, 601.0)), &mut p, &mut d);
+        n.place(Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0 + GAP, 600.0 + GAP)), &mut p, &mut d);
         (p, d)
     }
 
@@ -239,7 +262,7 @@ mod tests {
             assert!(p[i + 1..].iter().all(|b| !a.1.shrink(0.01).intersects(b.1)));
         }
         let area: f32 = p.iter().map(|x| x.1.area()).sum::<f32>() + d.iter().map(|x| x.rect.area()).sum::<f32>();
-        assert!((area - 801.0 * 601.0).abs() < 1.0);
+        assert!((area - (800.0 + GAP) * (600.0 + GAP)).abs() < 1.0);
     }
 
     #[test]
@@ -252,6 +275,23 @@ mod tests {
         let n = n.without(3).unwrap();
         assert_eq!(n, Node::Pane(2));
         assert_eq!(n.without(2), None);
+    }
+
+    #[test]
+    fn dividers_snap_to_the_middle_and_to_each_other() {
+        // Due righe di due: il confine sopra è a metà, quello sotto è stato spostato.
+        let row = |a, b, w| (Node::Split { stacked: false, kids: vec![(Node::Pane(a), w), (Node::Pane(b), 1.0)] }, 1.0);
+        let n = Node::Split { stacked: true, kids: vec![row(1, 2, 3.0), row(3, 4, 1.0)] };
+        let (_, d) = rects(&n);
+        let find = |path: &[usize]| d.iter().find(|d| d.path == path).unwrap();
+        let (up, low) = (find(&[0]), find(&[1]));
+        let half = (800.0 + GAP) / 2.0;
+        assert_eq!(low.snap(half + 5.0, &d), (half, Some(Snap::Half)));
+        assert_eq!(low.snap(up.center() - 5.0, &d), (up.center(), Some(Snap::Line)));
+        assert_eq!(low.snap(half + 60.0, &d), (half + 60.0, None));
+        // Il confine fra le righe è dell'altro verso: conta solo la sua metà.
+        let rows = find(&[]);
+        assert_eq!(rows.snap(100.0, &d), (100.0, None));
     }
 
     #[test]
@@ -275,7 +315,7 @@ mod tests {
         let d = rects(&n).1.into_iter().find(|d| d.stacked).unwrap();
         n.shift(&d, Some(-100.0));
         assert!((rects(&n).0[1].1.height() - 200.0).abs() < 0.1);
-        assert!((rects(&n).0[0].1.height() - 601.0).abs() < 0.1);
+        assert!((rects(&n).0[0].1.height() - (600.0 + GAP)).abs() < 0.1);
     }
 
     #[test]

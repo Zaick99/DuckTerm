@@ -64,6 +64,8 @@ pub struct View {
     reported: Option<(u8, Point<usize>)>,
     selecting: bool,
     pub find: Option<Find>,
+    /// Mentre i riquadri si spostano le sessioni non sanno nulla: si ridimensiona una volta, alla fine.
+    pub still: bool,
     /// Su Android il trascinamento scorre; con questo attivo seleziona.
     pub touch_select: bool,
     /// Ctrl dalla barra dei tasti Android: vale per il prossimo carattere.
@@ -131,7 +133,7 @@ impl View {
         let area = rect.shrink(PAD);
         let cols = ((area.width() / cell.x) as usize).clamp(2, 1000);
         let rows = ((area.height() / cell.y) as usize).clamp(1, 500);
-        if self.size != (cols, rows) {
+        if self.size != (cols, rows) && !(self.still && self.size.0 > 0) {
             self.size = (cols, rows);
             s.screen.lock().resize(Size { cols, rows });
             let ppp = ui.ctx().pixels_per_point();
@@ -168,6 +170,11 @@ impl View {
         if set.suggest && focused && s.shared.status() == Status::Open {
             self.suggest(s, group, hist);
         }
+        // Più basso delle sue righe, nell'anteprima: resta in vista quella del cursore.
+        let area = match &cursor {
+            Some((_, at, ..)) if self.still => area.translate(vec2(0.0, (area.height() - (at.line + 1) as f32 * cell.y).min(0.0))),
+            _ => area,
+        };
         self.paint(ui, rect, area, &font, scheme);
         if let Some((shape, at, wide, c)) = cursor {
             let r = Rect::from_min_size(

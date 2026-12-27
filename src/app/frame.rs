@@ -128,7 +128,7 @@ impl App {
     pub(super) fn lights(&self, ui: &mut Ui) {
         #[cfg(target_os = "macos")]
         if !ui.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
-            ui.add_space(72.0);
+            ui.add_space(82.0);
         }
         #[cfg(not(target_os = "macos"))]
         let _ = ui;

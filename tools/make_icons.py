@@ -3,7 +3,7 @@
 
     python tools/make_icons.py          # run from the repository root
 
-Writes assets/duck.png (512), duck-light.png (light tile, for the dark theme), duck.ico (Windows), duck.icns (macOS), linux/ (hicolor sizes)
+Writes assets/duck.png (512), duck-black.png and duck-white.png (the duck alone, for the bar), duck.ico (Windows), duck.icns (macOS), linux/ (hicolor sizes)
 and the Android launcher icons (legacy and adaptive).
 """
 import io
@@ -16,18 +16,24 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 
 
-# On a dark window the tile turns white and the duck black, to stand out; the eye stays.
-LIGHT = {"#1A1A1A": "#FFFFFF", "#000000": "#ECECEC", 'stroke="#fff" stroke-opacity=".1"': 'stroke="#000" stroke-opacity=".14"', "#FFF\"": "#000\""}
-
-
-def draw(tile=True, light=False):
+def draw(tile=True, black=False):
     svg = (ROOT / "assets/duck.svg").read_text()
-    for a, b in LIGHT.items() if light else ():
-        assert a in svg, a
-        svg = svg.replace(a, b)
+    if black:
+        assert svg.count('"#FFF"') == 2
+        svg = svg.replace('"#FFF"', '"#000"')
     if not tile:
         svg = re.sub(r'<g id="back">.*?</g>', "", svg, flags=re.S)
     return Image.open(io.BytesIO(cairosvg.svg2png(svg.encode(), output_width=2048))).convert("RGBA")
+
+
+def bare(black):
+    """The duck alone, as large as it can be, for the bar of the window: the opposite colour of the theme."""
+    art = draw(tile=False, black=black)
+    art = art.crop(art.getbbox())
+    n = max(art.size)
+    out = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    out.alpha_composite(art, ((n - art.width) // 2, (n - art.height) // 2))
+    return out.resize((192, 192), Image.LANCZOS)
 
 
 def padded(art, size, scale, bg=(0, 0, 0, 0)):
@@ -41,7 +47,8 @@ def main():
     a = ROOT / "assets"
     art, mark = draw(), draw(tile=False)
     art.resize((512, 512), Image.LANCZOS).save(a / "duck.png", optimize=True)
-    draw(light=True).resize((512, 512), Image.LANCZOS).save(a / "duck-light.png", optimize=True)
+    bare(True).save(a / "duck-black.png", optimize=True)
+    bare(False).save(a / "duck-white.png", optimize=True)
     art.resize((1024, 1024), Image.LANCZOS).save(a / "duck.icns")
     art.resize((256, 256), Image.LANCZOS).save(a / "duck.ico", sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])
     (a / "linux").mkdir(exist_ok=True)

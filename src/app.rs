@@ -60,6 +60,12 @@ struct Tab {
     page: Page,
 }
 
+/// Di chi è l'icona che si sta scegliendo.
+enum Whose {
+    Tab(u64),
+    Group(String),
+}
+
 enum Dialog {
     /// Creazione della cassaforte; se c'è un profilo, lo salva appena è pronta.
     Create { a: String, b: String, then: Option<Profile>, focus: bool },
@@ -68,7 +74,7 @@ enum Dialog {
     Delete(String),
     Broadcast { tab: u64, command: String, count: usize },
     Disconnect(String),
-    Icon { tab: u64, filter: String, focus: bool },
+    Icon { of: Whose, filter: String, focus: bool },
     NewGroup { tab: u64, name: String, focus: bool },
     Info(String, String),
     Update { version: String, admin: bool },
@@ -92,13 +98,15 @@ pub struct App {
     wins: Vec<Win>,
     drag: Option<Drag>,
     zones: Zones,
+    /// Le icone dei gruppi finché non c'è una cassaforte aperta.
+    loose_icons: std::collections::BTreeMap<String, String>,
     /// La scheda su cui ci si è fermati trascinando, e da quando.
     dwell: Option<(u64, f64)>,
     next: u64,
     dialog: Option<Dialog>,
     /// La scheda appena aperta o scelta prende la tastiera.
     grab: bool,
-    /// Il logo sul tema chiaro e su quello scuro: il riquadro è del colore opposto, o non si vedrebbe.
+    /// Il logo sul tema chiaro e su quello scuro: la sola papera, del colore opposto allo sfondo.
     logo: [egui::TextureHandle; 2],
     title: String,
     heard: Heard,
@@ -112,7 +120,6 @@ pub struct App {
 #[derive(Default)]
 struct Heard {
     tabs: Vec<u64>,
-    active: usize,
     open: Vec<u64>,
     last: Option<Instant>,
 }
@@ -126,6 +133,7 @@ pub enum Want {
     OpenGroup(String),
     /// Scegliere l'icona della connessione che si sta scrivendo.
     Icon,
+    GroupIcon(String),
     Unlock,
     /// Presa dall'elenco per trascinarla altrove.
     Drag(String),
@@ -159,7 +167,7 @@ pub fn options() -> eframe::NativeOptions {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, open: Option<Profile>) -> Self {
         duck::install(&cc.egui_ctx);
-        let light = eframe::icon_data::from_png_bytes(include_bytes!("../assets/duck-light.png")).expect("icona valida");
+        let duck = |png: &[u8]| eframe::icon_data::from_png_bytes(png).expect("icona valida");
         let img = |i: egui::IconData| egui::ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.rgba);
         let opt = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
         let mut app = App {
@@ -176,11 +184,12 @@ impl App {
             wins: vec![],
             drag: None,
             zones: Zones::default(),
+            loose_icons: Default::default(),
             dwell: None,
             next: 0,
             dialog: None,
             grab: true,
-            logo: [cc.egui_ctx.load_texture("logo-nero", img(icon()), opt), cc.egui_ctx.load_texture("logo-bianco", img(light), opt)],
+            logo: [cc.egui_ctx.load_texture("logo-nero", img(duck(include_bytes!("../assets/duck-black.png"))), opt), cc.egui_ctx.load_texture("logo-bianco", img(duck(include_bytes!("../assets/duck-white.png"))), opt)],
             title: String::new(),
             heard: Heard::default(),
             updater: Updater::new(),
@@ -394,7 +403,7 @@ impl App {
         for g in self.groups() {
             let (live, off) = self.group_state(&g);
             let new = self.unopened(&g).len();
-            ui.menu_button(&g, |ui| {
+            duck::fold(ui, &g, |ui| {
                 if off + new > 0 {
                     let l = if off > 0 { "Ricollega" } else { "Apri" };
                     if ui.button(format!("{l} ({})", off + new)).clicked() {
@@ -406,6 +415,9 @@ impl App {
                 }
                 if ui.button("Shell comune").clicked() {
                     self.group_tab(&g);
+                }
+                if ui.button("Icona…").clicked() {
+                    self.dialog = Some(Dialog::Icon { of: Whose::Group(g.clone()), filter: String::new(), focus: true });
                 }
             });
         }
@@ -609,6 +621,33 @@ impl App {
     }
 
     /// Alla scheda aperta e, se è salvata, anche alla connessione.
+    fn group_icons(&self) -> &std::collections::BTreeMap<String, String> {
+        match &self.safe {
+            Safe::Open(v) => &v.data.groups,
+            _ => &self.loose_icons,
+        }
+    }
+
+    /// Vuota: torna quella più usata fra le macchine del gruppo.
+    fn set_group_icon(&mut self, group: &str, icon: &str) {
+        let list = match &mut self.safe {
+            Safe::Open(v) => &mut v.data.groups,
+            _ => &mut self.loose_icons,
+        };
+        let before = list.clone();
+        if icon.is_empty() {
+            list.remove(group);
+        } else {
+            list.insert(group.into(), icon.into());
+        }
+        if let Safe::Open(v) = &mut self.safe
+            && let Err(e) = v.save()
+        {
+            v.data.groups = before;
+            self.info("Icona non salvata", e.to_string());
+        }
+    }
+
     fn set_icon(&mut self, tab: u64, icon: &str) {
         let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab) else { return };
         match &mut t.page {
@@ -665,12 +704,12 @@ impl App {
 
     fn menu_connections(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        ui.menu_button("Nuova", |ui| {
+        duck::fold(ui, "Nuova", |ui| {
             for k in Kind::ALL {
                 let label = if *k == Kind::Raw { "TCP grezzo" } else { k.label() };
                 let shells = local::shells();
                 if *k == Kind::Local && shells.len() > 1 {
-                    ui.menu_button(label, |ui| {
+                    duck::fold(ui, label, |ui| {
                         for (n, (name, command)) in shells.iter().enumerate() {
                             let mut b = Button::new(name);
                             if n == 0 {
@@ -700,14 +739,12 @@ impl App {
             if list.is_empty() {
                 continue;
             }
-            ui.menu_button(format!("{}  ({})", k.label(), list.len()), |ui| {
-                ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                    for p in list {
-                        if ui.button(&p.name).clicked() {
-                            self.open(&ctx, p.clone(), None);
-                        }
+            duck::fold(ui, &format!("{}  ({})", k.label(), list.len()), |ui| {
+                for p in list {
+                    if ui.button(&p.name).clicked() {
+                        self.open(&ctx, p.clone(), None);
                     }
-                });
+                }
             });
         }
         ui.separator();
@@ -774,22 +811,17 @@ impl App {
     }
 
     /// Al più un suono per volta, il più importante. Scrivere nel terminale resta muto.
-    fn sounds(&mut self, ctx: &Context) {
+    fn sounds(&mut self) {
         let tabs: Vec<u64> = self.tabs.iter().map(|t| t.id).collect();
         let far = |t: &&Tab| matches!(&t.page, Page::Term(x) if x.s.profile.kind != Kind::Local && x.s.shared.status() == Status::Open);
         let open: Vec<u64> = self.tabs.iter().filter(far).map(|t| t.id).collect();
-        let was = std::mem::replace(&mut self.heard, Heard { tabs, active: self.active, open, last: None });
+        let was = std::mem::replace(&mut self.heard, Heard { tabs, open, last: None });
         let (now, first) = (&mut self.heard, was.tabs.is_empty());
         now.last = was.last;
-        let click = ctx.output(|o| o.events.iter().any(|e| matches!(e, egui::output::OutputEvent::Clicked(i) if i.role != egui::Role::TextInput && i.role != egui::Role::Label)));
         let s = if now.open.iter().any(|i| !was.open.contains(i)) {
             Sound::Connected
         } else if now.tabs.iter().any(|i| !was.tabs.contains(i)) {
             Sound::Open
-        } else if was.tabs.iter().any(|i| !now.tabs.contains(i)) {
-            Sound::Close
-        } else if click || now.active != was.active {
-            Sound::Click
         } else {
             return;
         };
@@ -811,7 +843,7 @@ impl App {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             self.window_buttons(ui, p);
-            ui.add_space(4.0);
+            ui.add_space(if cfg!(target_os = "android") { 4.0 } else { 12.0 });
             let on = matches!(self.tabs.get(self.active), Some(Tab { page: Page::Settings, .. }));
             if settings::gear(ui, p, on).clicked() {
                 self.settings_tab();
@@ -822,11 +854,10 @@ impl App {
             ui.scope(|ui| {
                 flat(ui);
                 let b = Button::new(RichText::new("\u{f0c9}").size(14.0).color(p.label_2)).min_size(cell);
-                egui::containers::menu::MenuButton::from_button(b).ui(ui, |ui| {
-                    duck::menu_padding(ui);
-                    ui.menu_button("Connessioni", |ui| self.menu_connections(ui));
-                    ui.menu_button("Gruppi", |ui| self.menu_groups(ui));
-                    ui.menu_button("Modifica", |ui| self.menu_edit(ui));
+                duck::menu_button(ui, b, |ui| {
+                    duck::fold(ui, "Connessioni", |ui| self.menu_connections(ui));
+                    duck::fold(ui, "Gruppi", |ui| self.menu_groups(ui));
+                    duck::fold(ui, "Modifica", |ui| self.menu_edit(ui));
                 });
             });
             match self.updater.state() {
@@ -852,12 +883,14 @@ impl App {
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 self.lights(ui);
+                ui.add_space(4.0);
                 let (r, logo) = ui.allocate_exact_size(cell + vec2(6.0, 0.0), Sense::click());
                 logo.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Connessioni salvate"));
-                egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, egui::Rect::from_center_size(r.center(), vec2(22.0, 22.0)));
+                egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, egui::Rect::from_center_size(r.center(), vec2(29.0, 29.0)));
                 if logo.on_hover_text("Connessioni salvate").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     self.plus();
                 }
+                ui.add_space(6.0);
                 // Resta sempre un po' di barra vuota, da cui prendere la finestra.
                 let room = (ui.available_width() - if cfg!(target_os = "android") { 0.0 } else { 40.0 }).max(0.0);
                 ScrollArea::horizontal().max_width(room).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
@@ -875,7 +908,7 @@ impl App {
     }
 
     fn tab_strip(&mut self, ui: &mut Ui, p: &Palette) {
-        let (mut go, mut close, mut set, mut fresh, mut icon, mut drag) = (None, None, None, None, None, None);
+        let (mut go, mut close, mut set, mut fresh, mut icon, mut drag, mut badge) = (None, None, None, None, None, None, None);
         let groups = self.groups();
         let current = self.win();
         self.zones.strip.clear();
@@ -890,38 +923,28 @@ impl App {
                 ui.ctx().request_repaint_after(Duration::from_millis(16));
             }
         }
+        // La scheda che si trascina lascia il suo posto, e le altre le fanno spazio dove cadrà.
+        let taken = self.drag.as_ref().and_then(|d| d.lifted());
         for (w, win) in self.wins.iter().enumerate() {
-            // La pagina per collegarsi non è una scheda: è il `+`. In un riquadro accanto ad altri, danno il nome loro.
-            let named = |id: u64| self.index(id).filter(|i| !matches!(self.tabs[*i].page, Page::Connect(_)));
-            let Some(i) = named(win.focus).or_else(|| win.root.panes().into_iter().find_map(named)) else { continue };
+            if taken == Some(win.id) {
+                continue;
+            }
+            // La pagina per collegarsi non è una scheda: è il `+`.
+            let Some((face, i)) = self.face(win, p, ui.ctx()) else { continue };
+            self.gap(ui, p, Some(win.id));
             let t = &self.tabs[i];
-            let (name, dot, badge) = panes::describe(t, p);
-            let more = win.root.panes().len() - 1;
-            let name = if more > 0 { format!("{} +{more}", panes::cut(&name, 20)) } else { panes::cut(&name, 24) };
             let on = w == current;
-            let fg = if on { p.label } else { p.label_2 };
-            let g = ui.painter().layout_no_wrap(name, egui::FontId::proportional(13.0), fg);
-            let lead = if !badge.is_empty() { 26.0 } else if dot.is_some() { 16.0 } else { 0.0 };
-            let (r, resp) = ui.allocate_exact_size(vec2((g.size().x + lead + 48.0).max(84.0), duck::BAR), Sense::click_and_drag());
+            let (r, resp) = ui.allocate_exact_size(vec2(face.width(ui), duck::BAR), Sense::click_and_drag());
             self.zones.strip.push((win.id, r));
-            let x = egui::Rect::from_center_size(r.right_center() - vec2(18.0, 0.0), vec2(22.0, 24.0));
+            let x = egui::Rect::from_center_size(r.right_center() - vec2(20.0, 0.0), vec2(20.0, 20.0));
             let xr = ui.interact(x, ui.scope_id().with(("chiudi", win.id)), Sense::click());
             let hover = resp.hovered() || xr.hovered();
-            duck::lit(ui, p, r, on, hover);
-            let icon_at = egui::Rect::from_center_size(r.left_center() + vec2(22.0, 0.0), vec2(18.0, 18.0));
-            if !badge.is_empty() {
-                // Su un quadrato del fondo: il colore di un marchio non regge su ogni sfumatura.
-                duck::mark(ui, icon_at.center(), 22.0, p.bg_toolbar);
-                glyphs::paint(ui, &badge, icon_at.shrink(1.0));
-            }
-            if let Some(c) = dot {
-                let at = if badge.is_empty() { r.left_center() + vec2(18.0, 0.0) } else { icon_at.right_bottom() };
-                duck::mark(ui, at, 10.0, p.bg_toolbar);
-                duck::mark(ui, at, 7.0, c);
-            }
-            ui.painter().galley(r.left_center() + vec2(14.0 + lead, -g.size().y / 2.0), g, fg);
-            if on || resp.hovered() || xr.hovered() {
-                panes::cross(ui, x.center(), if xr.hovered() && !on { p.red } else { fg });
+            face.paint(ui, p, r, on, hover);
+            if on || hover {
+                if xr.hovered() {
+                    ui.painter().circle_filled(x.center(), 9.0, p.bg_pressed);
+                }
+                panes::cross(ui, x.center(), if xr.hovered() { p.red } else if on { p.label } else { p.label_2 });
             }
             if xr.clicked() || resp.middle_clicked() {
                 close = Some(w);
@@ -936,8 +959,13 @@ impl App {
             }
             if let Page::Term(x) = &t.page {
                 let resp = resp.clone().on_hover_ui(|ui| drop(ui.label(Self::about(x))));
-                resp.context_menu(|ui| {
-                    ui.menu_button("Gruppo", |ui| {
+                duck::context(&resp, |ui| {
+                    if let Some(g) = &face.group
+                        && ui.button("Icona del gruppo…").clicked()
+                    {
+                        badge = Some(g.clone());
+                    }
+                    duck::fold(ui, "Gruppo", |ui| {
                         if ui.radio(x.group.is_empty(), "Nessuno").clicked() {
                             set = Some((i, String::new()));
                         }
@@ -957,18 +985,31 @@ impl App {
                         close = Some(w);
                     }
                 });
+            } else if let Some(g) = &face.group {
+                duck::context(&resp, |ui| {
+                    if ui.button("Icona del gruppo…").clicked() {
+                        badge = Some(g.clone());
+                    }
+                    if ui.button("Chiudi").clicked() {
+                        close = Some(w);
+                    }
+                });
             }
             if on && self.grab {
                 resp.scroll_to_me(None);
             }
         }
+        self.gap(ui, p, None);
         if let Some((i, g)) = set
             && let Page::Term(t) = &mut self.tabs[i].page
         {
             t.group = g;
         }
+        if let Some(g) = badge {
+            self.dialog = Some(Dialog::Icon { of: Whose::Group(g), filter: String::new(), focus: true });
+        }
         if let Some(tab) = icon {
-            self.dialog = Some(Dialog::Icon { tab, filter: String::new(), focus: true });
+            self.dialog = Some(Dialog::Icon { of: Whose::Tab(tab), filter: String::new(), focus: true });
         }
         if let Some(tab) = fresh {
             self.dialog = Some(Dialog::NewGroup { tab, name: String::new(), focus: true });
@@ -977,7 +1018,7 @@ impl App {
             self.go_win(w);
         }
         if let Some(w) = drag {
-            self.start_drag(Thing::Win(w), p);
+            self.start_drag(Thing::Win(w), p, ui.ctx());
         }
         if let Some(w) = close {
             self.close_win(w);
@@ -1261,20 +1302,29 @@ impl App {
                         }
                     });
                 }
-                Dialog::Icon { tab, filter, focus } => {
-                    ui.heading("Icona della scheda");
+                Dialog::Icon { of, filter, focus } => {
+                    match of {
+                        Whose::Tab(_) => ui.heading("Icona della scheda"),
+                        Whose::Group(g) => ui.heading(format!("Icona del gruppo {g}")),
+                    };
+                    if matches!(of, Whose::Group(_)) && !matches!(self.safe, Safe::Open(_)) {
+                        duck::caption(ui, p, "Senza una cassaforte aperta vale fino alla chiusura di DuckTerm.");
+                    }
                     let r = ui.add(TextEdit::singleline(filter).hint_text("Cerca: ubuntu, cisco, database…").desired_width(f32::INFINITY));
                     if std::mem::take(focus) {
                         r.request_focus();
                     }
-                    let now = self.tabs.iter().find(|t| t.id == *tab).map(|t| match &t.page {
-                        Page::Connect(f) => f.p.icon.clone(),
-                        Page::Term(t) => t.s.profile.icon.clone(),
-                        Page::Group(_) | Page::Settings => String::new(),
-                    });
+                    let now = match of {
+                        Whose::Group(g) => self.group_icons().get(g).cloned(),
+                        Whose::Tab(tab) => self.tabs.iter().find(|t| t.id == *tab).map(|t| match &t.page {
+                            Page::Connect(f) => f.p.icon.clone(),
+                            Page::Term(t) => t.s.profile.icon.clone(),
+                            Page::Group(_) | Page::Settings => String::new(),
+                        }),
+                    };
                     let mut pick = glyphs::pick(ui, p, filter, &now.unwrap_or_default());
                     ui.horizontal(|ui| {
-                        if duck::soft(ui, "Nessuna icona").clicked() {
+                        if duck::soft(ui, if matches!(of, Whose::Group(_)) { "Automatica" } else { "Nessuna icona" }).clicked() {
                             pick = Some("");
                         }
                         if duck::soft(ui, "Annulla").clicked() {
@@ -1283,7 +1333,10 @@ impl App {
                     });
                     if let Some(id) = pick {
                         keep = false;
-                        self.set_icon(*tab, id);
+                        match of {
+                            Whose::Tab(tab) => self.set_icon(*tab, id),
+                            Whose::Group(g) => self.set_group_icon(g, id),
+                        }
                     }
                 }
                 Dialog::Disconnect(name) => {
@@ -1634,7 +1687,7 @@ impl eframe::App for App {
             self.updater.tick(&ctx);
         }
         frame::edge_cursor(&ctx);
-        self.sounds(&ctx);
+        self.sounds();
 
         let title = match self.tabs.get(self.active).map(|t| &t.page) {
             Some(Page::Term(t)) => format!("{} — DuckTerm", t.s.shared.title().unwrap_or_else(|| t.s.profile.title())),

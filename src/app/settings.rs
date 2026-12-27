@@ -23,20 +23,20 @@ enum Do {
 
 /// Una rotellina in una cella alta quanto la barra.
 pub fn gear(ui: &mut Ui, p: &Palette, on: bool) -> egui::Response {
-    let size = if cfg!(target_os = "android") { 40.0 } else { 26.0 };
-    let (r, resp) = ui.allocate_exact_size(vec2(size + 8.0, size), Sense::click());
+    let size = if cfg!(target_os = "android") { 40.0 } else { 22.0 };
+    let (r, resp) = ui.allocate_exact_size(vec2(size + 4.0, size), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Impostazioni"));
     if on || resp.hovered() {
         ui.painter().rect_filled(r, duck::CONTROL, if on { p.bg_pressed } else { p.bg_hover });
     }
-    let s = Stroke::new(1.6_f32, p.label);
+    let s = Stroke::new(1.3_f32, p.label);
     let c = r.center();
     for k in 0..8 {
         let d = Vec2::angled(std::f32::consts::TAU * (k as f32 + 0.5) / 8.0);
-        ui.painter().line_segment([c + d * 5.0, c + d * 8.0], Stroke::new(2.6_f32, s.color));
+        ui.painter().line_segment([c + d * 3.8, c + d * 6.0], Stroke::new(2.0_f32, s.color));
     }
-    ui.painter().circle_stroke(c, 5.0, s);
-    ui.painter().circle_filled(c, 1.6, s.color);
+    ui.painter().circle_stroke(c, 3.8, s);
+    ui.painter().circle_filled(c, 1.2, s.color);
     resp.on_hover_text("Impostazioni").on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -223,7 +223,7 @@ impl App {
                 s.font_size = (s.font_size - 1.0).max(7.0);
             }
         });
-        check(ui, p, &mut s.sounds, "Suoni", "Un tocco leggero ai clic, aprendo e chiudendo le schede, quando ci si collega");
+        check(ui, p, &mut s.sounds, "Suoni", "Una goccia d'acqua quando si apre una scheda e quando ci si collega");
         check(ui, p, &mut s.tint, "Colora il testo", "Indirizzi IP e MAC, interfacce, percorsi, esiti ed errori");
     }
 

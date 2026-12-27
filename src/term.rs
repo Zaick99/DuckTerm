@@ -153,6 +153,15 @@ impl Shared {
         *lock(&self.status) = s;
         self.notify();
     }
+    /// Partita, a meno che non sia già finita: una shell che esce subito può arrivare prima di qui.
+    pub fn opened(&self) {
+        let mut st = lock(&self.status);
+        if *st == Status::Connecting {
+            *st = Status::Open;
+        }
+        drop(st);
+        self.notify();
+    }
     pub fn title(&self) -> Option<String> {
         lock(&self.title).clone()
     }
@@ -487,7 +496,7 @@ impl Sink {
 
 #[cfg(test)]
 mod tests {
-    use super::Guard;
+    use super::*;
 
     #[test]
     fn an_endless_sequence_is_cut() {
@@ -507,5 +516,15 @@ mod tests {
         assert!(all.starts_with(b"a\x1b]0;titolo\x07b\x1b]52;c;xxx"));
         assert!(all.ends_with(b"xx\x18\x1b\\fine\x1b[1mok"));
         assert!(all.len() < Guard::MOST + 60);
+    }
+
+    #[test]
+    fn a_shell_that_ends_at_once_does_not_look_open() {
+        let (_, s) = new(&egui::Context::default(), 10, crate::schemes::pick("", true));
+        s.opened();
+        assert!(s.status() == Status::Open);
+        s.set_status(Status::Closed(None));
+        s.opened();
+        assert!(s.status() == Status::Closed(None));
     }
 }

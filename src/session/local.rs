@@ -23,7 +23,7 @@ pub fn start(p: &Profile, screen: Screen, mut sink: Sink) {
                     Cmd::Close => Msg::Shutdown,
                 });
             });
-            shared.set_status(Status::Open);
+            shared.opened();
         }
         Err(e) => {
             sink.note(&e);

@@ -250,7 +250,7 @@ impl App {
             ui.memory_mut(|m| m.request_focus(id));
         }
         let field = TextEdit::singleline(&mut self.quick).id(id).hint_text(tr("Cerca, o scrivi utente@host")).desired_width(f32::INFINITY).margin(Margin::symmetric(10, 8));
-        let r = duck::secret(ui, field);
+        let r = ui.add(field);
         if grab && !duck::PHONE {
             r.request_focus();
         }

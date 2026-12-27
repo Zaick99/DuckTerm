@@ -113,7 +113,7 @@ impl App {
             && let Some(s) = Keeper::tabs(self.vault())
         {
             // Chi ha premuto `+` da sé vuole le aperture rapide, non le schede di prima.
-            self.restore(ctx, s, asked == Some(0));
+            self.restore(ctx, s, asked == Some(0) && self.tabs.len() > 1);
         }
     }
 

@@ -346,15 +346,9 @@ impl App {
         }
         app.hist.read_shells();
         app.wake_up(&cc.egui_ctx);
-        // Una shell vuota solo se non c'è altro, nemmeno da riaprire con la password. Dal telefono
-        // si va su altre macchine: senza nulla da riprendere si comincia da quelle.
-        let locked = app.waiting.is_some_and(|n| n > 0);
-        if (app.tabs.is_empty() && !locked && !duck::PHONE) || open.is_some() {
-            app.open(&cc.egui_ctx, open.clone().unwrap_or_else(|| Profile::of(Kind::Local)), None);
-        }
-        // Senza la password le connessioni di prima non tornano: la si chiede subito.
-        if open.is_none() && locked {
-            app.start_tab();
+        // Da sola non si apre nessuna shell: tornano quelle di prima, o si sceglie dalla pagina.
+        if let Some(p) = &open {
+            app.open(&cc.egui_ctx, p.clone(), None);
         }
         if app.tabs.is_empty() {
             app.start_tab();

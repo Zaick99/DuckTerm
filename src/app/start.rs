@@ -54,6 +54,11 @@ fn shelf(ui: &mut Ui, p: &Palette, title: &str, add: impl FnOnce(&mut Ui, f32)) 
     });
 }
 
+/// Il margine ai due lati della pagina.
+fn side(room: f32) -> f32 {
+    ((room - 700.0) / 2.0).max(18.0)
+}
+
 impl App {
     pub(super) fn locked(&self) -> bool {
         matches!(self.safe, Safe::Locked | Safe::Working(_))
@@ -98,18 +103,23 @@ impl App {
     pub(super) fn start_page(&mut self, ui: &mut Ui, p: &Palette, i: usize) {
         let grab = self.take_grab(i);
         let ctx = ui.ctx().clone();
-        // Esc ci ripensa: la pagina si chiude e si torna da dove si era. Da sola resta.
-        if i == self.active && self.tabs.len() > 1 && !self.preferring && self.dialog.is_none() && !egui::Popup::is_any_open(&ctx) && ui.input(|i| i.key_pressed(Key::Escape)) {
-            self.close(i);
-            if let Some(i) = self.back.take().and_then(|id| self.index(id)) {
-                self.go(i);
+        // Esc, o un clic ai lati, ci ripensa: la pagina si chiude e si torna da dove si era. Da sola resta.
+        if i == self.active && self.tabs.len() > 1 && !self.preferring && self.dialog.is_none() && !egui::Popup::is_any_open(&ctx) {
+            let page = ui.available_rect_before_wrap();
+            let side = side(page.width());
+            // Stretti come sul telefono si toccano per sbaglio; a destra c'è la barra di scorrimento.
+            let beside = |at: egui::Pos2| side > 40.0 && page.shrink2(vec2(14.0, 0.0)).contains(at) && !page.shrink2(vec2(side - 6.0, 0.0)).contains(at);
+            if ui.input(|i| i.key_pressed(Key::Escape) || i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(beside)) {
+                self.close(i);
+                if let Some(i) = self.back.take().and_then(|id| self.index(id)) {
+                    self.go(i);
+                }
+                return ctx.request_repaint();
             }
-            return ctx.request_repaint();
         }
         let (mut deed, mut fresh) = (None, false);
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            let room = ui.available_width();
-            let side = ((room - 700.0) / 2.0).max(18.0);
+            let side = side(ui.available_width());
             let area = ui.available_rect_before_wrap();
             let area = Rect::from_min_max(area.min + vec2(side, 14.0), area.max - vec2(side, 0.0));
             ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {

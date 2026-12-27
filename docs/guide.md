@@ -131,7 +131,7 @@ what is behind; the text and the bar at the top stay solid. On Linux it needs a 
 | **Serial** | speed, bits, parity and flow control, saved user and password (not on Android) |
 | **Local** | a shell of this computer, or any program |
 
-**DuckTerm opens on a local shell.** The **+** after the last tab opens a page with everything one click away: the
+**DuckTerm opens on the tabs you left**, or on the page to choose one from when there are none. The **+** after the last tab opens that page, with everything one click away: the
 shells of this computer, the groups, the saved connections. If the vault is locked it asks for the password there, and
 the local shells work all the same.
 

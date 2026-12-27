@@ -3952,3 +3952,17 @@ todas diferentes
 {} différentes
 {} anders
 {} diferentes
+
+Finito in {}
+Finished in {}
+Terminado en {}
+Terminé en {}
+Fertig nach {}
+Concluído em {}
+
+Finito con errori in {}
+Finished with errors in {}
+Terminado con errores en {}
+Terminé avec des erreurs en {}
+Mit Fehlern beendet nach {}
+Concluído com erros em {}

@@ -95,6 +95,8 @@ pub struct View {
     typing: Option<Typing>,
     /// Comando inviato prima che la sua eco arrivasse: prompt, ultime lettere, scadenza.
     late: Option<(String, String, Instant)>,
+    /// Il comando che sta girando.
+    job: Option<Job>,
     ghost: String,
     ghost_at: Option<Rect>,
 }
@@ -104,6 +106,15 @@ pub struct View {
 struct Typing {
     prompt: String,
     tail: String,
+}
+
+/// Un comando dato dal prompt: è finito quando il prompt torna.
+struct Job {
+    prompt: String,
+    command: String,
+    since: Instant,
+    /// Un prompt diverso da quello di prima (`cd`), e da quando sta fermo lì.
+    other: Option<(String, Instant)>,
 }
 
 #[derive(Default)]
@@ -223,7 +234,7 @@ fn whole_line<T>(t: &Term<T>, mut l: Line) -> (Line, String) {
     let last = t.last_column();
     let wraps = |l: Line| t.grid()[l][last].flags.contains(Flags::WRAPLINE);
     while l > t.topmost_line() && wraps(l - 1) {
-        l -= 1;
+        l -= 1_i32;
     }
     let (first, mut out) = (l, String::new());
     loop {
@@ -325,7 +336,76 @@ fn fit<T: alacritty_terminal::event::EventListener>(t: &mut Term<T>, cols: usize
     }
 }
 
+impl Job {
+    fn new(prompt: &str, command: &str) -> Self {
+        Job { prompt: prompt.into(), command: command.trim().into(), since: Instant::now(), other: None }
+    }
+
+    /// Se il prompt è tornato.
+    fn over<T>(&mut self, t: &Term<T>) -> bool {
+        if t.mode().contains(TermMode::ALT_SCREEN) {
+            return false;
+        }
+        let (now, was) = (capture::cursor_line(t), self.prompt.trim());
+        let now = now.trim();
+        if now == was {
+            return true;
+        }
+        // Una riga che finisce per caso con `#` o `%` non resta lì.
+        if !capture::is_prompt(now) || now.chars().next_back() != was.chars().next_back() || now.starts_with(was) {
+            self.other = None;
+            return false;
+        }
+        match &self.other {
+            Some((l, since)) if l == now => since.elapsed() > Duration::from_millis(1500),
+            _ => {
+                self.other = Some((now.into(), Instant::now()));
+                false
+            }
+        }
+    }
+}
+
+/// Le ultime righe sopra al prompt parlano di un errore.
+fn sour<T>(t: &Term<T>) -> bool {
+    let mut l: Line = t.grid().cursor.point.line - 1_i32;
+    let mut left = 4;
+    while l >= t.topmost_line() && left > 0 {
+        let s: String = t.grid()[l][..].iter().map(|c| c.c).collect();
+        if !s.trim().is_empty() {
+            if capture::is_error(&s) {
+                return true;
+            }
+            left -= 1;
+        }
+        l -= 1_i32;
+    }
+    false
+}
+
 impl View {
+    /// Il comando appena finito, quanto è durato e se è andato male. Una volta sola.
+    pub fn finished(&mut self, s: &Session) -> Option<(String, Duration, bool)> {
+        let job = self.job.as_mut()?;
+        if s.shared.status() != Status::Open {
+            self.job = None;
+            return None;
+        }
+        let bad = {
+            let t = s.screen.lock();
+            if !job.over(&*t) {
+                return None;
+            }
+            sour(&*t)
+        };
+        self.job.take().map(|j| (j.command, j.since.elapsed(), bad))
+    }
+
+    /// Da quanto gira il comando in corso.
+    pub fn job_age(&self) -> Option<Duration> {
+        self.job.as_ref().map(|j| j.since.elapsed())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn show(&mut self, ui: &mut Ui, tab: u64, s: &Session, group: &str, set: &Settings, scheme: &Arc<Scheme>, hist: &History, grab: bool) -> Vec<Out> {
         let mut out = vec![];
@@ -549,7 +629,10 @@ impl View {
 
     fn entered(&mut self, s: &Session, out: &mut Vec<Out>) {
         match self.command(s) {
-            Some(c) => out.push(Out::Ran(c)),
+            Some(c) => {
+                self.job = self.typing.as_ref().map(|t| Job::new(&t.prompt, &c));
+                out.push(Out::Ran(c));
+            }
             None => {
                 if let Some(t) = self.typing.take().filter(|t| !t.tail.is_empty()) {
                     self.late = Some((t.prompt, t.tail, Instant::now() + Duration::from_secs(3)));
@@ -562,6 +645,7 @@ impl View {
     fn catch_up(&mut self, ui: &Ui, s: &Session, out: &mut Vec<Out>) {
         let Some((prompt, tail, until)) = &self.late else { return };
         if let Some(c) = capture::echoed(&*s.screen.lock(), prompt, tail) {
+            self.job = Some(Job::new(prompt, &c));
             out.push(Out::Ran(c));
         } else if Instant::now() < *until {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
@@ -1487,6 +1571,24 @@ mod tests {
         f.refresh(&mut t);
         assert_eq!(f.count(), Some((0, 0)));
         assert_eq!(Find::default().count(), None);
+    }
+
+    #[test]
+    fn a_command_ends_when_the_prompt_is_back() {
+        let mut t = Term::new(alacritty_terminal::term::Config::default(), &Size { cols: 40, rows: 6 }, alacritty_terminal::event::VoidListener);
+        let feed = |t: &mut Term<_>, b: &[u8]| alacritty_terminal::vte::ansi::Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(t, b);
+        let mut j = Job::new("root@a:~# ", "make");
+        feed(&mut t, b"root@a:~# make");
+        assert!(!j.over(&t));
+        feed(&mut t, b"\r\nstep #");
+        assert!(!j.over(&t));
+        feed(&mut t, b"1\r\nmake: command not found\r\nroot@a:~# ");
+        assert!(j.over(&t) && sour(&t));
+        // Un prompt nuovo vale se resta fermo.
+        feed(&mut t, b"\r\nroot@a:/etc# ");
+        assert!(!j.over(&t));
+        j.other.as_mut().unwrap().1 -= Duration::from_secs(2);
+        assert!(j.over(&t));
     }
 
     #[test]

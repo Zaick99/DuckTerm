@@ -39,6 +39,7 @@ pub enum Safe {
     Open(Box<Vault>),
 }
 
+mod done;
 mod files;
 mod frame;
 mod memory;
@@ -93,6 +94,8 @@ impl Back {
 struct Tab {
     id: u64,
     page: Page,
+    /// Un comando è finito mentre si guardava altro.
+    done: Option<done::Done>,
 }
 
 /// Di chi è l'icona che si sta scegliendo.
@@ -393,7 +396,7 @@ impl App {
     fn push(&mut self, page: Page) {
         self.next += 1;
         let id = self.next;
-        self.tabs.push(Tab { id, page });
+        self.tabs.push(Tab { id, page, done: None });
         self.wins.push(Win::one(id));
         self.go(self.tabs.len() - 1);
     }
@@ -1341,7 +1344,12 @@ impl App {
                 ui.scroll_with_delta(vec2(resp.drag_delta().x, 0.0));
             }
             if let Page::Term(x) = &t.page {
-                let resp = resp.clone().on_hover_ui(|ui| drop(ui.label(Self::about(x))));
+                let resp = resp.clone().on_hover_ui(|ui| {
+                    if let Some(d) = self.ended(win) {
+                        ui.label(RichText::new(d.text()).color(if d.bad { p.red } else { p.accent_text }));
+                    }
+                    ui.label(Self::about(x));
+                });
                 duck::context(&resp, |ui| {
                     if let Some(g) = &face.group {
                         deed = self.group_menu(ui, g).or(deed.take());
@@ -1372,6 +1380,10 @@ impl App {
                     }
                 });
             } else if let Some(g) = &face.group {
+                let resp = match self.ended(win) {
+                    Some(d) => resp.clone().on_hover_text(d.text()),
+                    None => resp.clone(),
+                };
                 duck::context(&resp, |ui| {
                     deed = self.group_menu(ui, g).or(deed.take());
                     if ui.button(tr("Icona del gruppo…")).clicked() {
@@ -1992,7 +2004,7 @@ fn find_bar(ui: &Ui, p: &Palette, id: u64, t: &mut Term, room: egui::Rect) -> bo
         frame.show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                let r = ui.add(TextEdit::singleline(&mut f.text).id(id.with("testo")).hint_text(tr("Cerca nello storico")).desired_width(wide).vertical_align(Align::Center).frame(Frame::NONE));
+                let r = ui.add(TextEdit::singleline(&mut f.text).id(id.with("testo")).hint_text(tr("Cerca nello storico")).desired_width(wide).align(egui::Align2::LEFT_CENTER).frame(Frame::NONE));
                 if std::mem::take(&mut f.focus) {
                     r.request_focus();
                     let mut s = egui::text_edit::TextEditState::load(ui.ctx(), r.id).unwrap_or_default();
@@ -2152,7 +2164,7 @@ impl eframe::App for App {
     /// la tastiera, prima che egui veda gli eventi.
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut egui::RawInput) {
         frame::grab_edges(ctx, raw);
-        let in_term = matches!(self.tabs.get(self.active), Some(Tab { id, page: Page::Term(_) }) if ctx.memory(|m| m.has_focus(view::focus_id(*id))));
+        let in_term = matches!(self.tabs.get(self.active), Some(Tab { id, page: Page::Term(_), .. }) if ctx.memory(|m| m.has_focus(view::focus_id(*id))));
         let asked = self.tabs.len() > 1 && matches!(self.tabs.get(self.active), Some(Tab { page: Page::Start, .. }));
         let in_page = !self.preferring && self.dialog.is_none() && !ctx.any_popup_open() && !self.wins.is_empty() && !asked;
         let mac = cfg!(target_os = "macos");
@@ -2240,6 +2252,8 @@ impl eframe::App for App {
                 ctx.request_repaint_after(Duration::from_millis(80));
             }
         }
+
+        self.watch_jobs(&ctx);
 
         #[cfg(target_os = "android")]
         {

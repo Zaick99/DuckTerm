@@ -226,6 +226,8 @@ pub struct Group {
     secret: bool,
     /// Da quando non si ascolta ciò che si scrive.
     deaf: Option<Instant>,
+    /// L'ultima esecuzione è già stata detta finita.
+    told: bool,
 }
 
 pub enum Ask {
@@ -295,6 +297,7 @@ impl Group {
             })
             .collect();
         self.down = true;
+        self.told = false;
         self.ran = Some(command.into());
         self.runs.push(Run { command: command.into(), machines, started: Instant::now(), took: None, set: None });
         if self.runs.len() > KEEP {
@@ -344,6 +347,14 @@ impl Group {
             run.took = Some(run.started.elapsed());
             run.compare();
         }
+    }
+
+    /// Il comando appena finito, quanto è durato e se qualcuna ha avuto errori. Una volta sola.
+    pub fn finished(&mut self) -> Option<(String, Duration, bool)> {
+        let r = self.runs.last().filter(|_| !self.told)?;
+        let took = r.took?;
+        self.told = true;
+        Some((r.command.clone(), took, tally(r)[2] > 0))
     }
 
     /// Una riga alle sole macchine ancora in corso: la password di sudo, una conferma.

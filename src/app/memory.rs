@@ -212,7 +212,7 @@ impl App {
                     let n = self.tabs.len();
                     self.open_as(ctx, p, None, Some((log, parked)));
                     if self.tabs.len() > n
-                        && let Some(Tab { id, page: Page::Term(t) }) = self.tabs.last_mut()
+                        && let Some(Tab { id, page: Page::Term(t), .. }) = self.tabs.last_mut()
                     {
                         t.group = group;
                         to.insert(o.id, *id);

@@ -79,6 +79,8 @@ pub struct Face {
     /// Il segno di chi non ha un'icona, quando la scheda è stretta.
     sign: char,
     dot: Option<Color32>,
+    /// Un comando finito che non si è ancora visto: se con errori, e quando.
+    done: Option<(bool, f64)>,
     /// Il gruppo di cui è la scheda, se è di uno intero.
     pub group: Option<String>,
     /// Il colore principale della sua icona.
@@ -87,7 +89,7 @@ pub struct Face {
 
 impl Face {
     fn lead(&self) -> f32 {
-        if !self.icon.is_empty() { 26.0 } else if self.dot.is_some() { 14.0 } else { 0.0 }
+        if !self.icon.is_empty() { 26.0 } else if self.done.is_some() { 18.0 } else if self.dot.is_some() { 14.0 } else { 0.0 }
     }
 
     fn text(&self, ui: &Ui, fg: Color32) -> std::sync::Arc<egui::Galley> {
@@ -113,10 +115,26 @@ impl Face {
             duck::mark(ui, icon.center(), 22.0, p.solid);
             glyphs::paint(ui, &self.icon, icon.shrink(1.0));
         }
-        if let Some(c) = self.dot {
+        let c = self.done.map(|d| if d.0 { p.red } else { p.accent }).or(self.dot);
+        if let Some(c) = c {
             let at = if self.icon.is_empty() && name > 0.0 { r.left_center() + vec2(19.0, 0.0) } else { icon.right_bottom() - vec2(1.0, 1.0) };
-            duck::mark(ui, at, 10.0, p.solid);
-            duck::mark(ui, at, 7.0, c);
+            if let Some((bad, since)) = self.done {
+                // Più grande del solito punto, con dentro com'è andata.
+                let k = motion::slide(ui.ctx(), Id::unique(("finito", since.to_bits())), 0.0, 1.0, 0.35, motion::back);
+                let v = |x: f32, y: f32| at + vec2(x, y) * k;
+                ui.painter().circle_filled(at, 7.5 * k, p.solid);
+                ui.painter().circle_filled(at, 6.0 * k, c);
+                let line = Stroke::new(1.5_f32 * k, p.on_accent);
+                if bad {
+                    ui.painter().line_segment([v(0.0, -3.0), v(0.0, 0.8)], line);
+                    ui.painter().circle_filled(v(0.0, 2.8), 0.9 * k, p.on_accent);
+                } else {
+                    ui.painter().line(vec![v(-2.8, 0.1), v(-0.8, 2.1), v(2.8, -1.9)], line);
+                }
+            } else {
+                duck::mark(ui, at, 10.0, p.solid);
+                duck::mark(ui, at, 7.0, c);
+            }
         }
         let fg = if on { p.label } else { p.label_2 };
         let paint = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
@@ -295,6 +313,12 @@ impl App {
         icons.iter().rev().max_by_key(|x| icons.iter().filter(|y| y == x).count()).map(|x| x.to_string()).unwrap_or_default()
     }
 
+    /// L'ultimo comando finito in quella finestra mentre si guardava altro.
+    pub(super) fn ended(&self, w: &Win) -> Option<&super::done::Done> {
+        let all = w.root.panes().into_iter().filter_map(|id| self.index(id)).filter_map(|i| self.tabs[i].done.as_ref());
+        all.max_by(|a, b| a.at.total_cmp(&b.at))
+    }
+
     /// Come `describe`, con l'icona del gruppo per la sua shell comune.
     fn look(&self, t: &Tab, p: &Palette) -> (String, Option<Color32>, String) {
         let (name, dot, icon) = describe(t, p);
@@ -340,12 +364,12 @@ impl App {
             _ if whole.is_some() => '\u{f009}',
             _ => '\u{f120}',
         };
-        Some((Face { name: cut(&name, 28), icon, sign, dot, group: group.filter(|g| !g.is_empty()), tone }, i))
+        Some((Face { name: cut(&name, 28), icon, sign, dot, done: self.ended(w).map(|d| (d.bad, d.at)), group: group.filter(|g| !g.is_empty()), tone }, i))
     }
 
     /// `was`: la scheda da staccare, dove si vede.
     pub(super) fn start_drag(&mut self, thing: Thing, was: Option<Rect>, p: &Palette, ctx: &Context) {
-        let plain = |name: &str, dot, icon: String| Face { name: cut(name, 28), sign: '\u{f120}', dot, group: None, tone: glyphs::tone(ctx, &icon).unwrap_or(p.accent), icon };
+        let plain = |name: &str, dot, icon: String| Face { name: cut(name, 28), sign: '\u{f120}', dot, done: None, group: None, tone: glyphs::tone(ctx, &icon).unwrap_or(p.accent), icon };
         let face = match &thing {
             Thing::Win(w) => self.wins.iter().find(|x| x.id == *w).and_then(|w| self.face(w, p, ctx)).map(|f| f.0),
             Thing::Pane(id) => self.tabs.iter().find(|t| t.id == *id).map(|t| self.look(t, p)).map(|(name, dot, icon)| plain(&name, dot, icon)),

@@ -1161,7 +1161,7 @@ impl App {
                     *act = Some(Do::Tab(Deed::Common(String::new())));
                 }
             });
-            if let Some(Tab { id, page: Page::Term(t) }) = self.tabs.get(self.active) {
+            if let Some(Tab { id, page: Page::Term(t), .. }) = self.tabs.get(self.active) {
                 sheet.row(ui, tr("Metti questa sessione in un gruppo…"), &t.s.profile.title(), |ui| {
                     if ui.button(tr("Scegli…")).clicked() {
                         *act = Some(Do::Gather(*id));
@@ -1173,7 +1173,7 @@ impl App {
 
     /// Sulla sessione che sta sotto alle impostazioni.
     fn edit_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
-        let here = if let Some(Tab { id, page: Page::Term(t) }) = self.tabs.get(self.active) { Some((*id, t.s.profile.title())) } else { None };
+        let here = if let Some(Tab { id, page: Page::Term(t), .. }) = self.tabs.get(self.active) { Some((*id, t.s.profile.title())) } else { None };
         let p = sheet.p;
         let title = here.as_ref().map_or_else(|| tr("Nel terminale").to_string(), |h| h.1.clone());
         sheet.card(ui, &title, |ui, sheet| {

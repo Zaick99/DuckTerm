@@ -19,7 +19,12 @@ fn table() -> &'static HashMap<&'static str, Vec<&'static str>> {
 }
 
 fn blocks() -> impl Iterator<Item = Vec<&'static str>> {
-    LIST.split("\n\n").map(|b| b.lines().filter(|l| !l.is_empty()).collect::<Vec<_>>()).filter(|b| !b.is_empty())
+    // A righe, non a `\n\n`: su Windows il file può avere i fine riga CRLF.
+    let mut lines = LIST.lines();
+    std::iter::from_fn(move || {
+        let b: Vec<_> = lines.by_ref().skip_while(|l| l.is_empty()).take_while(|l| !l.is_empty()).collect();
+        (!b.is_empty()).then_some(b)
+    })
 }
 
 /// Quella del sistema se c'è, altrimenti l'inglese.
@@ -77,7 +82,7 @@ mod tests {
                 if e.is_dir() {
                     walk(&e, out);
                 } else if e.extension().is_some_and(|x| x == "rs") && !e.ends_with("lang.rs") {
-                    let s = std::fs::read_to_string(&e).unwrap();
+                    let s = std::fs::read_to_string(&e).unwrap().replace("\r\n", "\n");
                     for call in ["tr(", "tf!("] {
                         for (i, _) in s.match_indices(call) {
                             let before = s[..i].chars().next_back();

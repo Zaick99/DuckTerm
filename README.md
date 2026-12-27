@@ -7,9 +7,8 @@
 **A free, open source SSH, Telnet, SFTP and serial terminal written in Rust.**<br>
 As simple as PuTTY, with tabs, split panes, one command on many servers and a post-quantum vault.
 
-[![Latest release](https://img.shields.io/github/v/release/Zaick99/DuckTerm?style=for-the-badge&label=release&color=FFA800&labelColor=1C1C20)](https://github.com/Zaick99/DuckTerm/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Zaick99/DuckTerm/total?style=for-the-badge&label=downloads&color=F4EFE4&labelColor=1C1C20)](https://github.com/Zaick99/DuckTerm/releases)
-[![License](https://img.shields.io/badge/license-MIT-D3242C?style=for-the-badge&labelColor=1C1C20)](LICENSE)
+<a href="https://github.com/Zaick99/DuckTerm/releases/latest"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.3.11"></a>
+<a href="LICENSE"><img src="assets/readme/badge-license.svg" height="28" alt="MIT license"></a>
 
 [**Download**](#download) · [Guide](docs/guide.md) · [Changelog](CHANGELOG.md)
 

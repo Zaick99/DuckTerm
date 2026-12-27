@@ -475,7 +475,7 @@ impl App {
             self.prefs.search();
         }
         // Esc chiude prima una tendina, un dialogo o la ricerca.
-        let busy = self.dialog.is_some() || ui.ctx().any_popup_open() || self.prefs.wide || !self.prefs.find.is_empty();
+        let busy = self.dialog.is_some() || egui::Popup::is_any_open(ui.ctx()) || self.prefs.wide || !self.prefs.find.is_empty();
         let mut quit = !busy && ui.input(|i| i.key_pressed(Key::Escape));
         let from = motion::mark(ui);
         if duck::PHONE && small {

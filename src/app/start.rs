@@ -228,10 +228,6 @@ impl App {
         }
     }
 
-    /// Un campo solo: filtra mentre si scrive, e Invio apre la prima trovata, o l'host scritto.
-    fn ask_bar(&mut self, ui: &mut Ui, grab: bool, deed: &mut Option<Deed>) {
-        let field = TextEdit::singleline(&mut self.quick).hint_text(tr("Cerca, o scrivi utente@host")).desired_width(f32::INFINITY).margin(Margin::symmetric(10, 8));
-        let r = duck::secret(ui, field);
     /// Un campo solo: filtra mentre si scrive, e Invio apre quella segnata. Con le frecce si passa alle tessere.
     fn ask_bar(&mut self, ui: &mut Ui, grab: bool, active: bool, deed: &mut Option<Deed>) {
         let id = egui::Id::unique("cerca o scrivi");
@@ -249,7 +245,7 @@ impl App {
             ui.memory_mut(|m| m.request_focus(id));
         }
         let field = TextEdit::singleline(&mut self.quick).id(id).hint_text(tr("Cerca, o scrivi utente@host")).desired_width(f32::INFINITY).margin(Margin::symmetric(10, 8));
-        let r = ui.add(field);
+        let r = duck::secret(ui, field);
         if grab && !duck::PHONE {
             r.request_focus();
         }

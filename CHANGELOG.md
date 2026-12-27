@@ -15,6 +15,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The vault and update pages say how things stand**: on disk and in memory, what the vault protects and what it does not,
   which version is ready, how an update is checked and installed.
 - **The name DuckTerm** has the letters of its logo on the unlock and on the information page.
+- **Find is a small field over the text**: every match is highlighted as you type, with the count and the places along the edge.
+  The session no longer changes size.
+- **The start page marks what Enter will open**, and the arrows move over the tiles.
 - **The machines of the common shell** line up in columns, with their state on the left.
 
 ### Added
@@ -26,6 +29,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original goes only once the copy is complete, and only if it has not changed meanwhile.
 - **`clear` erases, `clean` scrolls up.** In every console, the common one included, `clear` leaves nothing behind, not even
   above; `clean` empties the screen and keeps what was there one scroll away. With `all`, from the common shell, on every machine.
+- **Compare, in the common shell**: equal answers are shown once, with the names of the machines that gave them; of the others you
+  see only the lines that change.
+- **A command that ran for ten seconds or more marks its tab** when it ends while you look elsewhere: a tick, or a red mark when
+  its last lines tell of an error. The pointer on the tab says which command and how long it took.
+- **The start page shows the machines and groups you used last**, once many are saved.
 - **The vault can lock by itself** after 5 to 60 minutes without touching DuckTerm: **Settings › Vault**.
 - **Right click on a name printed by `ls`** and choose **Download**: the file, or the folder with all its content, goes to your
   downloads folder. With several names selected it takes them all. Elsewhere the right click pastes as before.

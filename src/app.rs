@@ -738,8 +738,9 @@ impl App {
     }
 
     /// Aperta da chi usa l'app: sta fra le recenti. Senza un nome salvato si ritrova solo un indirizzo SSH.
+    /// Chi non vuole che si ricordino i comandi non vuole nemmeno queste.
     fn used(&mut self, p: &Profile) {
-        if p.kind != Kind::Local && (!p.name.is_empty() || p.kind == Kind::Ssh) {
+        if self.set.suggest && p.kind != Kind::Local && (!p.name.is_empty() || p.kind == Kind::Ssh) {
             self.hist.opened(&p.title());
         }
     }
@@ -1082,7 +1083,9 @@ impl App {
                 self.open(ctx, p, None);
             }
             Deed::Gather(g) => {
-                self.hist.opened(&format!("❯ {g}"));
+                if self.set.suggest {
+                    self.hist.opened(&format!("❯ {g}"));
+                }
                 self.open_group(ctx, &g);
             }
             Deed::Disconnect(g) => self.ask_disconnect(&g),

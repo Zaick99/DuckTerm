@@ -29,7 +29,7 @@ For Windows, macOS, Linux and Android.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/shell-dark.png">
-  <img src="assets/readme/shell-light.png" alt="A local shell: one thin bar with the logo, the tab, the menu and the settings, the folder in small above an orange prompt, and the files listed with their icons" width="900">
+  <img src="assets/readme/shell-light.png" alt="A local shell: one thin bar with the tab, the **+** and the settings, the folder in small above an orange prompt, and the files listed with their icons" width="900">
 </picture>
 
 <br><br>
@@ -42,7 +42,7 @@ For Windows, macOS, Linux and Android.
 </div>
 
 > The interface speaks English, Italian, Spanish, French, German and Portuguese. It starts in the
-> language of the system, and **Language**, in the settings, changes it at once. The
+> language of the system, and **Settings › Appearance › Language** changes it at once. The
 > pictures are real screenshots, taken on simulated switches.
 
 DuckTerm starts from the ideas of [Tabby](https://github.com/Eugeny/tabby),
@@ -90,6 +90,7 @@ included, and the tabs open a gap: what you see is what you get when you let go.
 | a tab or a pane | the tab of a group | the session joins the group |
 | a saved connection | a pane, the bar, another group | it opens there, or changes group |
 
+When the tabs are too many only their icons stay; the one under the pointer shows its name.
 Holding a tab over another one for half a second opens that one, to drop it inside.
 **Esc** leaves everything as it was. A double click on the title of a pane, or its right click, enlarges it to the whole
 window and back. The empty part of the bar moves the window. On a phone, sliding along the bar scrolls it: pull the tab down to move it.
@@ -114,6 +115,10 @@ has it, `find / -name app.conf` with the servers that have the file.
   each console its own tab back, **Grid** gathers them again.
 - **Every line says who wrote it.** The answers are one plain console, with the name of the machine
   in front; a click on the name goes to its session.
+- **Add just for now**, in the right click on the tab of a group, lends it a connection of another group
+  until you close it; what is saved does not change.
+- **Reopen** lists the consoles of the group you closed: a click brings one back with the others.
+- **`clear`** empties the common console, **`clear all`** the ones of the machines too.
 - **Errors** collects the error lines of every machine in one list, Cisco messages of severity
   0 to 3 included.
 - **It waits for the prompt**, so a long `apt update` shows its state machine by machine, and ends
@@ -135,7 +140,7 @@ has it, `find / -name app.conf` with the servers that have the file.
   in its group, then everywhere. The right arrow, or a click, accepts. Passwords are not
   echoed and so are never recorded; a command that starts with a space is not either.
 - **The fastest shell for this computer** opens by default under **Local**: `bash` on Linux, `zsh` on macOS,
-  `cmd` on Windows. The others found on the machine are one menu away.
+  `cmd` on Windows. The others found on the machine are in **Settings › Connections**.
 - **Files with their icons.** In the shells of this computer the prompt is two lines, the folder in
   small and an orange `❯`, and `ls` draws an icon for every file; `ls` with other options is the
   usual one. Your own configuration is read first and never modified, a Starship prompt or an `ls` replaced
@@ -147,8 +152,14 @@ has it, `find / -name app.conf` with the servers that have the file.
 - **A drop of water** when a tab opens and when a connection succeeds; the rest is silent, and **Sounds**
   turns it off. On Linux it needs `pw-play`, `paplay` or `aplay`.
 
-The wheel at the top right opens **Settings**: theme, colours, font, shell, suggestions,
-groups, copy and paste, and the vault, all in one page.
+The wheel at the top right opens **Settings**: the sections on the left, a search that takes you to the
+right row, and every change applied at once. **Esc**, or any tab, goes back. **Window transparency**, in **Appearance**, lets you glimpse
+what is behind; the text and the bar at the top stay solid. On Linux it needs a desktop with a compositor.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/settings-dark.png">
+  <img src="assets/readme/settings-light.png" alt="The settings: on the left a search box and the sections, each with its coloured tile, on the right Appearance with the language, the theme chosen from three small pictures, the window transparency and the colours of the terminal" width="900">
+</picture>
 
 ---
 
@@ -168,8 +179,8 @@ groups, copy and paste, and the vault, all in one page.
 
 **472 icons** of systems, network brands and applications tell tabs apart at a glance: **Icon** in
 the connection window, or a right click on the tab; groups have
-their own, in **☰ › Groups**. **Import from ~/.ssh/config**, in the
-menu **☰ › Connections**, brings in the hosts you already have.
+their own, in the right click on their tab. **Import from ~/.ssh/config**, in **Settings › Vault**, brings in
+the hosts you already have.
 
 Any saved connection is also a template: **Copy** fills a new one with its data, and the **+** at the
 bottom of the list starts from an empty form.
@@ -237,6 +248,7 @@ src/group.rs, src/capture.rs   the common shell, and reading an answer up to the
 src/session/                   SSH, Telnet, TCP, serial and local shells
 src/view.rs, src/term.rs       drawing the terminal and its keyboard
 src/session/dress.rs, src/ls.rs the prompt and the file list of the local shells
+src/motion.rs                  how things open and close
 src/lang.rs, src/lang.txt       every text of the interface, one block per text, one line per language
 src/tint.rs, src/history.rs    the colours of the text and the commands to suggest
 src/vault.rs                   the encrypted vault

@@ -4,19 +4,19 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use alacritty_terminal::event::WindowSize;
+use alacritty_terminal::event::{EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Direction, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::search::RegexSearch;
-use alacritty_terminal::term::{TermMode, viewport_to_point};
+use alacritty_terminal::term::{Term, TermMode, viewport_to_point};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{self, Color32, CornerRadius, Event, FontFamily, FontId, Id, ImeEvent, Key, MouseWheelUnit, PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::keys;
-use crate::model::Settings;
+use crate::model::{Kind, Settings};
 use crate::schemes::{self, Scheme};
 use crate::capture;
 use crate::duck;
@@ -108,6 +108,22 @@ fn color(c: Rgb) -> Color32 {
 
 pub fn focus_id(tab: u64) -> Id {
     Id::unique(("terminale", tab))
+}
+
+/// Un programma a tutto schermo si ridisegna da sé: non si tocca.
+fn wipe<T: EventListener>(t: &mut Term<T>) {
+    if t.mode().contains(TermMode::ALT_SCREEN) {
+        return;
+    }
+    t.selection = None;
+    t.scroll_display(Scroll::Bottom);
+    let (up, rows) = (t.grid().cursor.point.line.0, t.screen_lines() as i32);
+    let g = t.grid_mut();
+    if up > 0 {
+        g.scroll_up(&(Line(0)..Line(rows)), up as usize);
+        g.cursor.point.line = Line(0);
+    }
+    g.clear_history();
 }
 
 impl View {
@@ -408,7 +424,7 @@ impl View {
     fn paint(&mut self, ui: &Ui, rect: Rect, area: Rect, font: &FontId, scheme: &Scheme) {
         let p = ui.painter().with_clip_rect(rect);
         let ground = color(scheme.bg);
-        p.rect_filled(rect, CornerRadius::ZERO, ground);
+        p.rect_filled(rect, CornerRadius::ZERO, duck::ground(ui, ground));
         let cell = self.metrics.cell;
         let cols = self.size.0;
         // Prima tutti gli sfondi: una lettera che sporge non viene tagliata dalla riga dopo.
@@ -777,6 +793,17 @@ impl View {
         s.screen.lock().grid_mut().clear_history();
     }
 
+    /// Una console vuota: resta la sola riga del cursore, in cima. Alla macchina non arriva nulla,
+    /// perché su un apparato `clear` sarebbe un altro comando.
+    pub fn wipe(s: &Session) {
+        // ConPTY tiene un suo schermo: spostare solo il nostro li metterebbe in disaccordo.
+        if cfg!(windows) && s.profile.kind == Kind::Local {
+            s.shared.input(*b"\x0c");
+        } else {
+            wipe(&mut s.screen.lock());
+        }
+    }
+
     /// Cerca verso l'alto (o il basso) a partire dalla selezione corrente. Testo letterale.
     pub fn search(&mut self, s: &Session, up: bool) {
         let Some(f) = &mut self.find else { return };
@@ -970,5 +997,21 @@ mod tests {
         assert_eq!(report(TermMode::SGR_MOUSE, 0, at, false), b"\x1b[<0;10;5m");
         assert_eq!(report(TermMode::empty(), 0, at, true), [0x1b, b'[', b'M', 32, 42, 37]);
         assert!(report(TermMode::empty(), 0, Point::new(4, Column(300)), true).is_empty());
+    }
+
+    #[test]
+    fn wipe_leaves_only_the_prompt() {
+        let size = alacritty_terminal::term::test::TermSize::new(20, 5);
+        let mut t = Term::new(alacritty_terminal::term::Config::default(), &size, alacritty_terminal::event::VoidListener);
+        let feed = |t: &mut Term<_>, b: &[u8]| alacritty_terminal::vte::ansi::Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(t, b);
+        feed(&mut t, b"1\r\n2\r\n3\r\n4\r\n5\r\n6\r\nsw-01#");
+        assert!(t.grid().history_size() > 0);
+        wipe(&mut t);
+        assert_eq!((t.grid().history_size(), t.grid().cursor.point), (0, Point::new(Line(0), Column(6))));
+        let all = |t: &Term<_>| t.bounds_to_string(Point::new(Line(0), Column(0)), Point::new(Line(4), Column(19)));
+        assert_eq!(all(&t).trim_end(), "sw-01#");
+        feed(&mut t, b"\x1b[?1049hvim");
+        wipe(&mut t);
+        assert!(all(&t).contains("vim"));
     }
 }

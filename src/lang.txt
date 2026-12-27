@@ -173,13 +173,6 @@ TCP brut
 TCP roh
 TCP puro
 
-predefinita
-default
-predeterminada
-par défaut
-Standard
-padrão
-
 Importa da ~/.ssh/config
 Import from ~/.ssh/config
 Importar de ~/.ssh/config
@@ -187,33 +180,12 @@ Importer depuis ~/.ssh/config
 Aus ~/.ssh/config importieren
 Importar de ~/.ssh/config
 
-Crea la cassaforte…
-Create the vault…
-Crear la bóveda…
-Créer le coffre…
-Tresor erstellen…
-Criar o cofre…
-
 Cambia password…
 Change password…
 Cambiar contraseña…
 Changer le mot de passe…
 Passwort ändern…
 Alterar senha…
-
-Chiudi la cassaforte
-Lock the vault
-Cerrar la bóveda
-Verrouiller le coffre
-Tresor sperren
-Fechar o cofre
-
-Sblocca la cassaforte…
-Unlock the vault…
-Desbloquear la bóveda…
-Déverrouiller le coffre…
-Tresor entsperren…
-Desbloquear o cofre…
 
 Esci
 Quit
@@ -838,13 +810,6 @@ aligné
 ausgerichtet
 alinhado
 
-Informazioni
-About
-Información
-À propos
-Info
-Sobre
-
 Preferenze, cassaforte e storia stanno in questa cartella
 Settings, vault and history are in this folder
 Los ajustes, la bóveda y el historial están en esta carpeta
@@ -907,13 +872,6 @@ Ha fallado: {}
 Échec : {}
 Fehlgeschlagen: {}
 Falhou: {}
-
-Versione nuova
-New version
-Versión nueva
-Nouvelle version
-Neue Version
-Versão nova
 
 Controlla ora
 Check now
@@ -2671,3 +2629,227 @@ Llevar a su propia pestaña
 Mettre dans son propre onglet
 In eigenen Tab verschieben
 Levar para uma aba própria
+
+La lingua, il tema, i colori del terminale e i suoni.
+Language, theme, terminal colours and sounds.
+El idioma, el tema, los colores del terminal y los sonidos.
+La langue, le thème, les couleurs du terminal et les sons.
+Sprache, Design, Terminalfarben und Töne.
+O idioma, o tema, as cores do terminal e os sons.
+
+La shell di questo computer, il prompt e lo storico.
+The shell of this computer, its prompt and the scrollback.
+La shell de este equipo, el prompt y el historial.
+Le shell de cet ordinateur, l'invite et l'historique.
+Die Shell dieses Computers, der Prompt und der Verlauf.
+A shell deste computador, o prompt e o histórico.
+
+Suggerimenti
+Suggestions
+Sugerencias
+Suggestions
+Vorschläge
+Sugestões
+
+I comandi già usati, proposti mentre scrivi.
+Commands already used, offered as you type.
+Los comandos ya usados, propuestos mientras escribes.
+Les commandes déjà utilisées, proposées pendant la saisie.
+Schon benutzte Befehle, beim Tippen vorgeschlagen.
+Os comandos já usados, propostos enquanto você digita.
+
+Le connessioni salvate, cifrate con una password.
+The saved connections, encrypted with a password.
+Las conexiones guardadas, cifradas con una contraseña.
+Les connexions enregistrées, chiffrées avec un mot de passe.
+Die gespeicherten Verbindungen, mit einem Passwort verschlüsselt.
+As conexões salvas, criptografadas com uma senha.
+
+Aggiornamenti
+Updates
+Actualizaciones
+Mises à jour
+Updates
+Atualizações
+
+La versione in uso, e quella nuova quando c'è.
+The version in use, and the new one when there is one.
+La versión en uso, y la nueva cuando la hay.
+La version utilisée, et la nouvelle quand il y en a une.
+Die aktuelle Version, und die neue, wenn es eine gibt.
+A versão em uso, e a nova quando houver.
+
+Sistema
+System
+Sistema
+Système
+System
+Sistema
+
+La versione, e dove stanno i dati.
+The version, and where the data is.
+La versión, y dónde están los datos.
+La version, et où sont les données.
+Die Version, und wo die Daten liegen.
+A versão, e onde ficam os dados.
+
+Nessuna impostazione con queste parole.
+No setting with these words.
+Ningún ajuste con estas palabras.
+Aucun réglage avec ces mots.
+Keine Einstellung mit diesen Wörtern.
+Nenhuma configuração com estas palavras.
+
+Versione
+Version
+Versión
+Version
+Version
+Versão
+
+Cartella dei dati
+Data folder
+Carpeta de datos
+Dossier des données
+Datenordner
+Pasta dos dados
+
+Menu, pagine e avvisi. Vale subito.
+Menus, pages and messages. It applies at once.
+Menús, páginas y avisos. Se aplica enseguida.
+Menus, pages et messages. Effet immédiat.
+Menüs, Seiten und Hinweise. Gilt sofort.
+Menus, páginas e avisos. Vale na hora.
+
+Colori
+Colours
+Colores
+Couleurs
+Farben
+Cores
+
+Con «Come il sistema» DuckTerm cambia insieme al sistema, anche a finestra aperta.
+With “As the system” DuckTerm changes together with the system, even with the window open.
+Con «Como el sistema» DuckTerm cambia junto con el sistema, incluso con la ventana abierta.
+Avec « Comme le système », DuckTerm change en même temps que le système, même fenêtre ouverte.
+Mit „Wie das System“ wechselt DuckTerm zusammen mit dem System, auch bei offenem Fenster.
+Com “Como o sistema” o DuckTerm muda junto com o sistema, mesmo com a janela aberta.
+
+Gocce d'acqua
+Drops of water
+Gotas de agua
+Gouttes d'eau
+Wassertropfen
+Gotas d'água
+
+Storico
+Scrollback
+Historial
+Historique
+Verlauf
+Histórico
+
+Trasparenza della finestra
+Window transparency
+Transparencia de la ventana
+Transparence de la fenêtre
+Transparenz des Fensters
+Transparência da janela
+
+Lascia intravedere quello che c'è dietro. Il testo resta pieno.
+Lets you glimpse what is behind. The text stays solid.
+Deja entrever lo que hay detrás. El texto queda pleno.
+Laisse entrevoir ce qui est derrière. Le texte reste plein.
+Lässt durchscheinen, was dahinter liegt. Der Text bleibt deckend.
+Deixa entrever o que está atrás. O texto continua sólido.
+
+Le connessioni del gruppo senza una scheda
+The connections of the group without a tab
+Las conexiones del grupo sin pestaña
+Les connexions du groupe sans onglet
+Die Verbindungen der Gruppe ohne Tab
+As conexões do grupo sem aba
+
+Aprirne una nuova, o una di quelle salvate.
+Open a new one, or one of those saved.
+Abrir una nueva, o una de las guardadas.
+En ouvrir une nouvelle, ou une de celles enregistrées.
+Eine neue öffnen oder eine der gespeicherten.
+Abrir uma nova, ou uma das salvas.
+
+Le macchine da comandare insieme.
+The machines to command together.
+Las máquinas que se manejan juntas.
+Les machines à commander ensemble.
+Die Rechner, die man zusammen steuert.
+As máquinas para comandar juntas.
+
+Copiare, incollare e cercare nel terminale.
+Copy, paste and find in the terminal.
+Copiar, pegar y buscar en el terminal.
+Copier, coller et chercher dans le terminal.
+Im Terminal kopieren, einfügen und suchen.
+Copiar, colar e buscar no terminal.
+
+Con i dati da scrivere, e da salvare se serve
+With the details to type, and to save if needed
+Con los datos por escribir, y guardar si hace falta
+Avec les données à saisir, et à enregistrer au besoin
+Mit den Daten zum Eingeben und bei Bedarf Speichern
+Com os dados a digitar, e a salvar se precisar
+
+Si apre subito, su questo computer
+It opens at once, on this computer
+Se abre enseguida, en este equipo
+Il s'ouvre tout de suite, sur cet ordinateur
+Öffnet sich sofort, auf diesem Computer
+Abre na hora, neste computador
+
+Aggiungi solo per ora
+Add just for now
+Añadir solo por ahora
+Ajouter pour l'instant
+Nur vorübergehend hinzufügen
+Adicionar só por enquanto
+
+Aperte {} · chiuse {}
+Open {} · closed {}
+Abiertas {} · cerradas {}
+Ouvertes {} · fermées {}
+Offen {} · geschlossen {}
+Abertas {} · fechadas {}
+
+Sessioni aperte
+Open sessions
+Sesiones abiertas
+Sessions ouvertes
+Offene Sitzungen
+Sessões abertas
+
+Scegli…
+Choose…
+Elegir…
+Choisir…
+Wählen…
+Escolher…
+
+Esegui
+Run
+Ejecutar
+Exécuter
+Ausführen
+Executar
+
+Esci da DuckTerm
+Quit DuckTerm
+Salir de DuckTerm
+Quitter DuckTerm
+DuckTerm beenden
+Sair do DuckTerm
+
+esci
+back
+volver
+retour
+zurück
+voltar

@@ -246,6 +246,8 @@ pub struct Settings {
     /// Codice della lingua; vuoto: quella del sistema.
     pub language: String,
     pub theme: ThemeChoice,
+    /// Quanto la finestra lascia vedere dietro, in centesimi.
+    pub transparency: u8,
     /// Vuoto: lo schema Duck che segue il tema.
     pub scheme: String,
     pub font_size: f32,
@@ -274,6 +276,7 @@ impl Default for Settings {
         Self {
             language: String::new(),
             theme: ThemeChoice::Dark,
+            transparency: 0,
             scheme: String::new(),
             font_size: 13.0,
             scrollback: 10_000,

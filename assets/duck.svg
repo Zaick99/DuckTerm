@@ -6,7 +6,7 @@
     <rect x="16" y="16" width="480" height="480" rx="88" fill="url(#tile)"/>
   </g>
   <!-- a duck whose beak is the prompt: one colour, and an orange eye -->
-  <g transform="translate(256 256) scale(1.18) translate(-253 -262)">
+  <g transform="translate(256 256) scale(.86) translate(-253 -262)">
     <path d="M84 262H190V196a76 76 0 0 1 152 0V330a70 70 0 0 1-70 70H164a80 80 0 0 1-80-80Z" fill="#FFF"/>
     <path d="M364 154 406 196 364 238" fill="none" stroke="#FFF" stroke-width="26"/>
     <circle cx="272" cy="194" r="21" fill="#FF7A1A"/>

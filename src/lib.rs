@@ -14,6 +14,7 @@ pub mod lang;
 mod layout;
 pub mod ls;
 pub mod model;
+pub mod motion;
 pub mod schemes;
 pub mod session;
 mod sound;

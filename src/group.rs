@@ -17,6 +17,7 @@ use crate::schemes::Scheme;
 use crate::session::Session;
 use crate::term::{Shared, Status};
 use crate::tint;
+use crate::view::View;
 
 /// Un'esecuzione vecchia si può sempre ripetere; tenerle tutte no.
 const KEEP: usize = 30;
@@ -132,6 +133,8 @@ pub enum Ask {
     Go(u64),
     Disconnect,
     Connect,
+    /// Una sola di quelle senza scheda, per posto nell'elenco.
+    Reopen(usize),
     /// Tutte le console del gruppo in una finestra, e ritorno.
     Grid,
     Apart,
@@ -254,13 +257,13 @@ impl Group {
         }
     }
 
-    /// `unopened`: connessioni salvate del gruppo che non hanno ancora una scheda.
-    pub fn show(&mut self, ui: &mut Ui, k: &Look, id: u64, members: &[Member], unopened: usize, grab: bool) -> Option<Ask> {
+    /// `unopened`: i nomi delle connessioni del gruppo che non hanno una scheda.
+    pub fn show(&mut self, ui: &mut Ui, k: &Look, id: u64, members: &[Member], unopened: &[String], grab: bool) -> Option<Ask> {
         let mut out = None;
         let p = k.p;
         let whole = ui.max_rect();
         // Una riga bassa sola: a chi va il comando, cosa si guarda, i collegamenti.
-        let bar = Frame::new().fill(rgb(k.scheme.bg)).inner_margin(Margin::symmetric(12, 4));
+        let bar = Frame::new().fill(duck::ground(ui, rgb(k.scheme.bg))).inner_margin(Margin::symmetric(12, 4));
         Panel::top(egui::Id::unique(("macchine", id))).frame(bar).show_separator_line(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             if !cfg!(target_os = "android") {
@@ -288,9 +291,9 @@ impl Group {
                 self.filter = all[at];
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if narrow {
-                        duck::menu_button(ui, egui::Button::new("⋯"), |ui| self.links(ui, k, members, unopened, &mut out));
+                        duck::menu_button(ui, egui::Button::new("⋯"), |ui| self.links(ui, k, members, unopened, true, &mut out));
                     } else {
-                        self.links(ui, k, members, unopened, &mut out);
+                        self.links(ui, k, members, unopened, false, &mut out);
                     }
                     if self.busy() {
                         if duck::small(ui, tr("Lascia")).on_hover_text(tr("Smette di aspettare senza interrompere il comando")).clicked() {
@@ -310,7 +313,7 @@ impl Group {
             None => vec![],
         };
         // La riga dei comandi è l'ultima della console: stesso fondo, stesso carattere, Invio la manda.
-        let ground = rgb(k.scheme.bg);
+        let ground = duck::ground(ui, rgb(k.scheme.bg));
         let font = FontId::monospace(k.size);
         let line = Frame::new().fill(ground).inner_margin(Margin { left: 14, right: 14, top: 0, bottom: 8 });
         let prompt = Panel::bottom(egui::Id::unique(("comando", id))).frame(line).show_separator_line(false).show(ui, |ui| {
@@ -350,9 +353,12 @@ impl Group {
                     if busy {
                         let t = zeroize::Zeroizing::new(std::mem::take(&mut self.input));
                         self.reply(&t);
-                    } else if wipes(&self.input) {
+                    } else if let Some(all) = wipes(&self.input) {
                         self.input.clear();
                         self.runs.clear();
+                        if all {
+                            members.iter().for_each(|m| View::wipe(m.s));
+                        }
                     } else if !self.input.trim().is_empty() && !members.is_empty() {
                         let t = std::mem::take(&mut self.input);
                         if capture::risky(&t) {
@@ -372,7 +378,7 @@ impl Group {
             if ui.input(|i| i.pointer.primary_clicked()) && ui.rect_contains_pointer(whole) {
                 ui.memory_mut(|m| m.request_focus(prompt.inner));
             }
-            if members.is_empty() && unopened == 0 {
+            if members.is_empty() && unopened.is_empty() {
                 ui.add_space(30.0);
                 ui.vertical_centered(|ui| {
                     ui.label(tr("Nessuna sessione aperta in questo gruppo."));
@@ -426,7 +432,7 @@ impl Group {
         r.on_hover_text(tr("Le macchine che ricevono il comando"));
     }
 
-    fn links(&self, ui: &mut Ui, k: &Look, members: &[Member], unopened: usize, out: &mut Option<Ask>) {
+    fn links(&self, ui: &mut Ui, k: &Look, members: &[Member], unopened: &[String], narrow: bool, out: &mut Option<Ask>) {
         let off = members.iter().filter(|m| matches!(m.s.shared.status(), Status::Closed(_))).count();
         let live = members.len() - off;
         if live > 0 && duck::small(ui, &tf!("Disconnetti {}", live)).on_hover_text(tr("Chiude i collegamenti; il gruppo e le schede restano")).clicked() {
@@ -438,9 +444,32 @@ impl Group {
                 *out = Some(a);
             }
         }
-        if off + unopened > 0 {
-            let l = if off > 0 { tr("Ricollega") } else { tr("Apri") };
-            if duck::small(ui, &format!("{l} {}", off + unopened)).on_hover_text(tr("Collega tutte le macchine del gruppo che non lo sono")).clicked() {
+        if !unopened.is_empty() {
+            let mut list = |ui: &mut Ui| {
+                for (n, name) in unopened.iter().enumerate() {
+                    if ui.button(name).clicked() {
+                        *out = Some(Ask::Reopen(n));
+                        ui.close();
+                    }
+                }
+                if unopened.len() > 1 {
+                    ui.separator();
+                    if ui.button(tr("Tutte")).clicked() {
+                        *out = Some(Ask::Connect);
+                        ui.close();
+                    }
+                }
+            };
+            let l = format!("{} {}", tr("Riapri"), unopened.len());
+            if narrow {
+                duck::fold(ui, &l, list);
+            } else {
+                let b = egui::Button::new(RichText::new(format!("{l} \u{f0d7}")).size(11.5));
+                duck::menu_button(ui, b, |ui| list(ui)).on_hover_text(tr("Le connessioni del gruppo senza una scheda"));
+            }
+        }
+        if off > 0 {
+            if duck::small(ui, &format!("{} {off}", tr("Ricollega"))).on_hover_text(tr("Collega tutte le macchine del gruppo che non lo sono")).clicked() {
                 *out = Some(Ask::Connect);
             }
         }
@@ -513,9 +542,15 @@ impl Group {
     }
 }
 
-/// `clear` riguarda questa console: alle macchine non arriva, e su uno switch sarebbe un altro comando.
-fn wipes(command: &str) -> bool {
-    matches!(command.trim().to_ascii_lowercase().as_str(), "clear" | "cls")
+/// `clear` riguarda questa console, `clear all` anche quelle delle macchine: `Some(true)`.
+/// Alle macchine non arriva niente, su uno switch sarebbe un altro comando.
+fn wipes(command: &str) -> Option<bool> {
+    let c = command.to_ascii_lowercase();
+    match c.split_whitespace().collect::<Vec<_>>()[..] {
+        ["clear" | "cls"] => Some(false),
+        ["clear" | "cls", "all"] => Some(true),
+        _ => None,
+    }
 }
 
 /// Ctrl+C: dove è anche il tasto per copiare arriva come «copia».
@@ -646,7 +681,10 @@ mod tests {
 
     #[test]
     fn clear_wipes_only_alone() {
-        assert!(wipes("clear") && wipes(" CLS "));
-        assert!(!wipes("clear mac address-table") && !wipes("clear counters"));
+        assert_eq!((wipes("clear"), wipes(" CLS ")), (Some(false), Some(false)));
+        assert_eq!((wipes("clear all"), wipes("Clear  All ")), (Some(true), Some(true)));
+        for c in ["clear mac address-table", "clear counters", "clear all sessions", ""] {
+            assert_eq!(wipes(c), None);
+        }
     }
 }

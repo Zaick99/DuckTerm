@@ -2,6 +2,38 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.5] - 2026-12-27
+
+**New settings, a window you can see through, and everything opens and closes with a short animation.**
+
+### Added
+
+- **Window transparency**, in **Settings › Appearance**, up to 50%: what is behind shows through the
+  terminals and the pages, while the text and the bar at the top stay solid.
+- **Animations.** Menus, dialogs, tabs, panes, settings and the passage from a tab to another open and
+  close with a movement of 150 to 300 ms. Keyboard and mouse never wait for it.
+- **Too many tabs shrink to their icons.** The one under the pointer widens and shows its name.
+- **Reopen a console of a group.** Close one by mistake and **Reopen**, in the common console, lists it: a
+  click brings it back, in the grid if the others are there.
+- **Lend a connection to a group.** A right click on its tab, **Add just for now**: it takes the commands with the
+  others until you close it, and the saved group stays as it is.
+- **`clear all` in the console of a group** empties every console of the group too, leaving only the prompt.
+  `clear` still empties only the common one. Nothing is sent to the machines.
+- **A search in the settings.** Type a word, with or without accents: a click, or Enter, opens the section
+  and points at the row. Ctrl+F, or ⌘F, goes to the box.
+
+### Changed
+
+- **The settings are divided in sections**, listed on the left with a coloured tile each; on the right the
+  rows of the chosen one, in groups. The theme is chosen from three small pictures. They no longer take a
+  tab: **Esc**, the button at the top right or any tab goes back to what was there.
+- **The ☰ menu is gone.** Connections, groups and edit are sections of the settings; what concerns one tab
+  or one group is also in the right click on its tab and on the title of its pane.
+- **No duck in the bar.** The tabs start right away; the duck is on the first page of the settings.
+- **Quieter tabs and panes.** The chosen tab has only its line and a light shade of its colour; the active
+  pane only its outline. 3 px more between the bar and the panes.
+- **A smaller duck in the icon of the app**, on every system.
+
 ## [0.3.0] - 2026-12-27
 
 **DuckTerm speaks six languages, and its corners are only just rounded.**

@@ -6,8 +6,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Button, CentralPanel, Color32, Context, Event, Frame, Id, Key, Layout, Margin, Modal, Modifiers, Panel, RichText, ScrollArea,
-    Sense, Stroke, TextEdit, ThemePreference, Ui, ViewportCommand, vec2,
+    self, Align, Button, CentralPanel, Context, Event, Frame, Id, Key, Layout, Margin, Modal, Modifiers, Panel, RichText, ScrollArea,
+    Sense, TextEdit, ThemePreference, Ui, ViewportCommand, vec2,
 };
 use tokio::sync::oneshot;
 
@@ -17,6 +17,7 @@ use crate::glyphs;
 use crate::group::{self, Group, Member};
 use crate::history::{self, History};
 use crate::keys;
+use crate::motion::Motion;
 use crate::model::{Kind, Profile, Settings, ThemeChoice};
 use crate::session::{Session, local};
 use crate::sound::{self, Sound};
@@ -45,7 +46,6 @@ enum Page {
     Connect(Box<Form>),
     Term(Box<Term>),
     Group(Box<Group>),
-    Settings,
 }
 
 struct Term {
@@ -87,6 +87,12 @@ pub struct App {
     safe: Safe,
     unlock: String,
     unlock_error: Option<String>,
+    /// Le impostazioni stanno sopra alle schede, e non ne occupano una.
+    preferring: bool,
+    prefs: settings::Prefs,
+    /// Le connessioni chiuse mentre il loro gruppo è aperto, per riprenderle.
+    closed: Vec<Profile>,
+    motion: Motion,
     pending_save: Option<Profile>,
     hist: History,
     /// Da quando la storia ha comandi non ancora scritti.
@@ -108,7 +114,7 @@ pub struct App {
     dialog: Option<Dialog>,
     /// La scheda appena aperta o scelta prende la tastiera.
     grab: bool,
-    /// Il logo sul tema chiaro e su quello scuro: la sola papera, del colore opposto allo sfondo.
+    /// La papera sul tema chiaro e su quello scuro, del colore opposto allo sfondo: sta solo nelle impostazioni.
     logo: [egui::TextureHandle; 2],
     title: String,
     heard: Heard,
@@ -150,6 +156,8 @@ pub fn options() -> eframe::NativeOptions {
         viewport: frame::undecorated(
             egui::ViewportBuilder::default()
                 .with_title("DuckTerm")
+                // Va deciso alla creazione; finché non serve, `frame::glass` la dichiara piena.
+                .with_transparent(cfg!(not(target_os = "android")))
                 .with_app_id("duckterm")
                 .with_icon(icon())
                 .with_inner_size([980.0, 660.0])
@@ -166,11 +174,52 @@ pub fn options() -> eframe::NativeOptions {
     }
 }
 
+/// Quello che si sceglie dal tasto destro o dalle impostazioni.
+#[derive(Clone)]
+enum Deed {
+    New(Kind),
+    Open(Profile),
+    /// Ricollega o apre ciò che manca del gruppo.
+    Gather(String),
+    Disconnect(String),
+    Common(String),
+    /// Una connessione in un gruppo che non è il suo, finché la sua scheda è aperta.
+    Lend(String, Profile),
+    /// Riapre una sessione chiusa, nella sua scheda.
+    Again(u64),
+    Edit(u64, Edit),
+}
+
+#[derive(Clone, Copy)]
+enum Edit {
+    Copy,
+    Paste,
+    All,
+    Find,
+    Clear,
+}
+
+impl Edit {
+    /// Tutte, col loro nome e i tasti.
+    fn list() -> [(Edit, &'static str, String); 5] {
+        let cmd = if cfg!(target_os = "macos") { "⌘" } else { tr("Ctrl+Maiusc+") };
+        [
+            (Edit::Copy, tr("Copia"), format!("{cmd}C")),
+            (Edit::Paste, tr("Incolla"), format!("{cmd}V")),
+            (Edit::All, tr("Seleziona tutto"), String::new()),
+            (Edit::Find, tr("Cerca…"), format!("{cmd}F")),
+            (Edit::Clear, tr("Svuota lo storico"), String::new()),
+        ]
+    }
+}
+
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, open: Option<Profile>) -> Self {
         duck::install(&cc.egui_ctx);
         let set = store::load_settings();
         crate::lang::set(&set.language);
+        duck::set_glass(set.transparency);
+        frame::glass(&cc.egui_ctx);
         let duck = |png: &[u8]| eframe::icon_data::from_png_bytes(png).expect("icona valida");
         let img = |i: egui::IconData| egui::ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.rgba);
         let opt = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
@@ -179,6 +228,10 @@ impl App {
             safe: if Vault::exists(store::dir()) { Safe::Locked } else { Safe::None },
             unlock: String::new(),
             unlock_error: None,
+            preferring: false,
+            prefs: settings::Prefs::default(),
+            closed: vec![],
+            motion: Motion::default(),
             pending_save: None,
             hist: History::default(),
             unsaved: None,
@@ -261,6 +314,7 @@ impl App {
 
     /// `at`: la scheda da trasformare in terminale; altrimenti se ne apre una nuova.
     fn open(&mut self, ctx: &Context, mut p: Profile, at: Option<usize>) {
+        self.closed.retain(|x| *x != p);
         if p.kind == Kind::Local && p.command.trim().is_empty() {
             p.command.clone_from(&self.set.shell);
         }
@@ -336,13 +390,21 @@ impl App {
         matches!(&t.page, Page::Term(t) if name.is_empty() || t.group == name)
     }
 
-    /// Le connessioni salvate del gruppo che non hanno una scheda.
+    /// Se una connessione ha già la sua scheda in quel gruppo: prestata a un altro, qui manca.
+    fn holds(&self, group: &str, p: &Profile) -> bool {
+        self.tabs.iter().any(|t| Self::in_group(t, group) && matches!(&t.page, Page::Term(t) if t.s.profile.name == p.name))
+    }
+
+    /// Le connessioni del gruppo che non hanno una scheda: quelle salvate, e quelle chiuse da poco.
     fn unopened(&self, name: &str) -> Vec<Profile> {
-        if name.is_empty() {
-            return vec![];
+        let has = |p: &Profile| self.holds(name, p);
+        let mut out: Vec<Profile> = if name.is_empty() { vec![] } else { self.profiles().into_iter().filter(|p| p.group == name && !has(p)).collect() };
+        for p in self.closed.iter().filter(|p| name.is_empty() || p.group == name) {
+            if p.name.is_empty() || !(has(p) || out.iter().any(|x| x.name == p.name)) {
+                out.push(p.clone());
+            }
         }
-        let has = |p: &Profile| self.tabs.iter().any(|t| matches!(&t.page, Page::Term(t) if t.s.profile.name == p.name));
-        self.profiles().into_iter().filter(|p| p.group == name && !has(p)).collect()
+        out
     }
 
     /// Quante sessioni del gruppo sono vive e quante chiuse.
@@ -402,42 +464,6 @@ impl App {
         }
     }
 
-    fn menu_groups(&mut self, ui: &mut Ui) {
-        let ctx = ui.ctx().clone();
-        for g in self.groups() {
-            let (live, off) = self.group_state(&g);
-            let new = self.unopened(&g).len();
-            duck::fold(ui, &g, |ui| {
-                if off + new > 0 {
-                    let l = if off > 0 { tr("Ricollega") } else { tr("Apri") };
-                    if ui.button(format!("{l} ({})", off + new)).clicked() {
-                        self.open_group(&ctx, &g);
-                    }
-                }
-                if live > 0 && ui.button(tf!("Disconnetti ({})", live)).clicked() {
-                    self.ask_disconnect(&g);
-                }
-                if ui.button(tr("Shell comune")).clicked() {
-                    self.group_tab(&g);
-                }
-                if ui.button(tr("Icona…")).clicked() {
-                    self.dialog = Some(Dialog::Icon { of: Whose::Group(g.clone()), filter: String::new(), focus: true });
-                }
-            });
-        }
-        if !self.groups().is_empty() {
-            ui.separator();
-        }
-        if ui.button(tr("Shell comune su tutte le sessioni aperte")).clicked() {
-            self.group_tab("");
-        }
-        if let Some(Tab { id, page: Page::Term(_) }) = self.tabs.get(self.active)
-            && ui.button(tr("Metti questa sessione in un gruppo…")).clicked()
-        {
-            self.dialog = Some(Dialog::NewGroup { tab: *id, name: String::new(), focus: true });
-        }
-    }
-
     /// Le sessioni di un gruppo, separate dalla scheda che le comanda.
     fn members<'a>(tabs: &'a [Tab], name: &str) -> Vec<Member<'a>> {
         let mut v: Vec<Member> = vec![];
@@ -459,7 +485,8 @@ impl App {
         let grab = self.take_grab(i);
         // La scheda si toglie un momento: serve modificabile insieme alle altre in lettura.
         let Page::Group(mut g) = std::mem::replace(&mut self.tabs[i].page, Page::Group(Box::default())) else { return };
-        let unopened = self.unopened(&g.name).len();
+        let unopened = self.unopened(&g.name);
+        let names: Vec<String> = unopened.iter().map(Profile::title).collect();
         let scheme = schemes::pick(&self.set.scheme, ui.visuals().dark_mode);
         let id = self.tabs[i].id;
         let grid = self.gridded(id, &g.name);
@@ -467,7 +494,7 @@ impl App {
             let m = Self::members(&self.tabs, &g.name);
             let size = self.set.font_size.min(if grid { 12.0 } else { f32::MAX });
             let k = group::Look { p, scheme: &scheme, hist: &self.hist, size, tint: self.set.tint, suggest: self.set.suggest, grid };
-            g.show(ui, &k, id, &m, unopened, grab)
+            g.show(ui, &k, id, &m, &names, grab)
         };
         let name = g.name.clone();
         let ran = g.ran.take();
@@ -488,6 +515,18 @@ impl App {
             Some(group::Ask::Connect) => {
                 let ctx = ui.ctx().clone();
                 self.open_group(&ctx, &name);
+            }
+            Some(group::Ask::Reopen(n)) => {
+                let (ctx, alone) = (ui.ctx().clone(), !self.tabs.iter().any(|t| Self::in_group(t, &name)));
+                if let Some(p) = unopened.into_iter().nth(n) {
+                    self.open(&ctx, p, None);
+                    self.group_tab(&name);
+                    // Torna con le altre, se stavano insieme.
+                    let area = ctx.content_rect().size();
+                    if grid || (alone && self.set.grid && area.x >= 700.0) {
+                        self.grid(area, &name);
+                    }
+                }
             }
             None => {}
         }
@@ -527,7 +566,18 @@ impl App {
         let was = self.active == i;
         let w = self.wins.iter().position(|w| w.root.has(id)).unwrap_or(0);
         self.detach(id);
-        self.tabs.remove(i);
+        let gone = self.tabs.remove(i);
+        let shell = |g: &str| self.tabs.iter().any(|t| matches!(&t.page, Page::Group(x) if x.name.is_empty() || x.name == g));
+        if let Page::Term(t) = &gone.page
+            && shell(&t.group)
+        {
+            self.closed.push(Profile { group: t.group.clone(), ..t.s.profile.clone() });
+        }
+        if let Page::Group(_) = &gone.page {
+            let keep: Vec<bool> = self.closed.iter().map(|p| shell(&p.group)).collect();
+            let mut keep = keep.into_iter();
+            self.closed.retain(|_| keep.next().unwrap_or(false));
+        }
         if self.active > i {
             self.active -= 1;
         }
@@ -541,6 +591,7 @@ impl App {
     }
 
     fn go(&mut self, i: usize) {
+        self.preferring = false;
         self.active = i;
         self.grab = true;
         let id = self.tabs[i].id;
@@ -553,6 +604,9 @@ impl App {
     }
 
     fn term(&mut self) -> Option<&mut Term> {
+        if self.preferring {
+            return None;
+        }
         match &mut self.tabs.get_mut(self.active)?.page {
             Page::Term(t) => Some(t),
             _ => None,
@@ -596,6 +650,8 @@ impl App {
     fn lock(&mut self) {
         self.save_history();
         self.hist.lock();
+        // Portano con sé le password.
+        self.closed.clear();
         self.safe = Safe::Locked;
     }
 
@@ -663,7 +719,7 @@ impl App {
                     self.save_profile(Profile { icon: icon.into(), ..p });
                 }
             }
-            Page::Group(_) | Page::Settings => {}
+            Page::Group(_) => {}
         }
     }
 
@@ -706,112 +762,104 @@ impl App {
 
     // ---- menu ----
 
-    fn menu_connections(&mut self, ui: &mut Ui) {
-        let ctx = ui.ctx().clone();
-        duck::fold(ui, tr("Nuova"), |ui| {
-            for k in Kind::ALL {
-                let label = if *k == Kind::Raw { tr("TCP grezzo") } else { k.label() };
-                let shells = local::shells();
-                if *k == Kind::Local && shells.len() > 1 {
-                    duck::fold(ui, label, |ui| {
-                        for (n, (name, command)) in shells.iter().enumerate() {
-                            let mut b = Button::new(name);
-                            if n == 0 {
-                                b = b.shortcut_text(tr("predefinita"));
-                            }
-                            if ui.add(b).clicked() {
-                                let command = if n == 0 { String::new() } else { command.clone() };
-                                self.open(&ctx, Profile { command, ..Profile::of(Kind::Local) }, None);
-                            }
+    fn act(&mut self, ctx: &Context, d: Deed) {
+        match d {
+            Deed::New(k) => self.connect_tab(k),
+            Deed::Open(p) => self.open(ctx, p, None),
+            Deed::Gather(g) => self.open_group(ctx, &g),
+            Deed::Disconnect(g) => self.ask_disconnect(&g),
+            Deed::Common(g) => self.group_tab(&g),
+            Deed::Lend(g, p) => self.lend(ctx, &g, p),
+            Deed::Again(tab) => {
+                if let Some(i) = self.index(tab)
+                    && let Page::Term(t) = &self.tabs[i].page
+                {
+                    let p = t.s.profile.clone();
+                    self.open(ctx, p, Some(i));
+                }
+            }
+            Deed::Edit(tab, e) => {
+                let Some(i) = self.index(tab) else { return };
+                self.go(i);
+                match e {
+                    Edit::Paste => self.request_paste(ctx),
+                    Edit::Find => self.start_find(),
+                    _ => {
+                        let Some(t) = self.term() else { return };
+                        match e {
+                            Edit::Copy => t.v.copy(ctx, &t.s),
+                            Edit::All => t.v.select_all(&t.s),
+                            _ => t.v.clear_history(&t.s),
                         }
-                    });
-                } else if ui.button(label).clicked() {
-                    if *k == Kind::Local {
-                        self.open(&ctx, Profile::of(Kind::Local), None);
-                    } else {
-                        self.connect_tab(*k);
                     }
                 }
-            }
-        });
-        let all = self.profiles();
-        if !all.is_empty() {
-            ui.separator();
-        }
-        for k in Kind::ALL {
-            let list: Vec<&Profile> = all.iter().filter(|p| p.kind == *k).collect();
-            if list.is_empty() {
-                continue;
-            }
-            duck::fold(ui, &format!("{}  ({})", k.label(), list.len()), |ui| {
-                for p in list {
-                    if ui.button(&p.name).clicked() {
-                        self.open(&ctx, p.clone(), None);
-                    }
-                }
-            });
-        }
-        ui.separator();
-        #[cfg(not(target_os = "android"))]
-        if ui.button(tr("Importa da ~/.ssh/config")).clicked() {
-            self.import();
-        }
-        match self.safe {
-            Safe::None => {
-                if ui.button(tr("Crea la cassaforte…")).clicked() {
-                    self.dialog = Some(Dialog::Create { a: String::new(), b: String::new(), then: None, focus: true });
-                }
-            }
-            Safe::Open(_) => {
-                if ui.button(tr("Cambia password…")).clicked() {
-                    self.dialog = Some(Dialog::ChangePassword { a: String::new(), b: String::new(), focus: true });
-                }
-                if ui.button(tr("Chiudi la cassaforte")).clicked() {
-                    self.lock();
-                }
-            }
-            _ => {
-                if ui.button(tr("Sblocca la cassaforte…")).clicked() {
-                    self.connect_tab(Kind::Ssh);
-                }
-            }
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            ui.separator();
-            if ui.button(tr("Esci")).clicked() {
-                ctx.send_viewport_cmd(ViewportCommand::Close);
             }
         }
     }
 
-    fn menu_edit(&mut self, ui: &mut Ui) {
-        let ctx = ui.ctx().clone();
-        let cmd = if cfg!(target_os = "macos") { "⌘" } else { tr("Ctrl+Maiusc+") };
-        let item = |ui: &mut Ui, on: bool, text: &str, key: &str| ui.add_enabled(on, Button::new(text).shortcut_text(key)).clicked();
-        let term = self.term().is_some();
-        if item(ui, term, tr("Copia"), &format!("{cmd}C"))
-            && let Some(t) = self.term()
-        {
-            t.v.copy(&ctx, &t.s);
+    /// Apre `p` fra le macchine di `group` senza cambiare ciò che è salvato.
+    fn lend(&mut self, ctx: &Context, group: &str, p: Profile) {
+        let shell = self.tabs.iter().find(|t| matches!(&t.page, Page::Group(g) if g.name == group)).map(|t| t.id);
+        let grid = shell.is_some_and(|id| self.gridded(id, group));
+        let before = self.next;
+        self.open(ctx, p, None);
+        if self.next == before {
+            return;
         }
-        if item(ui, term, tr("Incolla"), &format!("{cmd}V")) {
-            self.request_paste(&ctx);
+        if let Some(Page::Term(t)) = self.tabs.last_mut().map(|t| &mut t.page) {
+            t.group = group.into();
         }
-        if item(ui, term, tr("Seleziona tutto"), "")
-            && let Some(t) = self.term()
-        {
-            t.v.select_all(&t.s);
+        self.group_tab(group);
+        if grid {
+            self.grid(ctx.content_rect().size(), group);
         }
-        ui.separator();
-        if item(ui, term, tr("Cerca…"), &format!("{cmd}F")) {
-            self.start_find();
+    }
+
+    /// Le voci di un gruppo, nel tasto destro della sua scheda.
+    fn group_menu(&self, ui: &mut Ui, g: &str) -> Option<Deed> {
+        let mut out = None;
+        let (live, off) = self.group_state(g);
+        let new = self.unopened(g).len();
+        if off + new > 0 && ui.button(format!("{} ({})", if off > 0 { tr("Ricollega") } else { tr("Apri") }, off + new)).clicked() {
+            out = Some(Deed::Gather(g.into()));
         }
-        if item(ui, term, tr("Svuota lo storico"), "")
-            && let Some(t) = self.term()
-        {
-            t.v.clear_history(&t.s);
+        if live > 0 && ui.button(tf!("Disconnetti ({})", live)).clicked() {
+            out = Some(Deed::Disconnect(g.into()));
         }
+        if ui.button(tr("Shell comune")).clicked() {
+            out = Some(Deed::Common(g.into()));
+        }
+        let others: Vec<Profile> = self.profiles().into_iter().filter(|p| p.group != g && !self.holds(g, p)).collect();
+        if !others.is_empty() {
+            duck::fold(ui, tr("Aggiungi solo per ora"), |ui| {
+                ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                    for p in others {
+                        let b = Button::new(&p.name).shortcut_text(panes::cut(&p.group, 12));
+                        if ui.add(b).clicked() {
+                            out = Some(Deed::Lend(g.into(), p));
+                        }
+                    }
+                });
+            });
+        }
+        out
+    }
+
+    /// Le voci di una sessione, nel tasto destro della sua scheda o del suo riquadro.
+    fn session_menu(&self, ui: &mut Ui, tab: &Tab) -> Option<Deed> {
+        let Page::Term(t) = &tab.page else { return None };
+        let mut out = None;
+        if matches!(t.s.shared.status(), Status::Closed(_)) && ui.button(tr("Ricollega")).clicked() {
+            out = Some(Deed::Again(tab.id));
+        }
+        duck::fold(ui, tr("Modifica"), |ui| {
+            for (e, name, keys) in Edit::list() {
+                if ui.add(Button::new(name).shortcut_text(keys)).clicked() {
+                    out = Some(Deed::Edit(tab.id, e));
+                }
+            }
+        });
+        out
     }
 
     /// Al più un suono per volta, il più importante. Scrivere nel terminale resta muto.
@@ -837,33 +885,22 @@ impl App {
         }
     }
 
-    /// L'unica barra: il logo, le schede e i gruppi aperti, e a destra menu e impostazioni.
+    /// L'unica barra: le schede e i gruppi aperti, e a destra menu e impostazioni.
     fn top_bar(&mut self, ui: &mut Ui, p: &Palette) {
         let whole = ui.max_rect();
         self.zones.bar = Some(whole);
         self.grip(ui);
         ui.spacing_mut().interact_size.y = duck::BAR;
-        let cell = egui::Vec2::splat(duck::BAR);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             self.window_buttons(ui, p);
             ui.add_space(if cfg!(target_os = "android") { 4.0 } else { 12.0 });
-            let on = matches!(self.tabs.get(self.active), Some(Tab { page: Page::Settings, .. }));
-            if settings::gear(ui, p, on).clicked() {
-                self.settings_tab();
+            if settings::gear(ui, p, self.preferring).clicked() {
+                self.prefer(!self.preferring);
             }
             if settings::plus(ui, p).clicked() {
                 self.plus();
             }
-            ui.scope(|ui| {
-                flat(ui);
-                let b = Button::new(RichText::new("\u{f0c9}").size(14.0).color(p.label_2)).min_size(cell);
-                duck::menu_button(ui, b, |ui| {
-                    duck::fold(ui, tr("Connessioni"), |ui| self.menu_connections(ui));
-                    duck::fold(ui, tr("Gruppi"), |ui| self.menu_groups(ui));
-                    duck::fold(ui, tr("Modifica"), |ui| self.menu_edit(ui));
-                });
-            });
             match self.updater.state() {
                 State::Ready(v, how, _) => {
                     if duck::small_primary(ui, p, tr("Aggiorna")).on_hover_text(tf!("DuckTerm {} è pronto", v)).clicked() {
@@ -888,17 +925,10 @@ impl App {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 self.lights(ui);
                 ui.add_space(4.0);
-                let (r, logo) = ui.allocate_exact_size(cell + vec2(6.0, 0.0), Sense::click());
-                logo.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Connessioni salvate")));
-                egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, egui::Rect::from_center_size(r.center(), vec2(29.0, 29.0)));
-                if logo.on_hover_text(tr("Connessioni salvate")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    self.plus();
-                }
-                ui.add_space(6.0);
                 // Resta sempre un po' di barra vuota, da cui prendere la finestra.
                 let room = (ui.available_width() - if cfg!(target_os = "android") { 0.0 } else { 40.0 }).max(0.0);
                 ScrollArea::horizontal().max_width(room).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
-                    ui.horizontal(|ui| self.tab_strip(ui, p));
+                    ui.horizontal(|ui| self.tab_strip(ui, p, room));
                 });
             });
         });
@@ -911,10 +941,14 @@ impl App {
         }
     }
 
-    fn tab_strip(&mut self, ui: &mut Ui, p: &Palette) {
+    fn tab_strip(&mut self, ui: &mut Ui, p: &Palette, room: f32) {
         let (mut go, mut close, mut set, mut fresh, mut icon, mut drag, mut badge) = (None, None, None, None, None, None, None);
         let groups = self.groups();
         let current = self.win();
+        self.faces(p, ui.ctx());
+        // Se non ci stanno tutte restano le icone, e il nome lo mostra quella sotto il mouse.
+        let tight = self.zones.faces.iter().map(|(_, f)| f.width(ui)).sum::<f32>() > room;
+        let (mut over, mut last, mut deed) = (None, None, None);
         self.zones.strip.clear();
         // Trascinando verso un bordo della fila, la fila scorre.
         if self.drag.is_some()
@@ -935,24 +969,30 @@ impl App {
             }
             // La pagina per collegarsi non è una scheda: è il `+`.
             let Some((face, i)) = self.face(win, p, ui.ctx()) else { continue };
+            self.leaving(ui, p, last);
+            last = Some(win.id);
             self.gap(ui, p, Some(win.id));
             let t = &self.tabs[i];
-            let on = w == current;
-            let (r, resp) = ui.allocate_exact_size(vec2(face.width(ui), duck::BAR), Sense::click_and_drag());
+            let on = w == current && !self.preferring;
+            let (r, resp) = ui.allocate_exact_size(vec2(self.tab_width(ui, &face, win.id, tight, on), duck::BAR), Sense::click_and_drag());
             self.zones.strip.push((win.id, r));
+            let open = r.width() > face.width(ui) * 0.8;
             let x = egui::Rect::from_center_size(r.right_center() - vec2(20.0, 0.0), vec2(20.0, 20.0));
             let xr = ui.interact(x, ui.scope_id().with(("chiudi", win.id)), Sense::click());
             let hover = resp.hovered() || xr.hovered();
+            if hover {
+                over = Some(win.id);
+            }
             face.paint(ui, p, r, on, hover);
-            if on || hover {
+            if open && (on || hover) {
                 if xr.hovered() {
                     ui.painter().circle_filled(x.center(), 9.0, p.bg_pressed);
                 }
                 panes::cross(ui, x.center(), 3.0, if xr.hovered() { p.red } else if on { p.label } else { p.label_2 });
             }
-            if xr.clicked() || resp.middle_clicked() {
+            if (open && xr.clicked()) || resp.middle_clicked() {
                 close = Some(w);
-            } else if resp.clicked() {
+            } else if resp.clicked() || xr.clicked() {
                 go = Some(w);
             } else if resp.drag_started() {
                 drag = Some(win.id);
@@ -964,11 +1004,14 @@ impl App {
             if let Page::Term(x) = &t.page {
                 let resp = resp.clone().on_hover_ui(|ui| drop(ui.label(Self::about(x))));
                 duck::context(&resp, |ui| {
-                    if let Some(g) = &face.group
-                        && ui.button(tr("Icona del gruppo…")).clicked()
-                    {
-                        badge = Some(g.clone());
+                    if let Some(g) = &face.group {
+                        deed = self.group_menu(ui, g).or(deed.take());
+                        if ui.button(tr("Icona del gruppo…")).clicked() {
+                            badge = Some(g.clone());
+                        }
+                        ui.separator();
                     }
+                    deed = self.session_menu(ui, t).or(deed.take());
                     duck::fold(ui, tr("Gruppo"), |ui| {
                         if ui.radio(x.group.is_empty(), tr("Nessuno")).clicked() {
                             set = Some((i, String::new()));
@@ -991,6 +1034,7 @@ impl App {
                 });
             } else if let Some(g) = &face.group {
                 duck::context(&resp, |ui| {
+                    deed = self.group_menu(ui, g).or(deed.take());
                     if ui.button(tr("Icona del gruppo…")).clicked() {
                         badge = Some(g.clone());
                     }
@@ -1003,7 +1047,9 @@ impl App {
                 resp.scroll_to_me(None);
             }
         }
+        self.leaving(ui, p, last);
         self.gap(ui, p, None);
+        self.zones.over = over;
         if let Some((i, g)) = set
             && let Page::Term(t) = &mut self.tabs[i].page
         {
@@ -1017,6 +1063,9 @@ impl App {
         }
         if let Some(tab) = fresh {
             self.dialog = Some(Dialog::NewGroup { tab, name: String::new(), focus: true });
+        }
+        if let Some(d) = deed {
+            self.act(ui.ctx(), d);
         }
         if let Some(w) = go {
             self.go_win(w);
@@ -1323,7 +1372,7 @@ impl App {
                         Whose::Tab(tab) => self.tabs.iter().find(|t| t.id == *tab).map(|t| match &t.page {
                             Page::Connect(f) => f.p.icon.clone(),
                             Page::Term(t) => t.s.profile.icon.clone(),
-                            Page::Group(_) | Page::Settings => String::new(),
+                            Page::Group(_) => String::new(),
                         }),
                     };
                     let mut pick = glyphs::pick(ui, p, filter, &now.unwrap_or_default());
@@ -1460,7 +1509,9 @@ impl App {
             let (n, w) = (self.wins.len(), self.win());
             match h {
                 1 => self.connect_tab(Kind::Ssh),
+                2 if self.preferring => self.prefer(false),
                 2 => self.close(self.active),
+                3 if self.preferring => self.prefs.search(),
                 3 => self.start_find(),
                 4 => self.go_win((w + 1) % n),
                 5 => self.go_win((w + n - 1) % n),
@@ -1474,15 +1525,6 @@ impl App {
                 }
             }
         }
-    }
-}
-
-/// Pulsanti senza bordo né fondo finché non ci si passa sopra.
-fn flat(ui: &mut Ui) {
-    let v = ui.visuals_mut();
-    v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-    for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.open, &mut v.widgets.active] {
-        w.bg_stroke = Stroke::NONE;
     }
 }
 
@@ -1572,7 +1614,7 @@ fn touch_keys(ui: &mut Ui, t: &mut Term, p: &Palette) {
 
 impl eframe::App for App {
     fn clear_color(&self, v: &egui::Visuals) -> [f32; 4] {
-        v.panel_fill.to_normalized_gamma_f32()
+        v.panel_fill.gamma_multiply(duck::cover()).to_normalized_gamma_f32()
     }
 
     /// Ctrl+C in un terminale è un segnale, in un campo di testo è una copia: decide chi ha
@@ -1630,7 +1672,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         // I tre pulsanti di macOS, in mezzo alla nostra barra; altrove non fa nulla.
         frame.set_traffic_lights_position(&ctx, egui::Rangef::new(0.0, duck::BAR), 12.0);
-        let p = duck::palette(ui.visuals().dark_mode);
+        let p = duck::window_palette(ui.visuals().dark_mode);
         self.poll_safe();
         self.shortcuts(&ctx);
         for t in &mut self.tabs {
@@ -1645,16 +1687,23 @@ impl eframe::App for App {
         #[cfg(target_os = "android")]
         {
             let (top, bottom) = crate::android::insets(ctx.content_rect().height(), ctx.pixels_per_point());
-            let f = Frame::new().fill(p.bg_toolbar);
+            let f = Frame::new().fill(p.solid);
             Panel::top("stato").exact_size(top).frame(f).show_separator_line(false).show(ui, |_| {});
             Panel::bottom("tastiera").exact_size(bottom).frame(f).show_separator_line(false).show(ui, |_| {});
         }
-        let bar = Frame::new().fill(p.bg_toolbar).inner_margin(Margin::ZERO);
+        // La barra resta piena anche con la finestra trasparente.
+        let bar = Frame::new().fill(p.solid).inner_margin(Margin::ZERO);
         Panel::top("barra").exact_size(duck::BAR).frame(bar).show_separator_line(false).show(ui, |ui| self.top_bar(ui, &p));
-        CentralPanel::default().frame(Frame::new().fill(p.bg_content)).show(ui, |ui| self.panes(ui, &p));
+        // Un po' d'aria fra la barra e quello che c'è sotto.
+        let body = Frame::new().fill(p.bg_content).inner_margin(Margin { top: 3, ..Margin::ZERO });
+        CentralPanel::default().frame(body).show(ui, |ui| if self.preferring { self.settings_page(ui, &p) } else { self.panes(ui, &p) });
         self.drag_step(&ctx, &p);
-        self.ask(&ctx, &p);
+        // Una domanda della sessione che sta sotto aspetta che si esca dalle impostazioni.
+        if !self.preferring {
+            self.ask(&ctx, &p);
+        }
         self.dialogs(&ctx, &p);
+        self.motion.finish(&ctx);
         #[cfg(target_os = "android")]
         ctx.output(|o| {
             for c in &o.commands {

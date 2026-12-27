@@ -11,6 +11,7 @@ use super::{App, Dialog, Page, Tab, Want, Whose};
 use crate::duck::{self, Palette};
 use crate::form::{self, GroupZone};
 use crate::glyphs;
+use crate::motion::{self, Style};
 use crate::layout::{Divider, Node, Side, Snap};
 use crate::term::Status;
 
@@ -65,9 +66,12 @@ impl Drag {
 }
 
 /// Come si presenta una scheda in alto.
+#[derive(Clone)]
 pub struct Face {
     name: String,
     icon: String,
+    /// Il segno di chi non ha un'icona, quando la scheda è stretta.
+    sign: char,
     dot: Option<Color32>,
     /// Il gruppo di cui è la scheda, se è di uno intero.
     pub group: Option<String>,
@@ -88,22 +92,28 @@ impl Face {
         (self.text(ui, Color32::WHITE).size().x + self.lead() + 54.0).max(84.0)
     }
 
+    /// Con meno spazio di `width` il nome lascia il posto alla sola icona.
     pub fn paint(&self, ui: &Ui, p: &Palette, r: Rect, on: bool, hover: bool) {
+        let name = ((r.width() - TIGHT) / (self.width(ui) - TIGHT)).clamp(0.0, 1.0);
         duck::lit(ui, p, r.shrink2(vec2(2.0, 3.0)), self.tone, on, hover);
         let icon = Rect::from_center_size(r.left_center() + vec2(24.0, 0.0), Vec2::splat(18.0));
         if !self.icon.is_empty() {
             // Sul fondo pieno: il colore di un marchio non regge su ogni sfumatura.
-            duck::mark(ui, icon.center(), 22.0, p.bg_toolbar);
+            duck::mark(ui, icon.center(), 22.0, p.solid);
             glyphs::paint(ui, &self.icon, icon.shrink(1.0));
         }
         if let Some(c) = self.dot {
-            let at = if self.icon.is_empty() { r.left_center() + vec2(19.0, 0.0) } else { icon.right_bottom() - vec2(1.0, 1.0) };
-            duck::mark(ui, at, 10.0, p.bg_toolbar);
+            let at = if self.icon.is_empty() && name > 0.0 { r.left_center() + vec2(19.0, 0.0) } else { icon.right_bottom() - vec2(1.0, 1.0) };
+            duck::mark(ui, at, 10.0, p.solid);
             duck::mark(ui, at, 7.0, c);
         }
         let fg = if on { p.label } else { p.label_2 };
+        let paint = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
+        if self.icon.is_empty() && name < 1.0 {
+            paint.text(icon.center(), egui::Align2::CENTER_CENTER, self.sign, FontId::proportional(14.0), fg.gamma_multiply(1.0 - name));
+        }
         let g = self.text(ui, fg);
-        ui.painter().galley(r.left_center() + vec2(16.0 + self.lead(), -g.size().y / 2.0), g, fg);
+        paint.galley_with_override_text_color(r.left_center() + vec2(16.0 + self.lead(), -g.size().y / 2.0), g, fg.gamma_multiply(name * name));
     }
 }
 
@@ -128,6 +138,13 @@ pub struct Zones {
     /// Dove si vede ogni riquadro adesso, mentre scivola al suo posto.
     shown: Vec<(u64, Rect)>,
     moving: bool,
+    /// La finestra dell'ultimo fotogramma, e il suo posto nella fila.
+    win: Option<(u64, usize)>,
+    /// La scheda sotto il mouse.
+    pub over: Option<u64>,
+    /// Le schede in fila, e quelle chiuse che si stringono: dopo quale stavano, da quando.
+    pub faces: Vec<(u64, Face)>,
+    leaving: Vec<(Option<u64>, Face, f32, f64)>,
 }
 
 /// Una connessione dell'elenco non ha ancora un riquadro: nell'anteprima tiene questo.
@@ -136,12 +153,14 @@ const UNBORN: u64 = 0;
 const ROUND: f32 = 4.0;
 const EDGE: f32 = 4.0;
 
+/// La scheda ridotta alla sola icona.
+const TIGHT: f32 = 48.0;
+
 const HEAD: f32 = if cfg!(target_os = "android") { 28.0 } else { 22.0 };
 
 /// Nome, stato e icona di una scheda o di un riquadro.
 pub fn describe(t: &Tab, p: &Palette) -> (String, Option<Color32>, String) {
     match &t.page {
-        Page::Settings => (tr("Impostazioni").into(), None, String::new()),
         Page::Connect(_) => (tr("Nuova connessione").into(), None, String::new()),
         Page::Group(g) => (
             if g.name.is_empty() { tr("❯ Tutte").into() } else { format!("❯ {}", g.name) },
@@ -271,7 +290,12 @@ impl App {
             name = format!("❯ {name}");
         }
         let tone = glyphs::tone(ctx, &icon).unwrap_or(p.accent);
-        Some((Face { name: cut(&name, 28), icon, dot, group: group.filter(|g| !g.is_empty()), tone }, i))
+        let sign = match &self.tabs[i].page {
+            Page::Group(_) => '\u{f009}',
+            _ if whole.is_some() => '\u{f009}',
+            _ => '\u{f120}',
+        };
+        Some((Face { name: cut(&name, 28), icon, sign, dot, group: group.filter(|g| !g.is_empty()), tone }, i))
     }
 
     pub(super) fn start_drag(&mut self, thing: Thing, p: &Palette, ctx: &Context) {
@@ -288,13 +312,52 @@ impl App {
         };
         let left_bar = !cfg!(target_os = "android") || !matches!(thing, Thing::Win(_));
         let tone = glyphs::tone(ctx, &icon).unwrap_or(p.accent);
+        self.preferring = false;
         self.drag = Some(Drag { thing, label, icon, left_bar, tone, drop: None, gap: None });
+    }
+
+    /// Le schede in fila adesso; quelle che non ci sono più cominciano a stringersi.
+    pub(super) fn faces(&mut self, p: &Palette, ctx: &Context) {
+        let now = ctx.input(|i| i.time);
+        let faces: Vec<_> = self.wins.iter().filter_map(|w| Some((w.id, self.face(w, p, ctx)?.0))).collect();
+        let was = std::mem::take(&mut self.zones.faces);
+        let mut before = None;
+        for (id, f) in was {
+            if faces.iter().any(|x| x.0 == id) {
+                before = Some(id);
+            } else if let Some((_, r)) = self.zones.strip.iter().find(|x| x.0 == id) {
+                self.zones.leaving.push((before, f, r.width(), now));
+            }
+        }
+        self.zones.faces = faces;
+        self.zones.leaving.retain(|x| now - x.3 < 0.2);
+    }
+
+    /// Quanto è larga adesso: cresce aprendosi, e da stretta si allarga sotto il mouse.
+    pub(super) fn tab_width(&self, ui: &Ui, face: &Face, win: u64, tight: bool, on: bool) -> f32 {
+        let open = !tight || (self.zones.over == Some(win) && self.drag.is_none()) || (on && cfg!(target_os = "android"));
+        motion::slide(ui.ctx(), Id::unique(("larga", win)), 0.0, if open { face.width(ui) } else { TIGHT }, 0.2, motion::out)
+    }
+
+    /// Le schede appena chiuse che stavano dopo `after`.
+    pub(super) fn leaving(&self, ui: &mut Ui, p: &Palette, after: Option<u64>) {
+        let now = ui.input(|i| i.time);
+        for (_, f, wide, since) in self.zones.leaving.iter().filter(|x| x.0 == after) {
+            let k = 1.0 - motion::out(((now - since) / 0.2) as f32);
+            let (r, _) = ui.allocate_exact_size(vec2(wide * k, duck::BAR), Sense::hover());
+            ui.scope(|ui| {
+                ui.set_clip_rect(ui.clip_rect().intersect(r));
+                ui.set_opacity(k);
+                f.paint(ui, p, Rect::from_min_size(r.min, vec2(*wide, duck::BAR)), false, false);
+            });
+            ui.ctx().request_repaint();
+        }
     }
 
     /// Lo spazio nella fila delle schede prima di `next`, con dentro quella che si trascina.
     pub(super) fn gap(&self, ui: &mut Ui, p: &Palette, next: Option<u64>) {
         let here = self.drag.as_ref().filter(|d| d.gap == Some(next));
-        let face = here.map(|d| Face { name: cut(&d.label, 28), icon: d.icon.clone(), dot: None, group: None, tone: d.tone });
+        let face = here.map(|d| Face { name: cut(&d.label, 28), icon: d.icon.clone(), sign: '\u{f120}', dot: None, group: None, tone: d.tone });
         let want = face.as_ref().map_or(0.0, |f| f.width(ui));
         let id = Id::unique(("spazio", next));
         // Finito il trascinamento la scheda è già lì: lo spazio non deve richiudersi piano.
@@ -372,6 +435,16 @@ impl App {
             root.place(seat(many), &mut panes, &mut vec![]);
             carried = new;
         }
+        // Cambiando scheda la nuova arriva dal suo lato; nella stessa, gli altri riquadri fanno spazio.
+        let win = (self.wins[w].id, w);
+        let last = self.zones.win.replace(win);
+        let mut style = Style::Pane;
+        if last.is_some_and(|l| l.0 != win.0) {
+            style = Style::Side(if last.is_some_and(|l| l.1 > w) { -1.0 } else { 1.0 });
+            self.motion.switched();
+        } else if last.is_some() && !(panes.len() == self.zones.shown.len() && panes.iter().all(|x| self.zones.shown.iter().any(|y| y.0 == x.0))) {
+            self.zones.moving = true;
+        }
         // Ogni riquadro scivola verso il suo posto; a cose ferme ci sta e basta.
         let glide = self.drag.is_some() || self.zones.moving;
         let (dt, at) = ui.input(|i| (i.stable_dt.min(0.05), i.pointer.latest_pos()));
@@ -416,6 +489,8 @@ impl App {
                 t.v.still = still;
             }
             let icon = self.look(&self.tabs[i], p).2;
+            let from = motion::mark(ui);
+            let kind = std::mem::discriminant(&self.tabs[i].page);
             let mut child = ui.new_child(UiBuilder::new().id_salt(("riquadro", id)).max_rect(r));
             child.set_clip_rect(r.intersect(ui.clip_rect()));
             if many {
@@ -440,6 +515,7 @@ impl App {
                 };
                 paint.rect_stroke(r, ROUND, line, StrokeKind::Inside);
             }
+            self.motion.track(ui, Id::unique(("riquadro", id, kind)), from, style, true);
         }
         if still {
             return;
@@ -474,7 +550,7 @@ impl App {
     fn unborn(&self, ui: &Ui, p: &Palette, r: Rect) {
         let Some(d) = &self.drag else { return };
         let paint = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
-        paint.rect_filled(r, ROUND, p.bg_content);
+        paint.rect_filled(r, ROUND, p.solid);
         paint.rect(r, ROUND, duck::alpha(p.accent, 0x1C), Stroke::new(2.0_f32, p.accent), StrokeKind::Inside);
         glyphs::paint_on(&paint, &d.icon, Rect::from_center_size(r.center() - vec2(0.0, 20.0), Vec2::splat(32.0)));
         paint.text(r.center() + vec2(0.0, 14.0), egui::Align2::CENTER_CENTER, cut(&d.label, 32), FontId::proportional(14.0), p.label);
@@ -486,15 +562,12 @@ impl App {
         let w = self.win();
         let on = i == self.active;
         let (name, dot, icon) = self.look(&self.tabs[i], p);
-        let (mut drag, mut close, mut big, mut alone) = (false, false, false, false);
+        let (mut drag, mut close, mut big, mut alone, mut deed) = (false, false, false, false, None);
         Panel::top(Id::unique(("testata", id))).exact_size(HEAD).frame(Frame::new().fill(p.bg_toolbar).inner_margin(Margin::ZERO)).show_separator_line(false).show(ui, |ui| {
             let r = ui.max_rect();
             let resp = ui.interact(r, Id::unique(("prendi", id)), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             duck::veil(ui, p, r, glyphs::tone(ui.ctx(), &icon).unwrap_or(p.accent), on, resp.hovered());
-            if on {
-                ui.painter().rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 2.0), r.max), 0, p.accent);
-            }
             let mut x = r.left() + 9.0;
             if !icon.is_empty() {
                 glyphs::paint(ui, &icon, Rect::from_center_size(pos2(x + 7.0, r.center().y), Vec2::splat(14.0)));
@@ -526,6 +599,12 @@ impl App {
                     alone = true;
                     ui.close();
                 }
+                if let Page::Group(g) = &self.tabs[i].page
+                    && !g.name.is_empty()
+                {
+                    deed = self.group_menu(ui, &g.name).or(deed.take());
+                }
+                deed = self.session_menu(ui, &self.tabs[i]).or(deed.take());
                 if matches!(self.tabs[i].page, Page::Term(_)) {
                     if ui.button(tr("Metti questa sessione in un gruppo…")).clicked() {
                         self.dialog = Some(Dialog::NewGroup { tab: id, name: String::new(), focus: true });
@@ -554,6 +633,9 @@ impl App {
         if drag {
             self.start_drag(Thing::Pane(id), p, ui.ctx());
         }
+        if let Some(d) = deed {
+            return self.act(ui.ctx(), d);
+        }
         if close {
             self.close(i);
         } else if alone {
@@ -568,7 +650,6 @@ impl App {
             Page::Term(_) => self.terminal(ui, p, i),
             Page::Group(_) => self.group_page(ui, p, i),
             Page::Connect(_) => self.connect_page(ui, p, i),
-            Page::Settings => self.settings_page(ui, p),
         }
     }
 
@@ -859,7 +940,7 @@ impl App {
         let screen = ctx.content_rect();
         let min = pos2((at.x + 14.0).min(screen.right() - size.x), (at.y + 12.0).min(screen.bottom() - size.y));
         let r = Rect::from_min_size(min, size);
-        paint.rect(r, 9, p.bg_content, Stroke::new(1.0_f32, p.accent), StrokeKind::Inside);
+        paint.rect(r, 4, p.solid, Stroke::new(1.0_f32, p.accent), StrokeKind::Inside);
         glyphs::paint_on(&paint, &d.icon, Rect::from_center_size(r.left_center() + vec2(17.0, 0.0), Vec2::splat(14.0)));
         paint.galley(r.min + vec2(10.0 + lead, 6.0), g, p.label);
     }

@@ -1,12 +1,15 @@
-//! La pagina delle impostazioni: tutto ciò che si può scegliere, in un posto solo.
+//! La pagina delle impostazioni: a sinistra le sezioni e la ricerca, a destra quella scelta, a gruppi
+//! di righe col testo a sinistra e il controllo a destra. Ogni modifica vale subito.
 
 use crate::lang::{self, tr};
 use crate::tf;
-use eframe::egui::{self, Align, CentralPanel, Color32, ComboBox, DragValue, Frame, Key, Layout, Margin, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, Vec2, pos2, vec2};
+use eframe::egui::{self, Align, CentralPanel, Color32, ComboBox, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel, Rect, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2, pos2, vec2};
 
-use super::{App, Dialog, Page, Safe};
+use super::frame;
+use super::{App, Deed, Dialog, Edit, Page, Safe, Tab, Whose};
 use crate::duck::{self, Palette};
-use crate::model::ThemeChoice;
+use crate::motion::{self, Style};
+use crate::model::{Kind, Profile, ThemeChoice};
 use crate::schemes::{self, Scheme};
 use crate::session::local;
 use crate::store;
@@ -21,6 +24,12 @@ enum Do {
     Unlock,
     #[cfg(not(target_os = "android"))]
     Import,
+    /// Ciò che si fa anche dal tasto destro delle schede.
+    Tab(Deed),
+    Icon(Whose),
+    Gather(u64),
+    #[cfg(not(target_os = "android"))]
+    Quit,
 }
 
 /// Una rotellina in una cella alta quanto la barra.
@@ -56,58 +65,281 @@ pub fn plus(ui: &mut Ui, p: &Palette) -> egui::Response {
     resp.on_hover_text(tr("Nuova connessione")).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-fn title(ui: &mut Ui, p: &Palette, text: &str) {
-    ui.add_space(20.0);
-    ui.label(RichText::new(text).size(14.0).strong().color(p.accent_text));
-    ui.add_space(2.0);
+/// Una sezione: il gruppo dell'elenco in cui sta, il nome, cosa contiene, il segno sulla tessera e
+/// il suo colore, sul chiaro e sullo scuro.
+struct Section {
+    group: &'static str,
+    title: &'static str,
+    about: &'static str,
+    glyph: char,
+    tone: [u32; 2],
 }
 
-/// Una riga: cosa si sceglie, una spiegazione se serve, e il controllo a destra.
-fn row(ui: &mut Ui, p: &Palette, name: &str, note: &str, add: impl FnOnce(&mut Ui)) {
-    let line = ui.cursor().top();
-    ui.painter().hline(ui.max_rect().x_range(), line, Stroke::new(1.0_f32, p.separator));
-    ui.add_space(8.0);
-    let text = |ui: &mut Ui| {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            ui.label(name);
-            if !note.is_empty() {
-                duck::caption(ui, p, note);
+const LOOK: usize = 0;
+const CONNECT: usize = 1;
+const GROUPS: usize = 2;
+const SHELL: usize = 3;
+const HINTS: usize = 4;
+const EDIT: usize = 5;
+const VAULT: usize = 6;
+const UPDATES: usize = 7;
+const SYSTEM: usize = 8;
+
+/// Nell'ordine delle costanti qui sopra.
+fn sections() -> [Section; 9] {
+    let (duck, term, data) = ("DuckTerm", tr("Terminale"), tr("Dati"));
+    let s = |group, title, about, glyph, tone| Section { group, title, about, glyph, tone };
+    [
+        s(duck, tr("Aspetto"), tr("La lingua, il tema, i colori del terminale e i suoni."), '\u{f1fc}', [0x4C46B8, 0xA79BFF]),
+        s(duck, tr("Connessioni"), tr("Aprirne una nuova, o una di quelle salvate."), '\u{f0c1}', [0x6D5FD6, 0x9385F0]),
+        s(duck, tr("Gruppi"), tr("Le macchine da comandare insieme."), '\u{f009}', [0x0E8C8C, 0x4FC3C7]),
+        s(term, tr("Shell locale"), tr("La shell di questo computer, il prompt e lo storico."), '\u{f120}', [0xFF6A00, 0xFF7A1A]),
+        s(term, tr("Suggerimenti"), tr("I comandi già usati, proposti mentre scrivi."), '\u{f1da}', [0x1F9D45, 0x5FCB7A]),
+        s(term, tr("Modifica"), tr("Copiare, incollare e cercare nel terminale."), '\u{f0c5}', [0x2E6BE6, 0x5B8DEF]),
+        s(data, tr("Cassaforte"), tr("Le connessioni salvate, cifrate con una password."), '\u{f023}', [0xD6337A, 0xFF74B1]),
+        s(data, tr("Aggiornamenti"), tr("La versione in uso, e quella nuova quando c'è."), '\u{f021}', [0x2E6BE6, 0x5B8DEF]),
+        s(data, tr("Sistema"), tr("La versione, e dove stanno i dati."), '\u{f05a}', [0x767C84, 0x9AA0A6]),
+    ]
+}
+
+/// Cosa la pagina ricorda da un fotogramma all'altro.
+#[derive(Default)]
+pub struct Prefs {
+    at: usize,
+    /// Da che parte arriva la sezione: +1 dal basso, -1 dall'alto, 0 ferma.
+    from: f32,
+    find: String,
+    focus: bool,
+    /// Con poco spazio l'elenco è di sole tessere, finché non si cerca.
+    wide: bool,
+    /// La riga da portare in vista e indicare, e da quando.
+    show: Option<(String, Option<f64>)>,
+}
+
+impl Prefs {
+    pub fn search(&mut self) {
+        self.focus = true;
+        self.wide = true;
+    }
+
+    fn open(&mut self, at: usize) {
+        if self.at != at {
+            self.from = if at > self.at { 1.0 } else { -1.0 };
+            self.at = at;
+        }
+        self.find.clear();
+        self.wide = false;
+    }
+}
+
+struct Hit {
+    section: usize,
+    name: String,
+    note: String,
+}
+
+/// Le righe di una sezione. Con `hits` non disegna: le elenca, per la ricerca.
+struct Sheet<'a> {
+    p: &'a Palette,
+    section: usize,
+    hits: Option<Vec<Hit>>,
+    show: Option<(String, Option<f64>)>,
+    first: bool,
+}
+
+impl Sheet<'_> {
+    /// Un gruppo di righe in un riquadro, col suo titolo sopra se ne ha uno.
+    fn card(&mut self, ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui, &mut Self)) {
+        if self.hits.is_some() {
+            return add(ui, self);
+        }
+        if !title.is_empty() {
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.add_space(16.0);
+                ui.label(RichText::new(title.to_uppercase()).size(11.0).color(self.p.label_3));
+            });
+        }
+        self.first = true;
+        let frame = Frame::new().fill(self.p.bg_field_alt.gamma_multiply(duck::cover())).stroke(Stroke::new(1.0_f32, self.p.separator)).corner_radius(duck::PANEL).inner_margin(Margin::symmetric(0, 4));
+        frame.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            add(ui, self);
+        });
+        ui.add_space(8.0);
+    }
+
+    /// Cosa si sceglie, una spiegazione se serve, e il controllo: a destra, o sotto se `below`.
+    fn put(&mut self, ui: &mut Ui, name: &str, note: &str, below: bool, add: impl FnOnce(&mut Ui)) {
+        if let Some(h) = &mut self.hits {
+            return h.push(Hit { section: self.section, name: name.into(), note: note.into() });
+        }
+        let p = self.p;
+        if !std::mem::take(&mut self.first) {
+            let r = ui.max_rect().shrink2(vec2(16.0, 0.0));
+            ui.painter().hline(r.x_range(), ui.cursor().top(), Stroke::new(1.0_f32, p.separator));
+        }
+        let under = ui.painter().add(Shape::Noop);
+        let done = Frame::new().inner_margin(Margin::symmetric(16, 9)).show(ui, |ui| {
+            let text = |ui: &mut Ui| {
+                if note.is_empty() {
+                    ui.label(name);
+                    return;
+                }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    ui.label(name);
+                    duck::caption(ui, p, note);
+                });
+            };
+            ui.set_width(ui.available_width());
+            if below || ui.available_width() < 400.0 {
+                text(ui);
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(add);
+            } else {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(32.0);
+                    let half = ui.available_width() * 0.54;
+                    ui.scope(|ui| {
+                        ui.set_width(half);
+                        text(ui);
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), add);
+                });
             }
         });
-    };
-    if ui.available_width() < 460.0 {
-        text(ui);
-        ui.horizontal_wrapped(add);
-    } else {
-        ui.horizontal(|ui| {
-            let half = ui.available_width() * 0.52;
-            ui.scope(|ui| {
-                ui.set_width(half);
-                text(ui);
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), add);
+        let now = ui.input(|i| i.time);
+        if let Some((_, since)) = self.show.as_mut().filter(|s| s.0 == name) {
+            if since.is_none() {
+                ui.scroll_to_rect(done.response.rect, Some(Align::Center));
+            }
+            let k = 1.0 - (now - *since.get_or_insert(now)) as f32 / 1.8;
+            if k > 0.0 {
+                ui.painter().set(under, Shape::rect_filled(done.response.rect, 0, p.accent_soft.gamma_multiply((k * 2.0).min(1.0))));
+                ui.ctx().request_repaint();
+            } else {
+                self.show = None;
+            }
+        }
+    }
+
+    fn row(&mut self, ui: &mut Ui, name: &str, note: &str, add: impl FnOnce(&mut Ui)) {
+        self.put(ui, name, note, false, add);
+    }
+
+    fn check(&mut self, ui: &mut Ui, on: &mut bool, name: &str, note: &str) {
+        let p = self.p;
+        self.row(ui, name, note, |ui| {
+            let (r, resp) = ui.allocate_exact_size(vec2(40.0, 20.0), Sense::click());
+            if resp.clicked() {
+                *on = !*on;
+            }
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, *on, name));
+            let k = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
+            ui.painter().rect_filled(r, 10, if *on { p.accent } else { p.bg_pressed });
+            if resp.has_focus() {
+                ui.painter().rect_stroke(r.expand(2.0), 12, Stroke::new(1.0_f32, p.accent), StrokeKind::Outside);
+            }
+            let knob = pos2(egui::lerp(r.left() + 10.0..=r.right() - 10.0, k), r.center().y);
+            ui.painter().circle_filled(knob, 7.0, if *on { p.on_accent } else { p.label_2 });
+            resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         });
     }
-    ui.add_space(8.0);
 }
 
-fn check(ui: &mut Ui, p: &Palette, on: &mut bool, name: &str, note: &str) {
-    row(ui, p, name, note, |ui| {
-        let (r, resp) = ui.allocate_exact_size(vec2(40.0, 20.0), Sense::click());
-        if resp.clicked() {
-            *on = !*on;
+/// «ESC Esci», col tasto disegnato: si preme qui o sulla tastiera.
+fn leave(ui: &mut Ui, p: &Palette) -> bool {
+    let word = ui.painter().layout_no_wrap(tr("esci").into(), FontId::proportional(12.5), p.label_2);
+    let (r, resp) = ui.allocate_exact_size(vec2(word.size().x + 58.0, 32.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("esci")));
+    if resp.hovered() || resp.has_focus() {
+        ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
+    }
+    let key = Rect::from_min_size(r.min + vec2(8.0, 6.0), vec2(34.0, 19.0));
+    // Il bordo sotto più alto, come il lato di un tasto vero.
+    ui.painter().rect_filled(key.translate(vec2(0.0, 2.0)), duck::CONTROL, p.label_3);
+    ui.painter().rect(key, duck::CONTROL, p.solid, Stroke::new(1.0_f32, p.label_3), StrokeKind::Inside);
+    ui.painter().text(key.center(), egui::Align2::CENTER_CENTER, "ESC", FontId::proportional(10.0), p.label);
+    let at = pos2(key.right() + 8.0, r.center().y - word.size().y / 2.0);
+    ui.painter().galley(at, word, p.label_2);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// L'icona di una sezione sulla sua tessera colorata.
+fn tile(ui: &Ui, s: &Section, r: Rect) {
+    let dark = ui.visuals().dark_mode;
+    let [red, green, blue] = [16, 8, 0].map(|k| (s.tone[usize::from(dark)] >> k) as u8);
+    ui.painter().rect_filled(r, r.width() * 0.18, Color32::from_rgb(red, green, blue));
+    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, s.glyph, FontId::proportional(r.width() * 0.54), if dark { Color32::BLACK } else { Color32::WHITE });
+}
+
+/// Minuscole e senza accenti: «Velocità» e «velocita» sono la stessa cosa.
+fn plain(s: &str) -> String {
+    let bare = |c: char| match c {
+        'à' | 'á' | 'â' | 'ã' | 'ä' => 'a',
+        'è' | 'é' | 'ê' | 'ë' => 'e',
+        'ì' | 'í' | 'î' | 'ï' => 'i',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+        'ù' | 'ú' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        'ñ' => 'n',
+        c => c,
+    };
+    s.to_lowercase().chars().map(bare).collect()
+}
+
+/// Ogni parola deve stare nel nome, nella nota o nella sezione; prima chi l'ha nel nome.
+fn matches(hits: Vec<Hit>, wanted: &str) -> Vec<Hit> {
+    let wanted = plain(wanted);
+    let words: Vec<&str> = wanted.split_whitespace().collect();
+    let all = sections();
+    let mut found: Vec<(u8, Hit)> = vec![];
+    for h in hits {
+        let (name, note, place) = (plain(&h.name), plain(&h.note), plain(all[h.section].title));
+        if words.iter().all(|w| name.contains(w) || note.contains(w) || place.contains(w)) {
+            let rank = if words.iter().any(|w| name.starts_with(w)) {
+                0
+            } else if words.iter().any(|w| name.contains(w)) {
+                1
+            } else {
+                2
+            };
+            found.push((rank, h));
         }
-        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, *on, name));
-        let k = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
-        ui.painter().rect_filled(r, 10, if *on { p.accent } else { p.bg_pressed });
-        if resp.has_focus() {
-            ui.painter().rect_stroke(r.expand(2.0), 12, Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Outside);
+    }
+    found.sort_by_key(|f| f.0);
+    found.into_iter().map(|f| f.1).collect()
+}
+
+/// Un tema scelto guardandolo: una finestra in piccolo, col nome sotto.
+fn picture(ui: &mut Ui, p: &Palette, theme: ThemeChoice, name: &str, on: bool) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(128.0, 104.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
+    let w = Rect::from_min_size(r.min, vec2(128.0, 78.0));
+    let draw = |clip: Rect, dark: bool| {
+        let (c, d) = (ui.painter().with_clip_rect(clip.intersect(ui.clip_rect())), duck::palette(dark));
+        c.rect_filled(w, 4, d.bg_content);
+        c.rect_filled(Rect::from_min_size(w.min + vec2(8.0, 7.0), vec2(38.0, 9.0)), 2, d.bg_pressed);
+        c.rect_filled(Rect::from_min_size(w.min + vec2(8.0, 15.0), vec2(38.0, 1.5)), 0, d.accent);
+        c.hline(w.x_range(), w.top() + 21.0, Stroke::new(1.0_f32, d.separator));
+        for (k, (long, tone)) in [(44.0, d.accent), (78.0, d.label), (62.0, d.label_2), (70.0, d.label_2)].into_iter().enumerate() {
+            c.rect_filled(Rect::from_min_size(w.min + vec2(10.0, 30.0 + 11.0 * k as f32), vec2(long, 3.0)), 1, tone);
         }
-        let knob = pos2(egui::lerp(r.left() + 10.0..=r.right() - 10.0, k), r.center().y);
-        ui.painter().circle_filled(knob, 7.0, if *on { p.on_accent } else { p.label_2 });
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    });
+    };
+    match theme {
+        ThemeChoice::Light => draw(w, false),
+        ThemeChoice::Dark => draw(w, true),
+        ThemeChoice::System => {
+            draw(w.with_max_x(w.center().x), false);
+            draw(w.with_min_x(w.center().x), true);
+        }
+    }
+    let line = if on { Stroke::new(2.0_f32, p.accent) } else { Stroke::new(1.0_f32, if resp.hovered() { p.label_3 } else { p.border }) };
+    ui.painter().rect_stroke(w, 4, line, StrokeKind::Outside);
+    ui.painter().text(pos2(w.center().x, r.bottom() - 9.0), egui::Align2::CENTER_CENTER, name, FontId::proportional(12.0), if on { p.label } else { p.label_2 });
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 fn swatch(ui: &mut Ui, x: &Scheme) {
@@ -120,31 +352,31 @@ fn swatch(ui: &mut Ui, x: &Scheme) {
 }
 
 impl App {
-    pub(super) fn settings_tab(&mut self) {
-        match self.tabs.iter().position(|t| matches!(t.page, Page::Settings)) {
-            Some(i) => self.go(i),
-            None => self.push(Page::Settings),
-        }
+    /// Entra nelle impostazioni o ne esce, tornando a ciò che c'era sotto.
+    pub(super) fn prefer(&mut self, on: bool) {
+        self.preferring = on;
+        self.grab = !on;
     }
 
     pub(super) fn settings_page(&mut self, ui: &mut Ui, p: &Palette) {
         let before = self.set.clone();
         let mut act = None;
-        CentralPanel::default().frame(Frame::new().fill(p.bg_content).inner_margin(Margin::symmetric(24, 4))).show(ui, |ui| {
-            ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(680.0));
-                self.appearance(ui, p);
-                self.behaviour(ui, p, &mut act);
-                self.vault_rows(ui, p, &mut act);
-                title(ui, p, tr("Informazioni"));
-                row(ui, p, concat!("DuckTerm ", env!("CARGO_PKG_VERSION")), tr("Preferenze, cassaforte e storia stanno in questa cartella"), |ui| {
-                    ui.add(egui::Label::new(RichText::new(store::dir().display().to_string()).monospace().color(p.label_2)).truncate());
-                });
-                check(ui, p, &mut self.set.update, tr("Aggiornamenti automatici"), tr("Una volta al giorno chiede a GitHub se c'è una versione nuova, la scarica e la installa quando chiudi DuckTerm"));
-                self.update_row(ui, p);
-                ui.add_space(24.0);
-            });
-        });
+        let small = ui.available_width() < 640.0;
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::F)) {
+            self.prefs.search();
+        }
+        // Esc chiude prima una tendina, un dialogo o la ricerca.
+        let busy = self.dialog.is_some() || ui.ctx().any_popup_open() || self.prefs.wide || !self.prefs.find.is_empty();
+        let mut quit = !busy && ui.input(|i| i.key_pressed(Key::Escape));
+        let from = motion::mark(ui);
+        let narrow = small && !self.prefs.wide;
+        let side = Panel::left("sezioni").exact_size(if narrow { 58.0 } else { 212.0 }).resizable(false);
+        side.frame(Frame::new().fill(p.bg_sidebar).inner_margin(Margin { left: 10, right: 10, top: 14, bottom: 10 })).show(ui, |ui| self.side(ui, p, narrow, &mut act));
+        CentralPanel::default().frame(Frame::new().fill(p.bg_content)).show(ui, |ui| quit |= self.section(ui, p, &mut act));
+        self.motion.track(ui, Id::unique("impostazioni"), from, Style::Pane, true);
+        if quit {
+            self.prefer(false);
+        }
         if self.set != before {
             if self.set.theme != before.theme {
                 self.apply_theme(ui.ctx());
@@ -168,11 +400,216 @@ impl App {
             Some(Do::Unlock) => self.unlock(&ctx),
             #[cfg(not(target_os = "android"))]
             Some(Do::Import) => self.import(),
+            Some(Do::Tab(d)) => self.act(&ctx, d),
+            Some(Do::Icon(of)) => self.dialog = Some(Dialog::Icon { of, filter: String::new(), focus: true }),
+            Some(Do::Gather(tab)) => self.dialog = Some(Dialog::NewGroup { tab, name: String::new(), focus: true }),
+            #[cfg(not(target_os = "android"))]
+            Some(Do::Quit) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             None => {}
         }
     }
 
-    fn update_row(&mut self, ui: &mut Ui, p: &Palette) {
+    /// L'elenco delle sezioni, o le impostazioni trovate.
+    fn side(&mut self, ui: &mut Ui, p: &Palette, narrow: bool, act: &mut Option<Do>) {
+        if narrow {
+            let (r, resp) = ui.allocate_exact_size(vec2(38.0, 30.0), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Cerca…")));
+            if resp.hovered() {
+                ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
+            }
+            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, '\u{f002}', FontId::proportional(13.0), p.label_2);
+            if resp.on_hover_text(tr("Cerca…")).clicked() {
+                self.prefs.search();
+            }
+        } else {
+            let field = ui.add(TextEdit::singleline(&mut self.prefs.find).id_salt("cerca").hint_text(tr("Cerca…")).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 6)));
+            if std::mem::take(&mut self.prefs.focus) {
+                field.request_focus();
+            }
+            if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+                self.prefs.find.clear();
+                self.prefs.wide = false;
+            }
+        }
+        ui.add_space(8.0);
+        let mut open = None;
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            if self.prefs.find.trim().is_empty() {
+                open = self.list(ui, p, narrow);
+                return;
+            }
+            let hits = (0..sections().len()).flat_map(|k| {
+                let mut s = Sheet { p, section: k, hits: Some(vec![]), show: None, first: true };
+                self.rows(ui, &mut s, act);
+                s.hits.unwrap_or_default()
+            });
+            let found = matches(hits.collect(), &self.prefs.find);
+            if found.is_empty() {
+                duck::caption(ui, p, tr("Nessuna impostazione con queste parole."));
+            }
+            for (n, h) in found.into_iter().enumerate() {
+                let s = &sections()[h.section];
+                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &h.name));
+                if resp.hovered() || resp.has_focus() {
+                    ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
+                }
+                tile(ui, s, Rect::from_center_size(r.left_center() + vec2(19.0, 0.0), Vec2::splat(22.0)));
+                let text = ui.painter().with_clip_rect(r.shrink2(vec2(4.0, 0.0)).intersect(ui.clip_rect()));
+                text.text(r.left_center() + vec2(39.0, -7.0), egui::Align2::LEFT_CENTER, &h.name, FontId::proportional(12.5), p.label);
+                text.text(r.left_center() + vec2(39.0, 9.0), egui::Align2::LEFT_CENTER, s.title, FontId::proportional(11.0), p.label_3);
+                // Invio nella casella apre la prima.
+                let enter = n == 0 && ui.input(|i| i.key_pressed(Key::Enter));
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() || enter {
+                    open = Some((h.section, Some(h.name)));
+                }
+            }
+        });
+        if let Some((k, name)) = open {
+            self.prefs.open(k);
+            self.prefs.show = name.map(|n| (n, None));
+        }
+    }
+
+    fn list(&mut self, ui: &mut Ui, p: &Palette, narrow: bool) -> Option<(usize, Option<String>)> {
+        let mut open = None;
+        let news = matches!(self.updater.state(), State::Ready(..) | State::ByHand(..));
+        ui.spacing_mut().item_spacing.y = 1.0;
+        let plate = ui.painter().add(Shape::Noop);
+        let top = ui.cursor().top();
+        let mut group = "";
+        for (k, s) in sections().iter().enumerate() {
+            if s.group != group {
+                if !group.is_empty() {
+                    ui.add_space(if narrow { 8.0 } else { 14.0 });
+                }
+                if !narrow {
+                    ui.horizontal(|ui| {
+                        ui.add_space(9.0);
+                        ui.label(RichText::new(s.group).size(11.0).color(p.label_3));
+                    });
+                    ui.add_space(3.0);
+                }
+                group = s.group;
+            }
+            let on = k == self.prefs.at;
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, s.title));
+            if on {
+                // L'evidenza è una sola, e scivola sulla sezione scelta.
+                let y = top + motion::slide(ui.ctx(), ui.scope_id().with("evidenza"), r.top() - top, r.top() - top, 0.34, motion::back);
+                let at = Rect::from_min_size(pos2(r.left(), y), r.size());
+                ui.painter().set(plate, Shape::rect_filled(at, duck::CONTROL, p.accent_soft));
+            } else if resp.hovered() || resp.has_focus() {
+                ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
+            }
+            tile(ui, s, Rect::from_center_size(r.left_center() + vec2(19.0, 0.0), Vec2::splat(22.0)));
+            if !narrow {
+                ui.painter().text(r.left_center() + vec2(39.0, 0.0), egui::Align2::LEFT_CENTER, s.title, FontId::proportional(13.0), p.label);
+            }
+            if k == UPDATES && news {
+                ui.painter().circle_filled(if narrow { r.right_top() + vec2(-6.0, 6.0) } else { r.right_center() - vec2(12.0, 0.0) }, 3.5, p.accent);
+            }
+            let resp = if narrow { resp.on_hover_text(s.title) } else { resp };
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                open = Some((k, None));
+            }
+        }
+        open
+    }
+
+    /// Dice se si è scelto di uscire.
+    fn section(&mut self, ui: &mut Ui, p: &Palette, act: &mut Option<Do>) -> bool {
+        let mut quit = false;
+        let k = self.prefs.at;
+        let all = sections();
+        let s = &all[k];
+        // La colonna sta al centro, larga quanto si legge bene.
+        let column = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
+            let r = ui.available_rect_before_wrap();
+            let pad = ((r.width() - 720.0) / 2.0).max(if r.width() < 520.0 { 12.0 } else { 24.0 });
+            ui.scope_builder(UiBuilder::new().max_rect(r.shrink2(vec2(pad, 0.0))), |ui| add(ui));
+        };
+        let from = motion::mark(ui);
+        ui.add_space(14.0);
+        column(ui, &mut |ui| {
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
+                if k == LOOK {
+                    egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, r.expand(4.0));
+                } else {
+                    tile(ui, s, r.shrink(3.0));
+                }
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    ui.add_space(3.0);
+                    ui.label(RichText::new(s.title).size(19.0));
+                    duck::caption(ui, p, s.about);
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| quit = leave(ui, p));
+            });
+        });
+        ui.add_space(4.0);
+        let area = ScrollArea::vertical().id_salt(("sezione", k)).auto_shrink(false);
+        area.show(ui, |ui| {
+            column(ui, &mut |ui| {
+                let mut sheet = Sheet { p, section: k, hits: None, show: self.prefs.show.take(), first: true };
+                self.rows(ui, &mut sheet, act);
+                self.prefs.show = sheet.show;
+                ui.add_space(24.0);
+            });
+        });
+        self.motion.track(ui, Id::unique(("sezione", k)), from, Style::Rise(self.prefs.from), false);
+        quit
+    }
+
+    fn rows(&mut self, ui: &mut Ui, s: &mut Sheet, act: &mut Option<Do>) {
+        match s.section {
+            LOOK => self.look_rows(ui, s),
+            SHELL => self.shell_rows(ui, s),
+            HINTS => self.hint_rows(ui, s, act),
+            CONNECT => self.connect_rows(ui, s, act),
+            EDIT => {
+                self.edit_rows(ui, s, act);
+                let set = &mut self.set;
+                s.card(ui, tr("Copia e incolla"), |ui, s| {
+                    s.check(ui, &mut set.copy_on_select, tr("Selezionare copia"), "");
+                    s.check(ui, &mut set.right_click_paste, tr("Il clic destro incolla"), "");
+                    s.check(ui, &mut set.warn_multiline_paste, tr("Chiedi prima di incollare più righe"), tr("Ogni riga incollata viene eseguita"));
+                });
+            }
+            GROUPS => {
+                s.card(ui, "", |ui, s| s.check(ui, &mut self.set.grid, tr("Apri i gruppi a griglia"), tr("Tutte le console in una finestra, con la shell comune sotto")));
+                self.group_rows(ui, s, act);
+            }
+            VAULT => s.card(ui, "", |ui, s| self.vault_rows(ui, s, act)),
+            UPDATES => s.card(ui, "", |ui, s| {
+                self.update_row(ui, s);
+                s.check(ui, &mut self.set.update, tr("Aggiornamenti automatici"), tr("Una volta al giorno chiede a GitHub se c'è una versione nuova, la scarica e la installa quando chiudi DuckTerm"));
+            }),
+            SYSTEM => s.card(ui, "", |ui, s| {
+                let p = s.p;
+                #[cfg(not(target_os = "android"))]
+                s.row(ui, tr("Esci da DuckTerm"), "", |ui| {
+                    if ui.button(tr("Esci")).clicked() {
+                        *act = Some(Do::Quit);
+                    }
+                });
+                s.row(ui, tr("Versione"), "", |ui| drop(ui.label(RichText::new(env!("CARGO_PKG_VERSION")).monospace().color(p.label_2))));
+                let dir = store::dir().display().to_string();
+                s.put(ui, tr("Cartella dei dati"), tr("Preferenze, cassaforte e storia stanno in questa cartella"), true, |ui| {
+                    if ui.button(tr("Copia")).clicked() {
+                        ui.copy_text(dir.clone());
+                    }
+                    ui.add(egui::Label::new(RichText::new(&dir).monospace().color(p.label_2)).truncate());
+                });
+            }),
+            _ => {}
+        }
+    }
+
+    fn update_row(&mut self, ui: &mut Ui, sheet: &mut Sheet) {
         let s = self.updater.state();
         let note = match &s {
             State::Idle => String::new(),
@@ -183,7 +620,7 @@ impl App {
             State::ByHand(v, why) => tf!("C'è la {}. {}", v, why),
             State::Failed(e) => tf!("Non riuscito: {}", e),
         };
-        row(ui, p, tr("Versione nuova"), &note, |ui| {
+        sheet.row(ui, concat!("DuckTerm ", env!("CARGO_PKG_VERSION")), &note, |ui| {
             let busy = matches!(s, State::Checking | State::Downloading(_) | State::Ready(..));
             if ui.add_enabled(!busy, egui::Button::new(tr("Controlla ora"))).clicked() {
                 let ctx = ui.ctx().clone();
@@ -192,111 +629,232 @@ impl App {
         });
     }
 
-    fn appearance(&mut self, ui: &mut Ui, p: &Palette) {
+    fn look_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet) {
         let s = &mut self.set;
-        title(ui, p, tr("Aspetto"));
-        // Il titolo resta anche in inglese: chi non capisce la lingua di adesso deve trovarla.
-        let title = if tr("Lingua") == "Language" { "Language".to_string() } else { format!("{} · Language", tr("Lingua")) };
-        row(ui, p, &title, "", |ui| {
-            let name = |c: &str| lang::ALL.iter().find(|l| l.0 == c).map_or(tr("Come il sistema"), |l| l.1);
-            let was = s.language.clone();
-            ComboBox::from_id_salt("lingua").width(220.0).height(380.0).selected_text(name(&s.language)).show_ui(ui, |ui| {
-                ui.selectable_value(&mut s.language, String::new(), tr("Come il sistema"));
-                for (code, l) in lang::ALL {
-                    ui.selectable_value(&mut s.language, code.into(), l);
+        sheet.card(ui, tr("Lingua"), |ui, sheet| {
+            // Il titolo resta anche in inglese: chi non capisce la lingua di adesso deve trovarla.
+            let title = if tr("Lingua") == "Language" { "Language".to_string() } else { format!("{} · Language", tr("Lingua")) };
+            sheet.row(ui, &title, tr("Menu, pagine e avvisi. Vale subito."), |ui| {
+                let name = |c: &str| lang::ALL.iter().find(|l| l.0 == c).map_or(tr("Come il sistema"), |l| l.1);
+                let was = s.language.clone();
+                ComboBox::from_id_salt("lingua").width(220.0).height(380.0).selected_text(name(&s.language)).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut s.language, String::new(), tr("Come il sistema"));
+                    for (code, l) in lang::ALL {
+                        ui.selectable_value(&mut s.language, code.into(), l);
+                    }
+                });
+                if s.language != was {
+                    lang::set(&s.language);
                 }
             });
-            if s.language != was {
-                lang::set(&s.language);
+        });
+        sheet.card(ui, tr("Tema"), |ui, sheet| {
+            let p = sheet.p;
+            sheet.put(ui, tr("Colori"), tr("Con «Come il sistema» DuckTerm cambia insieme al sistema, anche a finestra aperta."), true, |ui| {
+                ui.spacing_mut().item_spacing.x = 14.0;
+                for (t, l) in [(ThemeChoice::System, tr("Come il sistema")), (ThemeChoice::Light, tr("Chiaro")), (ThemeChoice::Dark, tr("Scuro"))] {
+                    if picture(ui, p, t, l, s.theme == t) {
+                        s.theme = t;
+                    }
+                }
+            });
+            if !cfg!(target_os = "android") {
+                sheet.row(ui, tr("Trasparenza della finestra"), tr("Lascia intravedere quello che c'è dietro. Il testo resta pieno."), |ui| {
+                    ui.allocate_ui_with_layout(vec2(220.0, 24.0), Layout::left_to_right(Align::Center), |ui| {
+                        ui.spacing_mut().slider_width = 150.0;
+                        ui.visuals_mut().selection.bg_fill = duck::palette(ui.visuals().dark_mode).accent;
+                        if ui.add(egui::Slider::new(&mut s.transparency, 0..=duck::CLEAREST).suffix("%").trailing_fill(true)).changed() {
+                            duck::set_glass(s.transparency);
+                            frame::glass(ui.ctx());
+                        }
+                    });
+                });
             }
         });
-        row(ui, p, tr("Tema"), "", |ui| {
-            // Da destra a sinistra, come la riga.
-            let all = [(ThemeChoice::Dark, tr("Scuro")), (ThemeChoice::Light, tr("Chiaro")), (ThemeChoice::System, tr("Come il sistema"))];
-            for (t, l) in all {
-                ui.selectable_value(&mut s.theme, t, l);
-            }
+        sheet.card(ui, tr("Terminale"), |ui, sheet| {
+            sheet.row(ui, tr("Colori del terminale"), tr("Quello di Duck segue il tema"), |ui| {
+                let auto = tr("Duck, segue il tema");
+                // Il nome salvato è quello italiano: a cambiare è solo come si legge.
+                let shown = |n: &str| match n {
+                    "Duck scuro" => tr("Duck scuro").to_string(),
+                    "Duck chiaro" => tr("Duck chiaro").to_string(),
+                    _ => n.to_string(),
+                };
+                let now = if s.scheme.is_empty() { auto.to_string() } else { shown(&s.scheme) };
+                ComboBox::from_id_salt("schema").width(220.0).height(380.0).selected_text(now).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut s.scheme, String::new(), auto);
+                    for x in schemes::all() {
+                        ui.horizontal(|ui| {
+                            swatch(ui, x);
+                            ui.selectable_value(&mut s.scheme, x.name.clone(), shown(&x.name));
+                        });
+                    }
+                });
+                swatch(ui, &schemes::pick(&s.scheme, ui.visuals().dark_mode));
+            });
+            sheet.row(ui, tr("Dimensione del carattere"), tr("Nella griglia di un gruppo si stringe da sola"), |ui| {
+                if ui.button("+").clicked() {
+                    s.font_size = (s.font_size + 1.0).min(40.0);
+                }
+                ui.add(DragValue::new(&mut s.font_size).range(7.0..=40.0).speed(0.1).max_decimals(1));
+                if ui.button("−").clicked() {
+                    s.font_size = (s.font_size - 1.0).max(7.0);
+                }
+            });
+            sheet.check(ui, &mut s.tint, tr("Colora il testo"), tr("Indirizzi IP e MAC, interfacce, percorsi, esiti ed errori"));
         });
-        row(ui, p, tr("Colori del terminale"), tr("Quello di Duck segue il tema"), |ui| {
-            let auto = tr("Duck, segue il tema");
-            // Il nome salvato è quello italiano: a cambiare è solo come si legge.
-            let shown = |n: &str| match n {
-                "Duck scuro" => tr("Duck scuro").to_string(),
-                "Duck chiaro" => tr("Duck chiaro").to_string(),
-                _ => n.to_string(),
-            };
-            let now = if s.scheme.is_empty() { auto.to_string() } else { shown(&s.scheme) };
-            ComboBox::from_id_salt("schema").width(220.0).height(380.0).selected_text(now).show_ui(ui, |ui| {
-                ui.selectable_value(&mut s.scheme, String::new(), auto);
-                for x in schemes::all() {
-                    ui.horizontal(|ui| {
-                        swatch(ui, x);
-                        ui.selectable_value(&mut s.scheme, x.name.clone(), shown(&x.name));
+        sheet.card(ui, tr("Suoni"), |ui, sheet| {
+            sheet.check(ui, &mut s.sounds, tr("Gocce d'acqua"), tr("Una goccia d'acqua quando si apre una scheda e quando ci si collega"));
+        });
+    }
+
+    fn shell_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet) {
+        let s = &mut self.set;
+        sheet.card(ui, "", |ui, sheet| {
+            let shells = local::shells();
+            if shells.len() > 1 {
+                sheet.row(ui, tr("Shell locale"), tr("Vale per le prossime che si aprono"), |ui| {
+                    let auto = tf!("La più veloce ({})", shells[0].0);
+                    let now = shells.iter().find(|x| x.1 == s.shell).map_or_else(|| auto.clone(), |x| x.0.clone());
+                    ComboBox::from_id_salt("shell").width(220.0).selected_text(now).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut s.shell, String::new(), auto);
+                        for (name, command) in shells {
+                            ui.selectable_value(&mut s.shell, command.clone(), name);
+                        }
+                    });
+                });
+            }
+            sheet.check(ui, &mut s.dress, tr("Prompt e file con le icone"), tr("Nelle shell di questo computer, dalla prossima che si apre. I tuoi file di configurazione restano come sono"));
+        });
+        sheet.card(ui, tr("Storico"), |ui, sheet| {
+            sheet.row(ui, tr("Righe di storico"), tr("Quante righe si possono scorrere all'indietro, nelle prossime sessioni"), |ui| {
+                ui.add(DragValue::new(&mut s.scrollback).range(0..=200_000).speed(100));
+            });
+        });
+    }
+
+    fn hint_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
+        let empty = self.hist.is_empty();
+        let s = &mut self.set;
+        sheet.card(ui, "", |ui, sheet| {
+            sheet.check(ui, &mut s.suggest, tr("Suggerisci i comandi già usati"), tr("Freccia destra o un clic accettano. Un comando che comincia con uno spazio non si ricorda"));
+            sheet.row(ui, tr("Comandi ricordati"), tr("Cifrati nella cassaforte; a cassaforte chiusa non si scrivono"), |ui| {
+                if ui.add_enabled(!empty, egui::Button::new(tr("Dimentica tutti"))).clicked() {
+                    *act = Some(Do::Forget);
+                }
+            });
+        });
+    }
+
+    fn connect_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
+        sheet.card(ui, tr("Nuova"), |ui, sheet| {
+            sheet.put(ui, tr("Nuova connessione"), tr("Con i dati da scrivere, e da salvare se serve"), true, |ui| {
+                for k in Kind::ALL.iter().filter(|k| **k != Kind::Local) {
+                    if ui.button(if *k == Kind::Raw { tr("TCP grezzo") } else { k.label() }).clicked() {
+                        *act = Some(Do::Tab(Deed::New(*k)));
+                    }
+                }
+            });
+            sheet.put(ui, tr("Shell locale"), tr("Si apre subito, su questo computer"), true, |ui| {
+                let shells = local::shells();
+                if shells.is_empty() && ui.button(tr("Apri")).clicked() {
+                    *act = Some(Do::Tab(Deed::Open(Profile::of(Kind::Local))));
+                }
+                for (n, (name, command)) in shells.iter().enumerate() {
+                    if ui.button(name).clicked() {
+                        // La prima è quella scelta in «Shell locale».
+                        let command = if n == 0 { String::new() } else { command.clone() };
+                        *act = Some(Do::Tab(Deed::Open(Profile { command, ..Profile::of(Kind::Local) })));
+                    }
+                }
+            });
+        });
+        let all = self.profiles();
+        if !all.is_empty() {
+            sheet.card(ui, tr("Connessioni salvate"), |ui, sheet| {
+                for q in all {
+                    let place = match q.kind {
+                        Kind::Local => &q.command,
+                        Kind::Serial => &q.device,
+                        _ => &q.host,
+                    };
+                    let note = format!("{} · {}", q.kind.label(), super::panes::cut(place, 48));
+                    sheet.row(ui, &q.name.clone(), &note, |ui| {
+                        if ui.button(tr("Apri")).clicked() {
+                            *act = Some(Do::Tab(Deed::Open(q)));
+                        }
                     });
                 }
             });
-            swatch(ui, &schemes::pick(&s.scheme, ui.visuals().dark_mode));
-        });
-        row(ui, p, tr("Dimensione del carattere"), tr("Nella griglia di un gruppo si stringe da sola"), |ui| {
-            if ui.button("+").clicked() {
-                s.font_size = (s.font_size + 1.0).min(40.0);
-            }
-            ui.add(DragValue::new(&mut s.font_size).range(7.0..=40.0).speed(0.1).max_decimals(1));
-            if ui.button("−").clicked() {
-                s.font_size = (s.font_size - 1.0).max(7.0);
-            }
-        });
-        check(ui, p, &mut s.sounds, tr("Suoni"), tr("Una goccia d'acqua quando si apre una scheda e quando ci si collega"));
-        check(ui, p, &mut s.tint, tr("Colora il testo"), tr("Indirizzi IP e MAC, interfacce, percorsi, esiti ed errori"));
+        }
     }
 
-    fn behaviour(&mut self, ui: &mut Ui, p: &Palette, act: &mut Option<Do>) {
-        let empty = self.hist.is_empty();
-        let s = &mut self.set;
-        title(ui, p, tr("Terminale"));
-        let shells = local::shells();
-        if shells.len() > 1 {
-            row(ui, p, tr("Shell locale"), tr("Vale per le prossime che si aprono"), |ui| {
-                let auto = tf!("La più veloce ({})", shells[0].0);
-                let now = shells.iter().find(|x| x.1 == s.shell).map_or_else(|| auto.clone(), |x| x.0.clone());
-                ComboBox::from_id_salt("shell").width(220.0).selected_text(now).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut s.shell, String::new(), auto);
-                    for (name, command) in shells {
-                        ui.selectable_value(&mut s.shell, command.clone(), name);
-                    }
-                });
+    fn group_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
+        let groups = self.groups();
+        if !groups.is_empty() {
+            sheet.card(ui, tr("Gruppi"), |ui, sheet| {
+                for g in groups {
+                    let (live, off) = self.group_state(&g);
+                    let new = self.unopened(&g).len();
+                    sheet.put(ui, &g, &tf!("Aperte {} · chiuse {}", live, off + new), false, |ui| {
+                        if ui.button(tr("Icona…")).clicked() {
+                            *act = Some(Do::Icon(Whose::Group(g.clone())));
+                        }
+                        if ui.button(tr("Shell comune")).clicked() {
+                            *act = Some(Do::Tab(Deed::Common(g.clone())));
+                        }
+                        if live > 0 && ui.button(tr("Disconnetti")).clicked() {
+                            *act = Some(Do::Tab(Deed::Disconnect(g.clone())));
+                        }
+                        if off + new > 0 && ui.button(if off > 0 { tr("Ricollega") } else { tr("Apri") }).clicked() {
+                            *act = Some(Do::Tab(Deed::Gather(g.clone())));
+                        }
+                    });
+                }
             });
         }
-        check(ui, p, &mut s.dress, tr("Prompt e file con le icone"), tr("Nelle shell di questo computer, dalla prossima che si apre. I tuoi file di configurazione restano come sono"));
-        row(ui, p, tr("Righe di storico"), tr("Quante righe si possono scorrere all'indietro, nelle prossime sessioni"), |ui| {
-            ui.add(DragValue::new(&mut s.scrollback).range(0..=200_000).speed(100));
-        });
-        check(ui, p, &mut s.suggest, tr("Suggerisci i comandi già usati"), tr("Freccia destra o un clic accettano. Un comando che comincia con uno spazio non si ricorda"));
-        row(ui, p, tr("Comandi ricordati"), tr("Cifrati nella cassaforte; a cassaforte chiusa non si scrivono"), |ui| {
-            if ui.add_enabled(!empty, egui::Button::new(tr("Dimentica tutti"))).clicked() {
-                *act = Some(Do::Forget);
+        sheet.card(ui, tr("Sessioni aperte"), |ui, sheet| {
+            sheet.row(ui, tr("Shell comune su tutte le sessioni aperte"), "", |ui| {
+                if ui.button(tr("Apri")).clicked() {
+                    *act = Some(Do::Tab(Deed::Common(String::new())));
+                }
+            });
+            if let Some(Tab { id, page: Page::Term(t) }) = self.tabs.get(self.active) {
+                sheet.row(ui, tr("Metti questa sessione in un gruppo…"), &t.s.profile.title(), |ui| {
+                    if ui.button(tr("Scegli…")).clicked() {
+                        *act = Some(Do::Gather(*id));
+                    }
+                });
             }
         });
-        title(ui, p, tr("Gruppi"));
-        check(ui, p, &mut s.grid, tr("Apri i gruppi a griglia"), tr("Tutte le console in una finestra, con la shell comune sotto"));
-        title(ui, p, tr("Copia e incolla"));
-        check(ui, p, &mut s.copy_on_select, tr("Selezionare copia"), "");
-        check(ui, p, &mut s.right_click_paste, tr("Il clic destro incolla"), "");
-        check(ui, p, &mut s.warn_multiline_paste, tr("Chiedi prima di incollare più righe"), tr("Ogni riga incollata viene eseguita"));
     }
 
-    fn vault_rows(&mut self, ui: &mut Ui, p: &Palette, act: &mut Option<Do>) {
-        title(ui, p, tr("Cassaforte"));
+    /// Sulla sessione che sta sotto alle impostazioni.
+    fn edit_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
+        let Some(Tab { id, page: Page::Term(t) }) = self.tabs.get(self.active) else { return };
+        sheet.card(ui, &t.s.profile.title(), |ui, sheet| {
+            for (e, name, keys) in Edit::list() {
+                sheet.row(ui, name, &keys, |ui| {
+                    if ui.button(tr("Esegui")).clicked() {
+                        *act = Some(Do::Tab(Deed::Edit(*id, e)));
+                    }
+                });
+            }
+        });
+    }
+
+    fn vault_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
+        let p = sheet.p;
         match &self.safe {
-            Safe::None => row(ui, p, tr("Non c'è ancora"), tr("Serve per salvare le connessioni, cifrate con una password"), |ui| {
+            Safe::None => sheet.row(ui, tr("Non c'è ancora"), tr("Serve per salvare le connessioni, cifrate con una password"), |ui| {
                 if duck::primary(ui, p, tr("Crea")).clicked() {
                     *act = Some(Do::Create);
                 }
             }),
-            Safe::Working(_) => row(ui, p, tr("Un momento…"), "", |ui| drop(ui.spinner())),
+            Safe::Working(_) => sheet.row(ui, tr("Un momento…"), "", |ui| drop(ui.spinner())),
             Safe::Locked => {
                 let error = self.unlock_error.clone().unwrap_or_default();
-                row(ui, p, tr("Chiusa"), &error, |ui| {
+                sheet.row(ui, tr("Chiusa"), &error, |ui| {
                     let go = duck::primary(ui, p, tr("Sblocca")).clicked();
                     let r = ui.add(TextEdit::singleline(&mut self.unlock).password(true).hint_text(tr("Password")).desired_width(180.0));
                     if go || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
@@ -306,7 +864,7 @@ impl App {
             }
             Safe::Open(v) => {
                 let n = v.data.profiles.len();
-                row(ui, p, tr("Aperta"), &tf!("Connessioni salvate: {}. ML-KEM-1024 e X25519, password con Argon2id", n), |ui| {
+                sheet.row(ui, tr("Aperta"), &tf!("Connessioni salvate: {}. ML-KEM-1024 e X25519, password con Argon2id", n), |ui| {
                     if ui.button(tr("Chiudi")).clicked() {
                         *act = Some(Do::Lock);
                     }
@@ -315,12 +873,27 @@ impl App {
                     }
                 });
                 #[cfg(not(target_os = "android"))]
-                row(ui, p, tr("Importa da ~/.ssh/config"), tr("Aggiunge gli host che non ci sono già"), |ui| {
+                sheet.row(ui, tr("Importa da ~/.ssh/config"), tr("Aggiunge gli host che non ci sono già"), |ui| {
                     if ui.button(tr("Importa")).clicked() {
                         *act = Some(Do::Import);
                     }
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_ignores_accents_and_prefers_names() {
+        let h = |section, name: &str, note: &str| Hit { section, name: name.into(), note: note.into() };
+        let all = || vec![h(SHELL, "Righe", "quante velocità"), h(LOOK, "Più velocità", ""), h(EDIT, "Altro", "")];
+        let names = |w: &str| matches(all(), w).into_iter().map(|h| h.name).collect::<Vec<_>>();
+        assert_eq!(names("VELOCITA"), ["Più velocità", "Righe"]);
+        assert_eq!(names("velocita quante"), ["Righe"]);
+        assert!(names("niente").is_empty());
     }
 }

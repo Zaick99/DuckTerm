@@ -30,6 +30,13 @@ impl Win {
 }
 
 /// Le scelte sulla cornice, da fare quando la finestra nasce.
+/// Dice al sistema se la finestra è piena o lascia vedere dietro.
+pub fn glass(ctx: &egui::Context) {
+    if !cfg!(target_os = "android") {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Transparent(crate::duck::cover() < 1.0));
+    }
+}
+
 pub fn undecorated(v: egui::ViewportBuilder) -> egui::ViewportBuilder {
     if cfg!(target_os = "macos") {
         v.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false)

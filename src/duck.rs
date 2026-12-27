@@ -1,6 +1,9 @@
 //! La grafica: nero, o bianco, e un solo accento, l'arancio Duck. Tasti arrotondati, nessuna ombra,
 //! pochi filetti; ciò che è attivo ha un filo di luce.
 
+use std::sync::atomic::{AtomicU8, Ordering};
+
+use crate::motion;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Margin, Response, RichText, Sense, Stroke, TextStyle, Theme, Ui, Vec2, vec2,
 };
@@ -19,6 +22,8 @@ pub struct Palette {
     pub label: Color32,
     pub label_2: Color32,
     pub label_3: Color32,
+    /// Lo sfondo pieno, anche con la finestra trasparente: per ciò che copre altro.
+    pub solid: Color32,
     pub bg_content: Color32,
     pub bg_sidebar: Color32,
     pub bg_toolbar: Color32,
@@ -52,6 +57,7 @@ pub fn palette(dark: bool) -> Palette {
             label: rgb(0xF2F2F2),
             label_2: rgb(0xA0A0A0),
             label_3: rgb(0x7A7A7A),
+            solid: rgb(0x000000),
             bg_content: rgb(0x000000),
             bg_sidebar: rgb(0x000000),
             bg_toolbar: rgb(0x000000),
@@ -75,6 +81,7 @@ pub fn palette(dark: bool) -> Palette {
             label: rgb(0x0A0A0A),
             label_2: rgb(0x595959),
             label_3: rgb(0x767676),
+            solid: rgb(0xFFFFFF),
             bg_content: rgb(0xFFFFFF),
             bg_sidebar: rgb(0xFFFFFF),
             bg_toolbar: rgb(0xFFFFFF),
@@ -88,6 +95,41 @@ pub fn palette(dark: bool) -> Palette {
             red: rgb(0xE0244F),
         }
     }
+}
+
+/// Quanto è trasparente la finestra, in centesimi.
+static GLASS: AtomicU8 = AtomicU8::new(0);
+
+/// Oltre, il testo non si leggerebbe più.
+pub const CLEAREST: u8 = 50;
+
+pub fn set_glass(percent: u8) {
+    GLASS.store(percent.min(CLEAREST), Ordering::Relaxed);
+}
+
+/// Quanto copre lo sfondo, da 0 a 1. Lo stende una volta sola `clear_color`, sotto a tutto.
+pub fn cover() -> f32 {
+    1.0 - f32::from(GLASS.load(Ordering::Relaxed)) / 100.0
+}
+
+/// Lo sfondo di un terminale. Trasparente e dello stesso colore della finestra: sotto c'è già.
+pub fn ground(ui: &Ui, bg: Color32) -> Color32 {
+    match cover() {
+        k if k >= 1.0 => bg,
+        _ if bg == ui.visuals().panel_fill => Color32::TRANSPARENT,
+        k => bg.gamma_multiply(k),
+    }
+}
+
+/// I colori della finestra: se è trasparente gli sfondi non si dipingono, c'è già quello di `clear_color`.
+pub fn window_palette(dark: bool) -> Palette {
+    let mut p = palette(dark);
+    if cover() < 1.0 {
+        for c in [&mut p.bg_content, &mut p.bg_sidebar, &mut p.bg_toolbar] {
+            *c = Color32::TRANSPARENT;
+        }
+    }
+    p
 }
 
 pub const CONTROL: CornerRadius = CornerRadius::same(4);
@@ -241,12 +283,11 @@ fn fade(ui: &Ui, r: egui::Rect, radius: f32, top: Color32, bottom: Color32) {
     ui.painter().add(m);
 }
 
-/// Una scheda: quella attiva sfuma verso il basso nel suo colore, con un filo acceso.
+/// Una scheda: quella attiva sfuma appena nel suo colore, con la sola linea sotto.
 pub fn lit(ui: &Ui, p: &Palette, r: egui::Rect, tone: Color32, on: bool, hover: bool) {
     const ROUND: f32 = 3.0;
     if on {
-        fade(ui, r, ROUND, alpha(tone, 0x08), alpha(tone, 0x48));
-        ui.painter().rect_stroke(r, ROUND, Stroke::new(1.0_f32, alpha(tone, 0x58)), egui::StrokeKind::Inside);
+        fade(ui, r, ROUND, alpha(tone, 0x00), alpha(tone, 0x2C));
         let line = egui::Rect::from_min_max(r.left_bottom() + vec2(ROUND + 2.0, -2.0), r.right_bottom() - vec2(ROUND + 2.0, 0.0));
         ui.painter().rect_filled(line, 1, tone);
     } else if hover {
@@ -316,20 +357,29 @@ pub fn fold(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
         ui.painter().rect_filled(r, ROW, if resp.hovered() { p.bg_hover } else { p.bg_field_alt });
     }
     let c = if open { p.accent } else { p.label_2 };
-    ui.painter().text(r.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, label, FontId::proportional(13.0), p.label);
+    ui.painter().text(r.left_center() + vec2(ui.spacing().button_padding.x, 0.0), Align2::LEFT_CENTER, label, FontId::proportional(13.0), p.label);
     let at = r.right_center() - vec2(14.0, 0.0);
-    let turn = ui.ctx().animate_bool_with_time(me, open, 0.12);
+    let turn = motion::slide(ui.ctx(), me.with("aperta"), if open { 1.0 } else { 0.0 }, if open { 1.0 } else { 0.0 }, 0.22, motion::out);
     let v = |x: f32, y: f32| at + egui::emath::Rot2::from_angle(turn * std::f32::consts::FRAC_PI_2) * vec2(x, y);
     ui.painter().line(vec![v(-2.0, -4.0), v(2.0, 0.0), v(-2.0, 4.0)], Stroke::new(1.5_f32, c));
-    if open {
-        ui.push_id(me, |ui| {
-            let body = egui::Frame::new().inner_margin(Margin { left: 12, ..Margin::ZERO }).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                add(ui);
-            });
-            let r = body.response.rect;
-            ui.painter().vline(r.left() + 5.0, (r.top() + 3.0)..=(r.bottom() - 3.0), Stroke::new(1.0_f32, p.separator));
+    if turn > 0.0 {
+        // Aprendosi si scopre dall'alto: la voce sotto scende insieme al bordo.
+        let tall = me.with("alta");
+        let room = ui.available_rect_before_wrap();
+        let mut inner = ui.new_child(egui::UiBuilder::new().id_salt(me).max_rect(room));
+        if turn < 1.0 {
+            let seen = ui.data(|d| d.get_temp::<f32>(tall)).unwrap_or(0.0) * turn;
+            inner.set_clip_rect(egui::Rect::from_min_size(room.min, vec2(room.width(), seen)).intersect(ui.clip_rect()));
+            inner.set_opacity(turn);
+        }
+        let body = egui::Frame::new().inner_margin(Margin { left: 12, ..Margin::ZERO }).show(&mut inner, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui);
         });
+        let r = body.response.rect;
+        inner.painter().vline(r.left() + 5.0, (r.top() + 3.0)..=(r.bottom() - 3.0), Stroke::new(1.0_f32, p.separator));
+        ui.data_mut(|d| d.insert_temp(tall, r.height()));
+        ui.allocate_space(vec2(r.width(), r.height() * turn));
     }
 }
 
@@ -355,7 +405,7 @@ pub fn pills(ui: &mut Ui, p: &Palette, labels: &[&str], chosen: &mut usize) -> b
     let (rect, _) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::hover());
     ui.painter().rect_filled(rect, FIELD, p.bg_field_alt);
     let id = ui.scope_id().with("pill");
-    let at = ui.ctx().animate_value_with_time(id, *chosen as f32, 0.2);
+    let at = motion::slide(ui.ctx(), id, *chosen as f32, *chosen as f32, 0.34, motion::back);
     let pill = egui::Rect::from_min_size(rect.min + vec2(at * step, 0.0), vec2(step, HEIGHT));
     ui.painter().rect_filled(pill, FIELD, p.accent);
     let mut changed = false;

@@ -7,7 +7,7 @@ use crate::lang::tr;
 use crate::tf;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
@@ -76,7 +76,9 @@ pub struct Shared {
     remote: Mutex<Option<Arc<Remote>>>,
     moves: Mutex<Vec<Arc<Move>>>,
     /// Il processo della shell locale.
-    pub pid: OnceLock<u32>,
+    pub pid: Mutex<Option<u32>>,
+    /// La cartella che ha detto il prompt, dove il sistema non la sa dire.
+    said: Mutex<Option<std::path::PathBuf>>,
     /// L'accesso è stato rifiutato: riprovare da soli bloccherebbe l'account.
     refused: AtomicBool,
     journal: Mutex<Option<Journal>>,
@@ -167,6 +169,22 @@ impl Shared {
     pub fn set_remote(&self, r: Option<Arc<Remote>>) {
         *lock(&self.remote) = r;
         self.notify();
+    }
+    /// La cartella in cui sta la shell locale.
+    pub fn folder(&self) -> Option<std::path::PathBuf> {
+        (*lock(&self.pid)).and_then(crate::files::folder_of).or_else(|| lock(&self.said).clone())
+    }
+    /// Il percorso scritto sopra il prompt, con `~` per la cartella personale.
+    pub fn say_folder(&self, text: &str) {
+        let home = crate::files::here::home();
+        let p = match text.strip_prefix('~') {
+            Some(r) => home.join(r.trim_start_matches(['/', '\\'])),
+            None => text.into(),
+        };
+        let mut s = lock(&self.said);
+        if s.as_ref() != Some(&p) && p.is_absolute() && p.is_dir() {
+            *s = Some(p);
+        }
     }
     pub fn moving(&self, m: Arc<Move>) {
         lock(&self.moves).push(m);
@@ -361,7 +379,8 @@ pub fn new(ctx: &egui::Context, scrollback: usize, scheme: Arc<Scheme>) -> (Scre
         capture: Mutex::new(None),
         remote: Mutex::new(None),
         moves: Mutex::default(),
-        pid: OnceLock::new(),
+        pid: Mutex::default(),
+        said: Mutex::default(),
         refused: AtomicBool::new(false),
         journal: Mutex::new(None),
         writing: AtomicBool::new(false),

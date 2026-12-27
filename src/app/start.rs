@@ -71,7 +71,7 @@ impl App {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(112.0), Sense::hover());
             egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, r);
             ui.add_space(6.0);
-            ui.label(RichText::new("DuckTerm").size(20.0));
+            duck::wordmark(ui, p, 30.0);
             if matches!(self.safe, Safe::Working(_)) {
                 ui.add_space(14.0);
                 ui.spinner();

@@ -21,7 +21,8 @@ pub struct Sight {
 }
 
 pub enum Place {
-    Here(u32),
+    /// La cartella in cui sta la shell.
+    Here(PathBuf),
     There(Arc<Remote>),
 }
 
@@ -86,10 +87,7 @@ impl Place {
     /// La cartella della shell e quella personale.
     async fn start(&self) -> Option<(String, String)> {
         match self {
-            Self::Here(pid) => {
-                let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
-                Some((crate::files::folder_of(*pid)?.to_string_lossy().into_owned(), home))
-            }
+            Self::Here(cwd) => Some((cwd.to_string_lossy().into_owned(), crate::files::here::home().to_string_lossy().into_owned())),
             Self::There(r) => r.places().await,
         }
     }

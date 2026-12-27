@@ -70,7 +70,9 @@ fn spawn(
     }
     let pty = tty::new(&opt, size, 0).map_err(|e| tf!("Shell non avviata: {}", e))?;
     #[cfg(unix)]
-    let _ = proxy.0.pid.set(pty.child().id());
+    {
+        *crate::term::lock(&proxy.0.pid) = Some(pty.child().id());
+    }
     let pty = Tap { pty, shared: proxy.0.clone() };
     let l = EventLoop::new(screen, proxy, pty, true, false).map_err(|e| e.to_string())?;
     let tx = l.channel();

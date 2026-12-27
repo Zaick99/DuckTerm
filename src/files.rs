@@ -298,17 +298,35 @@ pub struct Shelf {
     last: u64,
 }
 
-/// Una cartella remota aperta. Ogni operazione torna subito; l'esito si vede in `shelf`.
+/// Di chi sono i file: di una macchina collegata, o di questo computer.
+#[derive(Clone)]
+pub enum Machine {
+    There(Arc<Remote>),
+    /// Nella cartella in cui sta la sua shell.
+    Here(Arc<Shared>),
+}
+
+impl Machine {
+    pub fn same(&self, o: &Self) -> bool {
+        match (self, o) {
+            (Self::There(a), Self::There(b)) => Arc::ptr_eq(a, b),
+            (Self::Here(a), Self::Here(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+/// Una cartella aperta. Ogni operazione torna subito; l'esito si vede in `shelf`.
 #[derive(Clone)]
 pub struct Browser {
-    pub remote: Arc<Remote>,
+    pub end: Machine,
     shared: Arc<Shared>,
     shelf: Arc<Mutex<Shelf>>,
 }
 
 impl Browser {
-    pub fn new(remote: Arc<Remote>, shared: Arc<Shared>) -> Self {
-        Self { remote, shared, shelf: Arc::default() }
+    pub fn new(end: Machine, shared: Arc<Shared>) -> Self {
+        Self { end, shared, shelf: Arc::default() }
     }
 
     pub fn shelf<R>(&self, f: impl FnOnce(&Shelf) -> R) -> R {
@@ -316,10 +334,7 @@ impl Browser {
     }
 
     /// Fa qualcosa e poi rilegge la cartella. `None`: quella della shell.
-    fn act<F>(&self, to: Option<String>, work: impl FnOnce(Arc<Sftp>) -> F + Send + 'static)
-    where
-        F: Future<Output = Res<()>> + Send,
-    {
+    fn act(&self, to: Option<String>, job: Job) {
         let me = self.clone();
         let turn = {
             let mut s = lock(&self.shelf);
@@ -328,32 +343,13 @@ impl Browser {
             s.last
         };
         runtime().spawn(async move {
-            let r = async {
-                let spot = async || match &to {
-                    Some(p) => {
-                        let s = me.remote.sftp().await?;
-                        let p = real(&s, p).await.map_err(|e| (e, s.lost()));
-                        Ok::<_, String>((s, p))
-                    }
-                    None => {
-                        let p = me.remote.cwd().await?;
-                        Ok((me.remote.sftp().await?, Ok(p)))
-                    }
-                };
-                // Un canale morto si riapre e si riprova, una volta.
-                let (s, path) = match spot().await? {
-                    (_, Err((_, true))) => spot().await?,
-                    x => x,
-                };
-                let path = path.map_err(|e| e.0)?;
-                let done = work(s.clone()).await;
-                let l = match list(&s, &path).await {
-                    Err(_) if s.lost() => list(&me.remote.sftp().await?, &path).await?,
-                    l => l?,
-                };
-                Ok::<_, String>((path, l, done.err()))
-            }
-            .await;
+            let r = match &me.end {
+                Machine::There(r) => r.browse(to, job).await,
+                Machine::Here(s) => {
+                    let cwd = s.folder();
+                    tokio::task::spawn_blocking(move || here::browse(cwd, to, job)).await.unwrap_or_else(|e| Err(e.to_string()))
+                }
+            };
             {
                 let mut s = lock(&me.shelf);
                 if s.last != turn {
@@ -373,7 +369,7 @@ impl Browser {
     }
 
     pub fn go(&self, to: Option<String>) {
-        self.act(to, |_| async { Ok(()) });
+        self.act(to, Job::Look);
     }
 
     pub fn refresh(&self) {
@@ -385,16 +381,69 @@ impl Browser {
     }
 
     pub fn mkdir(&self, path: String) {
-        self.act(self.here(), |s| async move {
-            rooted(&path)?;
-            s.raw.mkdir(path.clone(), FileAttributes::empty()).await.map(drop).map_err(|e| format!("{path}: {}", s.why(e)))
-        });
+        self.act(self.here(), Job::Make(path));
     }
 
     /// Sposta o rinomina. Un nome già preso è un errore, non una sostituzione: non tutti i server
     /// lo rifiutano da soli.
     pub fn rename(&self, pairs: Vec<(String, String)>) {
-        self.act(self.here(), |s| async move {
+        self.act(self.here(), Job::Rename(pairs));
+    }
+
+    /// Le cartelle con tutto il contenuto; i collegamenti si tolgono senza seguirli. `dir` è quella
+    /// in cui si è scelto: intanto se ne può essere aperta un'altra.
+    pub fn remove(&self, dir: String, entries: Vec<Entry>) {
+        self.act(self.here(), Job::Remove(dir, entries));
+    }
+}
+
+/// Cosa fare prima di rileggere la cartella.
+enum Job {
+    Look,
+    Make(String),
+    Rename(Vec<(String, String)>),
+    Remove(String, Vec<Entry>),
+}
+
+/// La cartella che si vede, ciò che contiene, e cosa non è riuscito.
+type Look = (String, Vec<Entry>, Option<String>);
+
+impl Remote {
+    async fn browse(&self, to: Option<String>, job: Job) -> Res<Look> {
+        let spot = async || match &to {
+            Some(p) => {
+                let s = self.sftp().await?;
+                let p = real(&s, p).await.map_err(|e| (e, s.lost()));
+                Ok::<_, String>((s, p))
+            }
+            None => {
+                let p = self.cwd().await?;
+                Ok((self.sftp().await?, Ok(p)))
+            }
+        };
+        // Un canale morto si riapre e si riprova, una volta.
+        let (s, path) = match spot().await? {
+            (_, Err((_, true))) => spot().await?,
+            x => x,
+        };
+        let path = path.map_err(|e| e.0)?;
+        let done = work(&s, job).await;
+        let l = match list(&s, &path).await {
+            Err(_) if s.lost() => list(&self.sftp().await?, &path).await?,
+            l => l?,
+        };
+        Ok((path, l, done.err()))
+    }
+}
+
+async fn work(s: &Arc<Sftp>, job: Job) -> Res<()> {
+    match job {
+        Job::Look => {}
+        Job::Make(path) => {
+            rooted(&path)?;
+            s.raw.mkdir(path.clone(), FileAttributes::empty()).await.map_err(|e| format!("{path}: {}", s.why(e)))?;
+        }
+        Job::Rename(pairs) => {
             for (a, b) in pairs {
                 rooted(&a)?;
                 rooted(&b)?;
@@ -404,14 +453,8 @@ impl Browser {
                 }
                 s.raw.rename(a.clone(), b).await.map_err(|e| format!("{a}: {}", s.why(e)))?;
             }
-            Ok(())
-        });
-    }
-
-    /// Le cartelle con tutto il contenuto; i collegamenti si tolgono senza seguirli. `dir` è quella
-    /// in cui si è scelto: intanto se ne può essere aperta un'altra.
-    pub fn remove(&self, dir: String, entries: Vec<Entry>) {
-        self.act(self.here(), |s| async move {
+        }
+        Job::Remove(dir, entries) => {
             rooted(&dir)?;
             let mut todo: Vec<(String, bool, bool)> = entries.into_iter().map(|e| (join(&dir, &e.name), e.dir && !e.link, false)).collect();
             while let Some((path, dir, emptied)) = todo.pop() {
@@ -420,15 +463,164 @@ impl Browser {
                 } else if emptied {
                     s.raw.rmdir(path.clone()).await
                 } else {
-                    let inside = list(&s, &path).await?;
+                    let inside = list(s, &path).await?;
                     todo.push((path.clone(), true, true));
                     todo.extend(inside.into_iter().map(|e| (join(&path, &e.name), e.dir && !e.link, false)));
                     continue;
                 };
                 r.map_err(|e| format!("{path}: {}", s.why(e)))?;
             }
-            Ok(())
-        });
+        }
+    }
+    Ok(())
+}
+
+/// Lo stesso, sul disco di questo computer. I percorsi hanno la forma di quelli remoti, anche su
+/// Windows: `/C:/Users`, e `/` elenca i dischi.
+pub mod here {
+    use super::*;
+
+    fn to_windows(p: &str) -> String {
+        let p = if p.starts_with("//") { p } else { p.trim_start_matches('/') };
+        let p = p.replace('/', "\\");
+        // `C:` da solo sarebbe la cartella corrente di quel disco.
+        if p.len() == 2 && p.ends_with(':') { p + "\\" } else { p }
+    }
+
+    fn from_windows(p: &str) -> String {
+        let p = p.replace('\\', "/");
+        let p = match p.strip_prefix("//?/UNC/") {
+            Some(net) => format!("//{net}"),
+            None => p.strip_prefix("//?/").unwrap_or(&p).to_string(),
+        };
+        if p.as_bytes().get(1) == Some(&b':') { format!("/{}", p.trim_end_matches('/')) } else { p }
+    }
+
+    /// Il percorso come lo vuole il sistema.
+    pub fn native(p: &str) -> PathBuf {
+        if cfg!(windows) { to_windows(p).into() } else { p.into() }
+    }
+
+    fn common(p: &Path) -> String {
+        let p = p.to_string_lossy();
+        if cfg!(windows) { from_windows(&p) } else { p.into_owned() }
+    }
+
+    pub fn home() -> PathBuf {
+        std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map_or_else(|| "/".into(), PathBuf::from)
+    }
+
+    fn list(dir: &str) -> Res<Vec<Entry>> {
+        #[cfg(windows)]
+        if dir == "/" {
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn GetLogicalDrives() -> u32;
+            }
+            // SAFETY: nessun argomento, e torna una maschera di bit.
+            let on = unsafe { GetLogicalDrives() };
+            return Ok((0..26u8).filter(|i| on >> i & 1 == 1).map(|i| Entry { name: format!("{}:", (b'A' + i) as char), dir: true, link: false, size: 0, odd: false, mode: None, mtime: None }).collect());
+        }
+        let bad = |e: std::io::Error| format!("{dir}: {}", told(&e));
+        let mut out = vec![];
+        for e in std::fs::read_dir(native(dir)).map_err(bad)?.flatten() {
+            let Ok(own) = e.metadata() else { continue };
+            let link = own.file_type().is_symlink();
+            // Di un collegamento conta dove porta; se non porta da nessuna parte, è lui.
+            let d = if link { std::fs::metadata(e.path()).unwrap_or(own) } else { own };
+            out.push(Entry { name: e.file_name().to_string_lossy().into_owned(), dir: d.is_dir(), link, size: d.len(), odd: !d.is_dir() && !d.is_file(), mode: None, mtime: None });
+        }
+        out.sort_by_cached_key(|e| (!e.dir, e.name.to_lowercase()));
+        Ok(out)
+    }
+
+    fn work(job: Job) -> Res<()> {
+        let bad = |p: &str, e: std::io::Error| format!("{p}: {}", told(&e));
+        match job {
+            Job::Look => {}
+            Job::Make(p) => {
+                rooted(&p)?;
+                std::fs::create_dir(native(&p)).map_err(|e| bad(&p, e))?;
+            }
+            Job::Rename(pairs) => {
+                for (a, b) in pairs {
+                    rooted(&a)?;
+                    rooted(&b)?;
+                    if a.to_lowercase() != b.to_lowercase() && native(&b).symlink_metadata().is_ok() {
+                        return Err(tf!("{}: c'è già", b));
+                    }
+                    std::fs::rename(native(&a), native(&b)).map_err(|e| bad(&a, e))?;
+                }
+            }
+            Job::Remove(dir, entries) => {
+                rooted(&dir)?;
+                for e in entries {
+                    let p = join(&dir, &e.name);
+                    let at = native(&p);
+                    let r = if e.dir && !e.link {
+                        std::fs::remove_dir_all(&at)
+                    } else {
+                        // Su Windows un collegamento a una cartella si toglie come una cartella.
+                        std::fs::remove_file(&at).or_else(|x| if cfg!(windows) && e.link { std::fs::remove_dir(&at) } else { Err(x) })
+                    };
+                    r.map_err(|e| bad(&p, e))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn browse(cwd: Option<PathBuf>, to: Option<String>, job: Job) -> Res<Look> {
+        let cwd = cwd.unwrap_or_else(home);
+        let path = match to.as_deref() {
+            Some("/") => "/".to_string(),
+            Some(p) => {
+                // Scritto a mano può essere anche `~`, `..` o `C:\\Users`.
+                let at = match p.strip_prefix('~') {
+                    Some(r) if r.is_empty() || r.starts_with(['/', '\\']) => home().join(r.trim_start_matches(['/', '\\'])),
+                    _ if cfg!(windows) && !p.starts_with('/') => cwd.join(p),
+                    _ => cwd.join(native(p)),
+                };
+                common(&at.canonicalize().map_err(|e| format!("{p}: {}", told(&e)))?)
+            }
+            None => common(&cwd),
+        };
+        let done = work(job);
+        Ok((path.clone(), list(&path)?, done.err()))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn windows_paths_look_like_the_others() {
+            for (w, c) in [("C:\\", "/C:"), ("C:\\Users\\io", "/C:/Users/io"), ("\\\\nas\\foto", "//nas/foto")] {
+                assert_eq!((from_windows(w), to_windows(c)), (c.to_string(), w.to_string()));
+            }
+            assert_eq!(from_windows("\\\\?\\C:\\x"), "/C:/x");
+            assert_eq!(from_windows("\\\\?\\UNC\\nas\\foto"), "//nas/foto");
+            assert_eq!((parent("/C:/Users"), parent("/C:"), join("/", "C:")), ("/C:", "/", "/C:".to_string()));
+        }
+
+        #[test]
+        fn a_folder_of_this_computer() {
+            let dir = std::env::temp_dir().join(format!("duck-qui-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("sotto")).unwrap();
+            std::fs::write(dir.join("a.txt"), "x").unwrap();
+            let go = |to: Option<String>, job| browse(Some(dir.clone()), to, job).unwrap();
+            let names = |l: &[Entry]| l.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+            let (path, l, _) = go(Some(common(&dir)), Job::Look);
+            assert_eq!(names(&l), ["sotto", "a.txt"]);
+            let (_, l, e) = go(None, Job::Rename(vec![(join(&path, "a.txt"), join(&path, "sotto/b.txt"))]));
+            assert_eq!((names(&l), e), (vec!["sotto".to_string()], None));
+            let (_, _, e) = go(None, Job::Make(join(&path, "sotto")));
+            assert!(e.is_some());
+            let (_, l, e) = go(None, Job::Remove(path, l));
+            assert_eq!((l.len(), e), (0, None));
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 }
 
@@ -608,6 +800,16 @@ async fn tidy(m: &Move) {
 
 /// Comincia a copiare. Le domande e lo stato vanno alla sessione di `shared`.
 pub fn copy(shared: &Arc<Shared>, batch: u64, from: Vec<Spot>, to: Dest, answer: Answer) -> Arc<Move> {
+    start(shared, batch, from, to, answer, None)
+}
+
+/// Come `copy`, e poi toglie gli originali: solo a copia riuscita per intero, e solo ciò che si è
+/// copiato davvero. `after`: finita, comunque sia andata.
+pub fn shift(shared: &Arc<Shared>, batch: u64, from: Vec<Spot>, to: Dest, after: impl FnOnce() + Send + 'static) -> Arc<Move> {
+    start(shared, batch, from, to, Answer::default(), Some(Box::new(after)))
+}
+
+fn start(shared: &Arc<Shared>, batch: u64, from: Vec<Spot>, to: Dest, answer: Answer, shift: Option<Box<dyn FnOnce() + Send>>) -> Arc<Move> {
     let label = match from.as_slice() {
         [one] => one.name(),
         all => tf!("{} elementi", all.len()),
@@ -628,11 +830,14 @@ pub fn copy(shared: &Arc<Shared>, batch: u64, from: Vec<Spot>, to: Dest, answer:
     let (m2, shared) = (m.clone(), shared.clone());
     runtime().spawn(async move {
         let end = tokio::select! {
-            r = run(&m2, &shared, from, to, answer) => r.unwrap_or_else(End::Failed),
+            r = run(&m2, &shared, from, to, answer, shift.is_some()) => r.unwrap_or_else(End::Failed),
             _ = m2.stop.notified() => End::Stopped,
         };
         tidy(&m2).await;
         *lock(&m2.end) = Some((end, Instant::now()));
+        if let Some(f) = shift {
+            f();
+        }
         shared.notify();
     });
     m
@@ -648,7 +853,7 @@ struct Item {
     mtime: Option<u32>,
 }
 
-async fn run(m: &Move, shared: &Shared, from: Vec<Spot>, to: Dest, answer: Answer) -> Res<End> {
+async fn run(m: &Move, shared: &Shared, from: Vec<Spot>, to: Dest, answer: Answer, take: bool) -> Res<End> {
     let seen = Seen(Some(answer.vote.clone()));
     let mut ends: Vec<Arc<Sftp>> = vec![];
     if let Dest::There(r, _) = &to {
@@ -733,11 +938,95 @@ async fn run(m: &Move, shared: &Shared, from: Vec<Spot>, to: Dest, answer: Answe
             }
         }
     }
+    if take && bad.is_empty() {
+        // Non ci si ferma a metà: un originale potrebbe avere, per un attimo, un altro nome.
+        return Ok(match tokio::spawn(async move { drop_originals(&items, &to).await }).await.map_err(|e| e.to_string())? {
+            Ok(()) => End::Done,
+            Err(e) => End::Failed(tf!("Copiato, ma l'originale è rimasto: {}", e)),
+        });
+    }
     Ok(match bad.len() {
         0 => End::Done,
         1 if good == 0 => End::Failed(bad.remove(0)),
         n => End::Failed(tf!("Non copiati: {}", n) + "\n" + &bad.iter().take(12).cloned().collect::<Vec<_>>().join("\n") + if n > 12 { "\n…" } else { "" }),
     })
+}
+
+async fn drop_originals(items: &[Item], to: &Spot) -> Res<()> {
+    // Due sessioni possono essere la stessa macchina: se togliendo l'originale sparisse anche la
+    // copia, sarebbero la stessa cosa.
+    for i in items.iter().filter(|i| i.rel.len() == 1) {
+        let copy = at(to, &i.rel)?;
+        let aside = i.from.beside(&aside());
+        i.from.rename(&aside).await?;
+        let there = look(&copy).await;
+        aside.rename(&i.from).await?;
+        if there?.is_none() {
+            return Err(tr("è già lì").into());
+        }
+    }
+    // Prima i file, poi le cartelle dalla più interna: una che non si è svuotata resta.
+    for i in items.iter().filter(|i| !i.dir) {
+        if !i.from.same_as(i).await? {
+            return Err(tf!("«{}» intanto è cambiato", i.from.name()));
+        }
+        i.from.remove(false).await?;
+    }
+    let mut dirs: Vec<&Item> = items.iter().filter(|i| i.dir).collect();
+    dirs.sort_by_key(|i| std::cmp::Reverse(i.rel.len()));
+    for i in dirs {
+        i.from.remove(true).await?;
+    }
+    Ok(())
+}
+
+impl Spot {
+    fn beside(&self, name: &str) -> Spot {
+        match self {
+            Spot::Here(p) => Spot::Here(p.with_file_name(name)),
+            Spot::There(r, p) => Spot::There(r.clone(), join(parent(p), name)),
+        }
+    }
+
+    async fn rename(&self, to: &Spot) -> Res<()> {
+        match (self, to) {
+            (Spot::Here(a), Spot::Here(b)) => tokio::fs::rename(a, b).await.map_err(|e| format!("{}: {}", a.display(), told(&e))),
+            (Spot::There(r, a), Spot::There(_, b)) => {
+                let s = r.sftp().await?;
+                s.raw.rename(a.clone(), b.clone()).await.map(drop).map_err(|e| format!("{a}: {}", s.why(e)))
+            }
+            _ => unreachable!("sempre accanto a sé"),
+        }
+    }
+
+    async fn remove(&self, dir: bool) -> Res<()> {
+        match self {
+            Spot::Here(p) => if dir { tokio::fs::remove_dir(p).await } else { tokio::fs::remove_file(p).await }.map_err(|e| format!("{}: {}", p.display(), told(&e))),
+            Spot::There(r, p) => {
+                let s = r.sftp().await?;
+                if dir { s.raw.rmdir(p.clone()).await } else { s.raw.remove(p.clone()).await }.map(drop).map_err(|e| format!("{p}: {}", s.why(e)))
+            }
+        }
+    }
+
+    /// È ancora quello che si è copiato? Di un collegamento conta solo la grandezza di dove porta.
+    async fn same_as(&self, i: &Item) -> Res<bool> {
+        let secs = |t: std::io::Result<std::time::SystemTime>| t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|t| t.as_secs() as u32);
+        let (size, mtime, link) = match self {
+            Spot::Here(p) => {
+                let bad = |e: std::io::Error| format!("{}: {}", p.display(), told(&e));
+                let d = tokio::fs::metadata(p).await.map_err(bad)?;
+                (Some(d.len()), secs(d.modified()), tokio::fs::symlink_metadata(p).await.map_err(bad)?.is_symlink())
+            }
+            Spot::There(r, p) => {
+                let s = r.sftp().await?;
+                let bad = |e| format!("{p}: {}", s.why(e));
+                let a = s.raw.stat(p.clone()).await.map_err(bad)?.attrs;
+                (a.size, a.mtime, s.raw.lstat(p.clone()).await.map_err(bad)?.attrs.file_type().is_symlink())
+            }
+        };
+        Ok(size.is_none_or(|n| n == i.size) && (link || i.mtime.is_none() || mtime == i.mtime))
+    }
 }
 
 /// `x.txt`, `x (2).txt`, `x (3).txt`…

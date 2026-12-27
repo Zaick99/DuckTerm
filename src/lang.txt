@@ -3812,3 +3812,59 @@ Versión {}
 Version {}
 Version {}
 Versão {}
+
+Spariscono da questo computer, le cartelle con tutto il contenuto. Non passano dal cestino.
+They disappear from this computer, folders with everything inside. They do not go to the trash.
+Desaparecen de este ordenador, las carpetas con todo su contenido. No pasan por la papelera.
+Ils disparaissent de cet ordinateur, les dossiers avec tout leur contenu. Ils ne passent pas par la corbeille.
+Sie verschwinden von diesem Computer, Ordner mit dem gesamten Inhalt. Sie landen nicht im Papierkorb.
+Desaparecem deste computador, as pastas com todo o conteúdo. Não passam pelo lixo.
+
+Sposta…
+Move…
+Mover…
+Déplacer…
+Verschieben…
+Mover…
+
+Sposta qui
+Move here
+Mover aquí
+Déplacer ici
+Hierher verschieben
+Mover para aqui
+
+Sposta «{}»: apri la cartella giusta
+Move “{}”: open the right folder
+Mover «{}»: abre la carpeta correcta
+Déplacer « {} » : ouvrez le bon dossier
+„{}“ verschieben: den richtigen Ordner öffnen
+Mover «{}»: abra a pasta certa
+
+Copia qui
+Copy here
+Copiar aquí
+Copier ici
+Hierher kopieren
+Copiar para aqui
+
+è già lì
+it is already there
+ya está ahí
+il y est déjà
+es ist schon dort
+já está lá
+
+Copiato, ma l'originale è rimasto: {}
+Copied, but the original is still there: {}
+Copiado, pero el original sigue ahí: {}
+Copié, mais l'original est resté : {}
+Kopiert, aber das Original ist noch da: {}
+Copiado, mas o original ficou: {}
+
+«{}» intanto è cambiato
+“{}” changed in the meantime
+«{}» cambió mientras tanto
+« {} » a changé entre-temps
+„{}“ wurde inzwischen geändert
+«{}» mudou entretanto

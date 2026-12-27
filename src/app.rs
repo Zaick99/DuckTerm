@@ -70,7 +70,7 @@ struct Term {
     log: Option<keep::Log>,
     kept: Instant,
     /// Si è scritto `clear`: quando togliere ciò che c'era prima.
-    wipe: Option<Instant>,
+    wipe: Option<memory::Wipe>,
 }
 
 /// Il ritorno da soli di una connessione caduta.
@@ -157,6 +157,8 @@ pub struct App {
     drag: Option<Drag>,
     /// I file di una macchina che si stanno portando altrove.
     cargo: Option<files::Load>,
+    /// Lasciato su un'altra macchina: dove, cosa, e per dove; si sceglie se spostarlo o copiarlo.
+    choice: Option<(egui::Pos2, files::Load, files::Haven)>,
     zones: Zones,
     /// Le icone dei gruppi finché non c'è una cassaforte aperta.
     loose_icons: std::collections::BTreeMap<String, String>,
@@ -321,6 +323,7 @@ impl App {
             wins: vec![],
             drag: None,
             cargo: None,
+            choice: None,
             zones: Zones::default(),
             loose_icons: Default::default(),
             dwell: None,
@@ -1152,7 +1155,7 @@ impl App {
         if matches!(t.s.shared.status(), Status::Closed(_)) && ui.button(tr("Ricollega")).clicked() {
             out = Some(Deed::Again(tab.id));
         }
-        if !duck::PHONE && (t.s.shared.remote().is_some() || t.files.open) && ui.button(if t.files.open { tr("Chiudi i file") } else { tr("File") }).clicked() {
+        if !duck::PHONE && (t.s.profile.kind == Kind::Local || t.s.shared.remote().is_some() || t.files.open) && ui.button(if t.files.open { tr("Chiudi i file") } else { tr("File") }).clicked() {
             out = Some(Deed::Files(tab.id));
             ui.close();
         }
@@ -1578,9 +1581,8 @@ impl App {
                 }
                 Out::Reconnect => reconnect = true,
                 Out::Ran(c) => {
-                    if group::wipes(&c).is_some() {
-                        t.wipe = Some(Instant::now() + Duration::from_millis(500));
-                    }
+                    // Un altro comando: ciò che scrive non va più toccato.
+                    t.wipe = group::wipes(&c).map(|(keep, _)| memory::Wipe { since: Instant::now(), row: View::cursor_row(&t.s), keep, done: false });
                     if self.set.suggest {
                         self.hist.add(&history::place(&t.s.profile), &t.group, &c);
                     }
@@ -1884,7 +1886,10 @@ impl App {
                 Dialog::Remove { tab, dir, entries } => {
                     let one = entries.len() == 1;
                     ui.heading(if one { tf!("Eliminare «{}»?", entries[0].name) } else { tf!("Eliminare {} elementi?", entries.len()) });
-                    ui.label(if entries.iter().any(|e| e.dir && !e.link) {
+                    let here = self.tabs.iter().any(|t| t.id == *tab && matches!(&t.page, Page::Term(t) if t.s.profile.kind == Kind::Local));
+                    ui.label(if here {
+                        tr("Spariscono da questo computer, le cartelle con tutto il contenuto. Non passano dal cestino.")
+                    } else if entries.iter().any(|e| e.dir && !e.link) {
                         tr("Spariscono dalla macchina remota, le cartelle con tutto il contenuto. Non c'è un cestino.")
                     } else {
                         tr("Spariscono dalla macchina remota. Non c'è un cestino.")

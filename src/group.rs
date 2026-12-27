@@ -145,6 +145,10 @@ enum Filter {
 pub struct Group {
     pub name: String,
     pub runs: Vec<Run>,
+    /// Quanti, dal primo, `clean` ha fatto scorrere in alto.
+    rolled: usize,
+    /// Si è appena dato un comando: si torna in fondo, dove arriva la risposta.
+    down: bool,
     input: String,
     history: Vec<String>,
     recall: usize,
@@ -212,10 +216,12 @@ impl Group {
                 Machine { tab: m.tab, name: m.name.clone(), state, text: String::new(), starts: vec![], long: vec![], errors: vec![], shared }
             })
             .collect();
+        self.down = true;
         self.ran = Some(command.into());
         self.runs.push(Run { command: command.into(), machines, started: Instant::now(), took: None });
         if self.runs.len() > KEEP {
             self.runs.remove(0);
+            self.rolled = self.rolled.saturating_sub(1);
         }
         if self.history.last().is_none_or(|h| h != command) {
             self.history.push(command.into());
@@ -385,11 +391,15 @@ impl Group {
                     if busy {
                         let t = zeroize::Zeroizing::new(std::mem::take(&mut self.input));
                         self.reply(&t);
-                    } else if let Some(all) = wipes(&self.input) {
+                    } else if let Some((keep, all)) = wipes(&self.input) {
                         self.input.clear();
-                        self.runs.clear();
+                        if !keep {
+                            self.runs.clear();
+                        }
+                        self.rolled = self.runs.len();
+                        self.down = true;
                         if all {
-                            members.iter().for_each(|m| View::wipe(m.s));
+                            members.iter().for_each(|m| if keep { View::roll(m.s) } else { View::wipe(m.s) });
                         }
                     } else if !self.input.trim().is_empty() && !members.is_empty() {
                         let t = std::mem::take(&mut self.input);
@@ -508,7 +518,7 @@ impl Group {
     }
 
     /// Una console sola: ogni riga dice prima da quale macchina arriva.
-    fn console(&self, ui: &mut Ui, k: &Look, out: &mut Option<Ask>) {
+    fn console(&mut self, ui: &mut Ui, k: &Look, out: &mut Option<Ask>) {
         let font = FontId::monospace(k.size);
         let (h, w) = ui.ctx().fonts_mut(|f| (f.row_height(&font), f.glyph_width(&font, 'M')));
         // Anche la barra di scorrimento vuole il suo posto.
@@ -516,18 +526,29 @@ impl Group {
         let f = self.filter;
         let sizes: Vec<usize> = self.runs.iter().map(|r| 3 + r.machines.iter().map(|m| m.tall(f, r.cols(wide))).sum::<usize>()).collect();
         ui.spacing_mut().item_spacing.y = 0.0;
-        // Le poche righe di una console quasi vuota stanno in basso, attaccate al prompt.
-        let rows = sizes.iter().sum::<usize>().saturating_sub(1);
+        // Le poche righe di una console quasi vuota stanno in basso, attaccate al prompt; sopra, il
+        // vuoto, e ancora più su ciò che `clean` ha fatto scorrere.
+        let rolled = self.rolled.min(sizes.len());
+        let old = sizes[..rolled].iter().sum::<usize>();
+        let rows = sizes[rolled..].iter().sum::<usize>().saturating_sub(1);
         let above = ((ui.available_height() / h) as usize).saturating_sub(rows);
-        let area = ScrollArea::vertical().auto_shrink(false).stick_to_bottom(true).show_rows(ui, h, above + rows, |ui, seen| {
-            let blank = above.min(seen.end).saturating_sub(seen.start);
-            ui.add_space(blank as f32 * h);
-            let mut first = above;
-            for (r, n) in self.runs.iter().zip(&sizes) {
+        let mut area = ScrollArea::vertical().auto_shrink(false).stick_to_bottom(true);
+        if std::mem::take(&mut self.down) {
+            area = area.vertical_scroll_offset(((old + above + rows) as f32 * h - ui.available_height()).max(0.0));
+        }
+        let area = area.show_rows(ui, h, old + above + rows, |ui, seen| {
+            let mut first = 0;
+            for (i, (r, n)) in self.runs.iter().zip(&sizes).enumerate() {
+                if i == rolled {
+                    first += space(ui, old, above, &seen, h);
+                }
                 for at in seen.start.max(first)..seen.end.min(first + n) {
                     row(ui, k, &font, r, at - first, *n, wide, f, out);
                 }
                 first += n;
+            }
+            if rolled == sizes.len() {
+                space(ui, old, above, &seen, h);
             }
         });
         if let Some(r) = self.runs.last() {
@@ -576,15 +597,28 @@ impl Group {
     }
 }
 
-/// `clear` riguarda questa console, `clear all` anche quelle delle macchine: `Some(true)`.
+/// `clear` cancella, `clean` fa solo scorrere in alto. Da soli riguardano questa console, con `all`
+/// anche quelle delle macchine: torna se si tiene ciò che c'era, e se vale per tutte.
 /// Alle macchine non arriva niente, su uno switch sarebbe un altro comando.
-pub(crate) fn wipes(command: &str) -> Option<bool> {
+pub(crate) fn wipes(command: &str) -> Option<(bool, bool)> {
     let c = command.to_ascii_lowercase();
-    match c.split_whitespace().collect::<Vec<_>>()[..] {
-        ["clear" | "cls"] => Some(false),
-        ["clear" | "cls", "all"] => Some(true),
+    let words = c.split_whitespace().collect::<Vec<_>>();
+    let keep = match words.first()? {
+        &"clear" | &"cls" => false,
+        &"clean" => true,
+        _ => return None,
+    };
+    match words[1..] {
+        [] => Some((keep, false)),
+        ["all"] => Some((keep, true)),
         _ => None,
     }
+}
+
+/// Le righe vuote da `from`, per la parte che si vede.
+fn space(ui: &mut Ui, from: usize, n: usize, seen: &std::ops::Range<usize>, h: f32) -> usize {
+    ui.add_space(seen.end.min(from + n).saturating_sub(seen.start.max(from)) as f32 * h);
+    n
 }
 
 /// Ctrl+C: dove è anche il tasto per copiare arriva come «copia».
@@ -734,9 +768,10 @@ mod tests {
 
     #[test]
     fn clear_wipes_only_alone() {
-        assert_eq!((wipes("clear"), wipes(" CLS ")), (Some(false), Some(false)));
-        assert_eq!((wipes("clear all"), wipes("Clear  All ")), (Some(true), Some(true)));
-        for c in ["clear mac address-table", "clear counters", "clear all sessions", ""] {
+        assert_eq!((wipes("clear"), wipes(" CLS ")), (Some((false, false)), Some((false, false))));
+        assert_eq!((wipes("clear all"), wipes("Clear  All ")), (Some((false, true)), Some((false, true))));
+        assert_eq!((wipes("clean"), wipes("clean all")), (Some((true, false)), Some((true, true))));
+        for c in ["clean up", "clear mac address-table", "clear counters", "clear all sessions", ""] {
             assert_eq!(wipes(c), None);
         }
     }

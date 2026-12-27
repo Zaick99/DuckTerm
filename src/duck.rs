@@ -200,15 +200,18 @@ fn style(s: &mut egui::Style, p: &Palette) {
 
 /// Il grassetto del terminale.
 pub const BOLD: &str = "mono-bold";
+const NAME: &str = "nome";
 
 /// Special Gothic per l'interfaccia e Martian Mono per il terminale; i simboli dei prompt e dei
 /// file vengono da Nerd Fonts. Sono dentro l'eseguibile, uguali ovunque.
 fn fonts(ctx: &egui::Context) {
     let mut f = egui::FontDefinitions::default();
-    let all: [(&str, &'static [u8]); 4] = [
+    let all: [(&str, &'static [u8]); 5] = [
         ("text", include_bytes!("../assets/fonts/SpecialGothic-Regular.ttf")),
         ("mono", include_bytes!("../assets/fonts/MartianMono-Regular.ttf")),
         (BOLD, include_bytes!("../assets/fonts/MartianMono-Bold.ttf")),
+        // Solo le lettere del nome.
+        (NAME, include_bytes!("../assets/fonts/ArchivoBlack-DuckTerm.ttf")),
         ("symbols", include_bytes!("../assets/fonts/SymbolsNerdFont-Regular.ttf")),
     ];
     for (n, b) in all {
@@ -220,10 +223,21 @@ fn fonts(ctx: &egui::Context) {
     let mut bold = mono.clone();
     bold[0] = BOLD.into();
     f.families.insert(FontFamily::Name(BOLD.into()), bold);
+    f.families.insert(FontFamily::Name(NAME.into()), vec![NAME.into(), "text".into()]);
     let text = f.families.entry(FontFamily::Proportional).or_default();
     text.insert(0, "text".into());
     text.push("symbols".into());
     ctx.set_fonts(f);
+}
+
+/// Il nome dell'app com'è nel suo logo: «Term» è arancione.
+pub fn wordmark(ui: &mut Ui, p: &Palette, size: f32) {
+    let mut job = egui::text::LayoutJob::default();
+    let font = FontId::new(size, FontFamily::Name(NAME.into()));
+    for (t, c) in [("Duck", p.label), ("Term", p.accent)] {
+        job.append(t, 0.0, egui::TextFormat { font_id: font.clone(), color: c, ..Default::default() });
+    }
+    ui.label(job);
 }
 
 /// Bottone pieno, uno per schermata.
@@ -361,6 +375,20 @@ pub fn back(ui: &mut Ui, p: &Palette) -> bool {
 
 pub fn context(resp: &Response, add: impl FnOnce(&mut Ui)) {
     egui::Popup::context_menu(resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| menu(ui, add));
+}
+
+/// Lo stesso menu, in un punto qualsiasi. Falso quando lo si è chiuso.
+pub fn menu_at(ctx: &egui::Context, id: egui::Id, layer: egui::LayerId, at: egui::Pos2, add: impl FnOnce(&mut Ui)) -> bool {
+    let mut open = true;
+    egui::Popup::new(id, ctx.clone(), at, layer)
+        .kind(egui::PopupKind::Menu)
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
+        .style(egui::containers::menu::menu_style)
+        .gap(0.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .open_bool(&mut open)
+        .show(|ui| menu(ui, add));
+    open
 }
 
 pub fn menu_button(ui: &mut Ui, b: egui::Button<'_>, add: impl FnOnce(&mut Ui)) -> Response {

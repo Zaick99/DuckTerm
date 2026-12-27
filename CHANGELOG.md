@@ -18,6 +18,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The file panel works for the local shell too** (bash, zsh, fish, PowerShell, cmd): it opens on the folder the shell is in and
+  follows every `cd`. Double click opens a file, dragging moves it, onto an SSH session it uploads.
+- **Move… in the file panel**: walk to the right folder, then **Move here** or **Cancel**.
+- **Move files from one machine to another by dragging them** between two sessions: DuckTerm asks whether to move or to copy. The
+  original goes only once the copy is complete, and only if it has not changed meanwhile.
+- **`clear` erases, `clean` scrolls up.** In every console, the common one included, `clear` leaves nothing behind, not even
+  above; `clean` empties the screen and keeps what was there one scroll away. With `all`, from the common shell, on every machine.
 - **Right click on a name printed by `ls`** and choose **Download**: the file, or the folder with all its content, goes to your
   downloads folder. With several names selected it takes them all. Elsewhere the right click pastes as before.
 - **Drop a console onto another one and they become a group**, with its common shell already below. When only one console is

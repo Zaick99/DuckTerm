@@ -473,7 +473,7 @@ fn files_from_one_machine_to_another_and_a_folder_to_browse() {
     assert_eq!(std::fs::read_dir(db.join("insieme")).unwrap().count(), 1, "niente di provvisorio");
     std::fs::remove_dir_all(db.join("insieme")).unwrap();
 
-    let v = Browser::new(sb.shared.remote().unwrap(), sb.shared.clone());
+    let v = Browser::new(duckterm::files::Machine::There(sb.shared.remote().unwrap()), sb.shared.clone());
     let ready = |v: &Browser| until(&sb, yes, |_| v.shelf(|s| !s.busy));
     let names = |v: &Browser| v.shelf(|s| s.list.iter().map(|e| e.name.clone()).collect::<Vec<_>>());
     v.go(None);
@@ -494,6 +494,45 @@ fn files_from_one_machine_to_another_and_a_folder_to_browse() {
     v.go(Some("/non/esiste".into()));
     ready(&v);
     assert!(v.shelf(|s| s.error.is_some() && s.path == db.display().to_string()), "un errore lascia dov'eri");
+}
+
+/// Spostare toglie l'originale solo dopo, e mai se la copia è lui stesso.
+#[test]
+fn moving_from_one_machine_to_another() {
+    use duckterm::files::{Dest, End, Spot, shift};
+    let (Some(a), Some(b)) = (server("sposta-da", SFTP), server("sposta-a", SFTP)) else { return };
+    let (da, db) = (a.dir.join("casa"), b.dir.join("casa"));
+    let (sa, sb) = (sftp_session(&a, &da), sftp_session(&b, &db));
+    let from = |p: &std::path::Path| vec![Spot::There(sa.shared.remote().unwrap(), p.display().to_string())];
+    let to = |p: &std::path::Path| Dest::There(sb.shared.remote().unwrap(), Some(p.display().to_string()));
+    std::fs::create_dir_all(da.join("dir/sotto")).unwrap();
+    std::fs::write(da.join("dir/sotto/x"), "ciao").unwrap();
+    std::os::unix::fs::symlink("sotto/x", da.join("dir/via")).unwrap();
+    let m = shift(&sb.shared, 1, from(&da.join("dir")), to(&db), || {});
+    assert_eq!(finish(&sb, &m, yes).0, End::Done);
+    assert_eq!(std::fs::read(db.join("dir/sotto/x")).unwrap(), b"ciao");
+    assert!(!da.join("dir").exists());
+
+    // Lo stesso posto, visto da due sessioni.
+    std::fs::write(da.join("y"), "resta").unwrap();
+    let m = shift(&sb.shared, 2, from(&da.join("y")), to(&da), || {});
+    assert!(matches!(finish(&sb, &m, yes).0, End::Failed(_)));
+    assert_eq!(std::fs::read(da.join("y")).unwrap(), b"resta");
+    assert_eq!(std::fs::read_dir(&da).unwrap().count(), 1, "niente di provvisorio");
+
+    // Un collegamento a una cartella non si copia: la sua cartella resta, e lo si dice.
+    std::fs::create_dir(da.join("misto")).unwrap();
+    std::os::unix::fs::symlink("/etc", da.join("misto/etc")).unwrap();
+    let m = shift(&sb.shared, 3, from(&da.join("misto")), to(&db), || {});
+    assert!(matches!(finish(&sb, &m, yes).0, End::Failed(_)));
+    assert!(da.join("misto/etc").is_symlink());
+
+    // Da questo computer.
+    let near = a.dir.join("z");
+    std::fs::write(&near, "via").unwrap();
+    let m = shift(&sb.shared, 4, vec![Spot::Here(near.clone())], to(&db), || {});
+    assert_eq!(finish(&sb, &m, yes).0, End::Done);
+    assert!(!near.exists() && db.join("z").exists());
 }
 
 /// Senza chiederlo il server non arriva all'agente; chiedendolo sì.
@@ -601,7 +640,7 @@ fn nothing_is_lost_when_something_goes_wrong() {
 
     // Si toglie dalla cartella in cui si è scelto, anche se nel frattempo se ne è aperta un'altra;
     // e spostando non si copre un omonimo.
-    let v = Browser::new(r.clone(), s.shared.clone());
+    let v = Browser::new(duckterm::files::Machine::There(r.clone()), s.shared.clone());
     let ready = || until(&s, yes, |_| v.shelf(|s| !s.busy));
     let at = |p: &str| near.join(p).display().to_string();
     v.go(Some(at("a")));
@@ -627,7 +666,7 @@ fn sftp_comes_back_and_cleans_up() {
     let far = srv.dir.join("lontano");
     let mut s = sftp_session(&srv, &far);
     let r = s.shared.remote().unwrap();
-    let v = Browser::new(r.clone(), s.shared.clone());
+    let v = Browser::new(duckterm::files::Machine::There(r.clone()), s.shared.clone());
     let look = || {
         v.go(Some(far.display().to_string()));
         until(&s, yes, |_| v.shelf(|s| !s.busy));

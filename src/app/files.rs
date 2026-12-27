@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{
     self, Align2, Context, CursorIcon, FontId, Id, Key, LayerId, Order, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2, pos2, vec2,
@@ -13,7 +13,8 @@ use eframe::egui::{
 use super::panes::cut;
 use super::{App, Dialog, Page, Tab, Term};
 use crate::duck::{self, Palette};
-use crate::files::{self, Browser, Dest, End, Entry, Move, Remote, Spot, join, leaf, parent};
+use crate::files::here::native;
+use crate::files::{self, Browser, Dest, End, Entry, Machine, Move, Remote, Spot, join, leaf, parent};
 use crate::lang::tr;
 use crate::model::Kind;
 use crate::motion;
@@ -34,8 +35,16 @@ pub struct Drawer {
     pick: BTreeSet<String>,
     hidden: bool,
     edit: Option<Edit>,
+    /// Ciò che si sta spostando, mentre si cerca la cartella giusta.
+    moving: Option<Vec<String>>,
+    /// Il nome da mostrare mentre la barra dello spostamento si richiude.
+    moved: String,
     /// Le copie già finite arrivate qui: quando ne finisce un'altra si rilegge la cartella.
     landed: usize,
+    /// Di una shell locale: dove stava, quando si è guardato, e com'era allora la cartella aperta.
+    cwd: Option<PathBuf>,
+    looked: Option<Instant>,
+    stamp: Option<(Option<SystemTime>, u64)>,
 }
 
 struct Edit {
@@ -49,6 +58,8 @@ struct Edit {
 pub enum Ask {
     Drag(Vec<String>),
     Download(Vec<String>),
+    /// Un file di questo computer, con il suo programma.
+    Open(String),
     /// La cartella in cui si è scelto, e cosa.
     Remove(String, Vec<Entry>),
 }
@@ -58,12 +69,12 @@ pub enum Ask {
 pub enum Load {
     /// File di questo computer, presi fuori da DuckTerm.
     Here(Vec<PathBuf>),
-    /// Percorsi della macchina di quella scheda.
+    /// Percorsi della macchina di quella scheda, che può essere questo computer.
     There(u64, Vec<String>),
 }
 
 #[derive(Clone, PartialEq, Debug)]
-enum Haven {
+pub enum Haven {
     /// La cartella in cui sta la shell di quella scheda.
     Shell(u64),
     Folder(u64, String),
@@ -89,9 +100,9 @@ pub fn button(ui: &mut Ui, p: &Palette, on: bool) -> egui::Response {
 
 impl Drawer {
     /// Si apre sulla cartella della shell; dopo un ricollegamento resta dov'era.
-    fn follow(&mut self, shared: &Arc<Shared>) -> Option<Browser> {
-        let now = shared.remote()?;
-        if self.at.as_ref().is_none_or(|b| !Arc::ptr_eq(&b.remote, &now)) {
+    fn follow(&mut self, shared: &Arc<Shared>, local: bool) -> Option<Browser> {
+        let now = if local { Machine::Here(shared.clone()) } else { Machine::There(shared.remote()?) };
+        if self.at.as_ref().is_none_or(|b| !b.end.same(&now)) {
             let b = Browser::new(now, shared.clone());
             let was = self.at.take().map(|b| b.shelf(|s| s.path.clone())).filter(|p| !p.is_empty());
             b.go(was);
@@ -101,23 +112,49 @@ impl Drawer {
         self.at.clone()
     }
 
+    /// Su questo computer guardare costa poco: si va dietro ai `cd`, e si rilegge ciò che cambia.
+    fn keep_up(&mut self, ui: &Ui, shared: &Shared, b: &Browser) {
+        const EACH: Duration = Duration::from_millis(400);
+        let past = self.looked.map_or(EACH, |t| t.elapsed());
+        if past < EACH {
+            return ui.ctx().request_repaint_after(EACH - past);
+        }
+        self.looked = Some(Instant::now());
+        let cwd = shared.folder();
+        let (path, busy, list) = b.shelf(|s| (s.path.clone(), s.busy, s.list.clone()));
+        let dir = native(&path);
+        // Un file che cresce non tocca la data della cartella; di elenchi enormi si guarda solo quella.
+        let sum = if list.len() > 500 { 0 } else { list.iter().filter(|e| !e.dir).filter_map(|e| dir.join(&e.name).metadata().ok()).fold(0u64, |n, m| n.rotate_left(7) ^ m.len()) };
+        let stamp = Some((std::fs::metadata(&dir).and_then(|m| m.modified()).ok(), sum));
+        let moved = self.cwd.is_some() && cwd != self.cwd;
+        if moved {
+            b.go(None);
+        } else if !busy && self.stamp.as_ref().is_some_and(|_| stamp != self.stamp) {
+            b.refresh();
+        }
+        (self.cwd, self.stamp) = (cwd, stamp);
+    }
+
     pub fn browser(&self) -> Option<&Browser> {
         self.at.as_ref()
     }
 
     /// Disegna il cassetto in `area`; quello che si può raggiungere trascinando va in `spots`.
-    pub fn show(&mut self, ui: &mut Ui, p: &Palette, tab: u64, shared: &Arc<Shared>, area: Rect, spots: &mut Spots) -> Option<Ask> {
+    pub fn show(&mut self, ui: &mut Ui, p: &Palette, tab: u64, shared: &Arc<Shared>, local: bool, area: Rect, spots: &mut Spots) -> Option<Ask> {
         ui.painter().rect_filled(area, 0, duck::ground(ui, p.bg_sidebar));
         ui.painter().vline(area.left(), area.y_range(), Stroke::new(1.0_f32, p.separator));
         let inner = area.shrink2(vec2(8.0, 6.0));
         let mut ui = ui.new_child(UiBuilder::new().id_salt(("cassetto", tab)).max_rect(inner));
         ui.set_clip_rect(area.intersect(ui.clip_rect()));
         let ui = &mut ui;
-        let Some(b) = self.follow(shared) else {
+        let Some(b) = self.follow(shared, local) else {
             duck::caption(ui, p, tr("La sessione non è collegata."));
             return None;
         };
-        let landed = shared.moves(|_| true).iter().filter(|m| m.up && m.end().is_some()).count();
+        if local {
+            self.keep_up(ui, shared, &b);
+        }
+        let landed = shared.moves(|_| true).iter().filter(|m| (m.up || local) && m.end().is_some()).count();
         if landed > self.landed {
             b.refresh();
         }
@@ -126,9 +163,11 @@ impl Drawer {
         let (path, list, error, busy, turn) = b.shelf(|s| (s.path.clone(), s.list.clone(), s.error.clone(), s.busy, s.turn));
         if turn != self.turn {
             self.turn = turn;
-            self.typed.clone_from(&path);
+            self.typed = if local && cfg!(windows) { native(&path).display().to_string() } else { path.clone() };
             self.pick.retain(|n| list.iter().any(|e| e.name == *n));
         }
+        // Su Windows il percorso si mostra e si scrive com'è là.
+        let shown_path = if local && cfg!(windows) && path != "/" { native(&path).display().to_string() } else { path.clone() };
         let mut out = None;
         ui.spacing_mut().item_spacing.y = 4.0;
         ui.allocate_ui_with_layout(vec2(ui.available_width(), 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -144,7 +183,7 @@ impl Drawer {
                     if ui.input(|i| i.key_pressed(Key::Enter)) {
                         b.go(Some(self.typed.trim().to_string()).filter(|t| !t.is_empty()));
                     }
-                    self.typed.clone_from(&path);
+                    self.typed.clone_from(&shown_path);
                     self.typing = false;
                 } else if !r.has_focus() {
                     r.request_focus();
@@ -154,10 +193,10 @@ impl Drawer {
                 // Di un percorso lungo conta la fine.
                 let (r, resp) = ui.allocate_exact_size(vec2(room, 22.0), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &path));
-                let g = ui.painter().layout_no_wrap(path.clone(), FontId::proportional(12.0), p.label);
+                let g = ui.painter().layout_no_wrap(shown_path.clone(), FontId::proportional(12.0), p.label);
                 let x = if g.size().x > room - 8.0 { r.right() - 4.0 - g.size().x } else { r.left() + 4.0 };
                 ui.painter().with_clip_rect(r.shrink2(vec2(4.0, 0.0)).intersect(ui.clip_rect())).galley(pos2(x, r.center().y - g.size().y * 0.5), g, p.label);
-                self.typing = resp.on_hover_text(format!("{path}\n{hint}")).on_hover_cursor(CursorIcon::Text).clicked();
+                self.typing = resp.on_hover_text(format!("{shown_path}\n{hint}")).on_hover_cursor(CursorIcon::Text).clicked();
             }
             if sign(ui, p, '\u{f067}', tr("Nuova cartella")).clicked() {
                 self.edit = Some(Edit { old: None, text: String::new(), focus: true });
@@ -196,8 +235,9 @@ impl Drawer {
             }
         }
 
+        let go = ui.ctx().animate_bool_with_time_and_easing(Id::unique(("sposta", tab)), self.moving.is_some(), 0.2, motion::out);
         let shown: Vec<&Entry> = list.iter().filter(|e| self.hidden || !e.name.starts_with('.')).collect();
-        let foot = 20.0;
+        let foot = 20.0 + 58.0 * go;
         let body = Rect::from_min_max(ui.cursor().min, pos2(area.right(), area.bottom() - foot));
         // Finché non si sa quale cartella è, non ci si può lasciare niente.
         if path.starts_with('/') {
@@ -217,18 +257,26 @@ impl Drawer {
                 let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width() - 8.0, ROW), Sense::click_and_drag());
                 let full = join(&path, &e.name);
                 let on = self.pick.contains(&e.name);
+                // Spostando si sceglie una cartella: i file restano visibili, ma in secondo piano.
+                let off = self.moving.as_ref().is_some_and(|m| !e.dir || m.contains(&full));
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, &e.name));
-                if on || resp.hovered() {
+                if on || (resp.hovered() && !off) {
                     ui.painter().rect_filled(r, duck::CONTROL, if on { p.chosen } else { p.bg_hover });
                 }
                 let paint = ui.painter();
-                let dim = if e.name.starts_with('.') { p.label_2 } else { p.label };
-                paint.text(r.left_center() + vec2(13.0, 0.0), Align2::CENTER_CENTER, if e.dir { '\u{f07b}' } else { '\u{f15b}' }, FontId::proportional(12.0), if e.dir { p.accent } else { p.label_3 });
+                let dim = if off { p.label_3 } else if e.name.starts_with('.') { p.label_2 } else { p.label };
+                paint.text(r.left_center() + vec2(13.0, 0.0), Align2::CENTER_CENTER, if e.dir { '\u{f07b}' } else { '\u{f15b}' }, FontId::proportional(12.0), if e.dir && !off { p.accent } else { p.label_3 });
                 let size = if e.dir { String::new() } else { files::size(e.size) };
                 let end = paint.text(r.right_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, size, FontId::proportional(11.0), p.label_3);
                 let name = if e.link { format!("{} ↗", e.name) } else { e.name.clone() };
                 let room = Rect::from_min_max(pos2(r.left() + 25.0, r.top()), pos2(end.left() - 6.0, r.bottom()));
                 paint.with_clip_rect(room.intersect(ui.clip_rect())).text(room.left_center(), Align2::LEFT_CENTER, name, FontId::proportional(12.5), dim);
+                if self.moving.is_some() {
+                    if resp.clicked() && !off {
+                        b.go(Some(full.clone()));
+                    }
+                    continue;
+                }
                 if e.dir {
                     spots.push((tab, r.intersect(clip), full.clone()));
                 }
@@ -238,7 +286,7 @@ impl Drawer {
                 if resp.drag_started() {
                     out = Some(Ask::Drag(chosen(&self.pick)));
                 } else if resp.double_clicked() && !e.dir {
-                    out = Some(Ask::Download(vec![full.clone()]));
+                    out = Some(if local { Ask::Open(full.clone()) } else { Ask::Download(vec![full.clone()]) });
                 } else if resp.clicked() {
                     let more = ui.input(|i| i.modifiers.command || i.modifiers.ctrl);
                     if e.dir && !more {
@@ -254,8 +302,20 @@ impl Drawer {
                     }
                 }
                 duck::context(&resp, |ui| {
-                    if ui.button(tr("Scarica")).clicked() {
+                    if local {
+                        if ui.button(tr("Apri")).clicked() {
+                            out = Some(Ask::Open(full.clone()));
+                            ui.close();
+                        }
+                    } else if ui.button(tr("Scarica")).clicked() {
                         out = Some(Ask::Download(chosen(&self.pick)));
+                        ui.close();
+                    }
+                    if ui.button(tr("Sposta…")).clicked() {
+                        let all = chosen(&self.pick);
+                        self.moved = if let [one] = all.as_slice() { leaf(one).into() } else { tf!("{} elementi", all.len()) };
+                        self.moving = Some(all);
+                        self.pick.clear();
                         ui.close();
                     }
                     if ui.button(tr("Rinomina…")).clicked() {
@@ -277,6 +337,30 @@ impl Drawer {
         });
         if shown.is_empty() && !busy && error.is_none() {
             ui.painter().text(body.center(), Align2::CENTER_CENTER, tr("Cartella vuota"), FontId::proportional(12.0), p.label_3);
+        }
+        if go > 0.0 {
+            let band = Rect::from_min_max(pos2(area.left() + 1.0, area.bottom() - foot), area.max);
+            ui.painter().rect_filled(band, 0, p.accent.gamma_multiply(0.14 * go));
+            ui.painter().hline(band.x_range(), band.top(), Stroke::new(1.0_f32, p.accent.gamma_multiply(go)));
+            let mut ui = ui.new_child(UiBuilder::new().id_salt("barra dello spostamento").max_rect(band.shrink2(vec2(9.0, 8.0))));
+            ui.set_clip_rect(band.intersect(ui.clip_rect()));
+            ui.set_opacity(go);
+            ui.add(egui::Label::new(egui::RichText::new(tf!("Sposta «{}»: apri la cartella giusta", self.moved)).size(12.0)).truncate());
+            ui.add_space(4.0);
+            // Dov'è già, o dentro sé stessa, non si va.
+            let good = !busy && path.starts_with('/') && self.moving.as_ref().is_some_and(|m| m.iter().all(|x| parent(x) != path && *x != path && !path.starts_with(&format!("{x}/"))));
+            ui.horizontal(|ui| {
+                if ui.add_enabled_ui(good, |ui| duck::primary(ui, p, tr("Sposta qui"))).inner.clicked()
+                    && let Some(all) = self.moving.take()
+                {
+                    self.pick = all.iter().map(|x| leaf(x).to_string()).collect();
+                    b.rename(all.into_iter().map(|x| (x.clone(), join(&path, leaf(&x)))).collect());
+                }
+                if duck::soft(ui, tr("Annulla")).clicked() {
+                    self.moving = None;
+                }
+            });
+            return out;
         }
         let hint = match self.pick.len() {
             0 => tr("Trascina i file, dentro e fuori").into(),
@@ -388,7 +472,7 @@ impl App {
     /// La sessione attiva ha file da mostrare.
     pub(super) fn has_files(&self) -> bool {
         // Su Android un'app non ha una cartella dove mettere quello che si scarica.
-        !duck::PHONE && matches!(self.tabs.get(self.active).map(|t| &t.page), Some(Page::Term(t)) if t.s.profile.kind == Kind::Ssh && (t.files.open || t.s.shared.remote().is_some()))
+        !duck::PHONE && matches!(self.tabs.get(self.active).map(|t| &t.page), Some(Page::Term(t)) if t.files.open || t.s.profile.kind == Kind::Local || t.s.shared.remote().is_some())
     }
 
     pub(super) fn toggle_files(&mut self, i: usize) {
@@ -420,7 +504,7 @@ impl App {
         let whole = Rect::from_min_size(pos2(edge, area.top()), vec2(wide, area.height()));
         let mut clip = ui.new_child(UiBuilder::new().max_rect(area));
         clip.set_clip_rect(area.intersect(ui.clip_rect()));
-        let ask = t.files.show(&mut clip, p, id, &t.s.shared, whole, &mut self.zones.files);
+        let ask = t.files.show(&mut clip, p, id, &t.s.shared, t.s.profile.kind == Kind::Local, whole, &mut self.zones.files);
         let grip = Rect::from_center_size(pos2(edge, area.center().y), vec2(7.0, area.height()));
         let g = ui.interact(grip, Id::unique(("bordo-cassetto", id)), Sense::drag()).on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal);
         if g.hovered() || g.dragged() {
@@ -437,7 +521,8 @@ impl App {
         }
         match ask {
             Some(Ask::Drag(paths)) => self.cargo = Some(Load::There(id, paths)),
-            Some(Ask::Download(paths)) => self.land(ui.ctx(), Load::There(id, paths), Haven::Downloads),
+            Some(Ask::Open(path)) => files::reveal(&native(&path)),
+            Some(Ask::Download(paths)) => self.land(ui.ctx(), Load::There(id, paths), Haven::Downloads, false),
             Some(Ask::Remove(dir, entries)) => self.dialog = Some(Dialog::Remove { tab: id, dir, entries }),
             None => {}
         }
@@ -457,14 +542,17 @@ impl App {
         };
         // Le cartelle stanno dopo il cassetto che le contiene.
         if let Some((tab, r, path)) = self.zones.files.iter().rev().find(|x| x.1.contains(at)) {
-            let same = from.is_some_and(|(t, paths)| t == *tab && paths.iter().any(|x| x == path || parent(x) == path));
+            let same = match load {
+                Load::There(t, paths) => t == tab && paths.iter().any(|x| x == path || parent(x) == path),
+                Load::Here(f) => self.is_local(*tab) && f.iter().any(|x| x.parent() == Some(&native(path))),
+            };
             return (!same).then(|| (Haven::Folder(*tab, path.clone()), Some(*r)));
         }
         let (id, r) = *self.zones.panes().iter().find(|x| x.1.contains(at))?;
         let h = match &self.tabs[self.index(id)?].page {
-            Page::Term(_) if from.is_some_and(|f| f.0 == id) => return None,
+            Page::Term(_) if from.is_some_and(|f| f.0 == id) && !self.is_local(id) => return None,
             Page::Term(t) if t.s.shared.remote().is_some() => Haven::Shell(id),
-            Page::Term(t) if t.s.profile.kind == Kind::Local => if from.is_some() { Haven::Shell(id) } else { Haven::Type(id) },
+            Page::Term(t) if t.s.profile.kind == Kind::Local => if from.is_some_and(|f| !self.is_local(f.0)) { Haven::Shell(id) } else { Haven::Type(id) },
             Page::Group(_) => Haven::Group(id),
             _ => return None,
         };
@@ -524,13 +612,14 @@ impl App {
             if files.is_empty() {
                 return false;
             }
-            self.land(ctx, Load::Here(files), to);
+            self.land(ctx, Load::Here(files), to, false);
             true
         }
     }
 
     /// Una volta per fotogramma: segue ciò che si porta, da dentro o da fuori, e lo lascia.
     pub(super) fn cargo_step(&mut self, ctx: &Context, p: &Palette) {
+        self.choose(ctx);
         let (over, dropped) = ctx.input(|i| {
             let over: Vec<PathBuf> = i.raw.hovered_files.iter().filter_map(|f| f.path.clone()).collect();
             let dropped: Vec<PathBuf> = i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect();
@@ -573,7 +662,15 @@ impl App {
         if drop {
             self.cargo = None;
             if let Some((h, _)) = spot {
-                self.land(ctx, load, h);
+                // Da una macchina all'altra: si dice se l'originale deve restare.
+                let across = match (&load, &h) {
+                    (Load::There(a, _), Haven::Shell(b) | Haven::Folder(b, _)) => a != b,
+                    _ => false,
+                };
+                match at {
+                    Some(at) if across => self.choice = Some((at, load, h)),
+                    _ => self.land(ctx, load, h, false),
+                }
             }
             ctx.request_repaint();
             return;
@@ -588,6 +685,32 @@ impl App {
         }
         ctx.set_cursor_icon(if spot.is_some() { CursorIcon::Grabbing } else { CursorIcon::NoDrop });
         self.cargo_preview(ctx, p, at.unwrap_or(screen.center()), &load, spot);
+    }
+
+    fn choose(&mut self, ctx: &Context) {
+        let Some((at, load, to)) = &self.choice else { return };
+        let mut take = None;
+        let open = duck::menu_at(ctx, Id::unique("sposta o copia"), LayerId::background(), *at, |ui| {
+            if let Load::There(_, f) = load {
+                let what = if let [one] = f.as_slice() { leaf(one).to_string() } else { tf!("{} elementi", f.len()) };
+                ui.add(egui::Label::new(egui::RichText::new(what).size(12.0).weak()).truncate());
+            }
+            if ui.button(tr("Sposta qui")).clicked() {
+                take = Some(true);
+            }
+            if ui.button(tr("Copia qui")).clicked() {
+                take = Some(false);
+            }
+            ui.separator();
+            let _ = ui.button(tr("Annulla"));
+        });
+        if let Some(take) = take {
+            let (load, to) = (load.clone(), to.clone());
+            self.choice = None;
+            self.land(ctx, load, to, take);
+        } else if !open {
+            self.choice = None;
+        }
     }
 
     fn cargo_preview(&self, ctx: &Context, p: &Palette, at: Pos2, load: &Load, spot: Option<(Haven, Option<Rect>)>) {
@@ -631,6 +754,19 @@ impl App {
         }
     }
 
+    fn is_local(&self, tab: u64) -> bool {
+        self.index(tab).is_some_and(|i| matches!(&self.tabs[i].page, Page::Term(t) if t.s.profile.kind == Kind::Local))
+    }
+
+    /// La sessione di una scheda, e la sua macchina; `None` è questo computer.
+    fn end_of(&self, tab: u64) -> Option<(Arc<Shared>, Option<Arc<Remote>>)> {
+        match &self.tabs[self.index(tab)?].page {
+            Page::Term(t) if t.s.profile.kind == Kind::Local => Some((t.s.shared.clone(), None)),
+            Page::Term(t) => Some((t.s.shared.clone(), Some(t.s.shared.remote()?))),
+            _ => None,
+        }
+    }
+
     fn remote_of(&self, tab: u64) -> Option<(Arc<Shared>, Arc<Remote>)> {
         match &self.tabs[self.index(tab)?].page {
             Page::Term(t) => Some((t.s.shared.clone(), t.s.shared.remote()?)),
@@ -645,19 +781,30 @@ impl App {
                 self.next += 1;
                 files::copy(&t.s.shared, self.next, paths.into_iter().map(|x| Spot::Here(x.into())).collect(), Dest::Here(files::downloads()), Default::default());
             }
-            _ => self.land(ctx, Load::There(tab, paths), Haven::Downloads),
+            _ => self.land(ctx, Load::There(tab, paths), Haven::Downloads, false),
         }
     }
 
-    fn land(&mut self, ctx: &Context, load: Load, to: Haven) {
+    /// `take`: si sposta, l'originale se ne va a copia finita.
+    fn land(&mut self, ctx: &Context, load: Load, to: Haven, take: bool) {
         self.next += 1;
         let batch = self.next;
         let spots: Vec<Spot> = match &load {
             Load::Here(f) => f.iter().cloned().map(Spot::Here).collect(),
-            Load::There(tab, f) => match self.remote_of(*tab) {
-                Some((_, r)) => f.iter().map(|x| Spot::There(r.clone(), x.clone())).collect(),
+            Load::There(tab, f) => match self.end_of(*tab) {
+                Some((_, None)) => f.iter().map(|x| Spot::Here(native(x))).collect(),
+                Some((_, Some(r))) => f.iter().map(|x| Spot::There(r.clone(), x.clone())).collect(),
                 None => return self.info(tr("File"), tr("La sessione non è collegata.")),
             },
+        };
+        // Di là la cartella aperta va riletta, se ne è uscito qualcosa.
+        let left = if let Load::There(tab, _) = &load { self.tabs.iter().find(|t| t.id == *tab).and_then(|t| if let Page::Term(t) = &t.page { t.files.browser().cloned() } else { None }) } else { None };
+        let send = |s: &Arc<Shared>, spots, to| {
+            if take {
+                files::shift(s, batch, spots, to, move || if let Some(b) = left { b.refresh() });
+            } else {
+                files::copy(s, batch, spots, to, Default::default());
+            }
         };
         match to {
             Haven::Folder(tab, dir) => {
@@ -672,16 +819,20 @@ impl App {
                     }
                     return;
                 }
-                if let Some((s, r)) = self.remote_of(tab) {
-                    files::copy(&s, batch, spots, Dest::There(r, Some(dir)), Default::default());
+                if let Some((s, r)) = self.end_of(tab) {
+                    let to = match r {
+                        Some(r) => Dest::There(r, Some(dir)),
+                        None => Dest::Here(native(&dir)),
+                    };
+                    send(&s, spots, to);
                 }
             }
             Haven::Shell(tab) => {
                 if let Some((s, r)) = self.remote_of(tab) {
-                    files::copy(&s, batch, spots, Dest::There(r, None), Default::default());
+                    send(&s, spots, Dest::There(r, None));
                 } else if let Some(Page::Term(t)) = self.tabs.iter().find(|t| t.id == tab).map(|t| &t.page) {
-                    let dir = t.s.shared.pid.get().and_then(|p| files::folder_of(*p)).unwrap_or_else(files::downloads);
-                    files::copy(&t.s.shared, batch, spots, Dest::Here(dir), Default::default());
+                    let dir = t.s.shared.folder().unwrap_or_else(files::downloads);
+                    send(&t.s.shared, spots, Dest::Here(dir));
                 }
             }
             Haven::Group(tab) => {
@@ -700,7 +851,10 @@ impl App {
                 }
             }
             Haven::Type(tab) => {
-                let Load::Here(f) = &load else { return };
+                let f = match load {
+                    Load::Here(f) => f,
+                    Load::There(_, f) => f.iter().map(|x| native(x)).collect(),
+                };
                 let text = f.iter().map(|p| quote(&p.to_string_lossy())).collect::<Vec<_>>().join(" ") + " ";
                 self.paste(tab, text, true);
                 if let Some(i) = self.index(tab) {
@@ -710,7 +864,7 @@ impl App {
             Haven::Downloads | Haven::Desktop => {
                 let dir = if to == Haven::Desktop { files::desktop() } else { files::downloads() };
                 if let Load::There(tab, _) = &load
-                    && let Some((s, _)) = self.remote_of(*tab)
+                    && let Some((s, _)) = self.end_of(*tab)
                 {
                     files::copy(&s, batch, spots, Dest::Here(dir), Default::default());
                 }

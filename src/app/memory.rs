@@ -30,6 +30,42 @@ fn remap(n: &Node, to: &impl Fn(u64) -> Option<u64>) -> Option<Node> {
     }
 }
 
+/// `clear` appena dato: si aspetta che la shell pulisca, poi sparisce anche ciò che ha solo fatto
+/// scorrere via. `keep`: era `clean`, e lo storico resta.
+pub(super) struct Wipe {
+    pub since: Instant,
+    /// La riga del cursore quando lo si è dato: dopo, una shell che ha pulito sta più in alto.
+    pub row: i32,
+    pub keep: bool,
+    pub done: bool,
+}
+
+impl super::Term {
+    /// Torna fra quanto riguardare.
+    fn sweep(&mut self) -> Option<Duration> {
+        const ANSWER: Duration = Duration::from_millis(600);
+        const END: Duration = Duration::from_millis(2500);
+        let w = self.wipe.as_mut()?;
+        let past = w.since.elapsed();
+        let cleared = crate::view::View::cursor_row(&self.s) < w.row;
+        if !w.keep && cleared {
+            // Subito, e finché arriva altro: la cronologia non si deve vedere salire.
+            self.v.forget_above(&self.s, !w.done);
+            w.done = true;
+        }
+        if past >= ANSWER && !w.done {
+            w.done = true;
+            // Un apparato non conosce `clear`: si pulisce da qui.
+            if w.keep { crate::view::View::roll(&self.s) } else { crate::view::View::wipe(&self.s) }
+        }
+        if past >= END || (w.keep && w.done) {
+            self.wipe = None;
+            return None;
+        }
+        Some(if w.done { END - past } else { ANSWER.saturating_sub(past).max(Duration::from_millis(10)) })
+    }
+}
+
 impl App {
     fn vault(&self) -> Option<&Vault> {
         if let Safe::Open(v) = &self.safe { Some(v) } else { None }
@@ -54,7 +90,7 @@ impl App {
                     let mut p = t.s.profile.clone();
                     if p.kind == Kind::Local
                         && p.name.is_empty()
-                        && let Some(d) = t.s.shared.pid.get().and_then(|p| crate::files::folder_of(*p))
+                        && let Some(d) = t.s.shared.folder()
                     {
                         p.cwd = d.to_string_lossy().into_owned();
                     }
@@ -232,21 +268,18 @@ impl App {
     /// Scrive ciò che è cambiato, senza fretta.
     pub(super) fn remember(&mut self, ctx: &Context) {
         self.refill();
+        for t in &mut self.tabs {
+            if let Page::Term(t) = &mut t.page
+                && let Some(left) = t.sweep()
+            {
+                ctx.request_repaint_after(left);
+            }
+        }
         let Some(k) = &self.keep else { return };
         let mut soon: Option<Duration> = None;
         let mut wait = |d: Duration| soon = Some(soon.map_or(d, |s| s.min(d)));
         for t in &mut self.tabs {
             let Page::Term(t) = &mut t.page else { continue };
-            // La shell ha finito di pulire: sparisce anche ciò che aveva solo fatto scorrere via.
-            if let Some(at) = t.wipe {
-                let left = at.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    t.wipe = None;
-                    t.v.clear_history(&t.s);
-                } else {
-                    wait(left);
-                }
-            }
             if t.s.shared.take_wiped()
                 && let Some(l) = &mut t.log
             {
@@ -293,7 +326,7 @@ impl App {
             && t.s.shared.touched()
         {
             // Chiusa subito dopo `clear`: quello che c'era prima se ne va lo stesso.
-            if t.wipe.is_some() {
+            if t.wipe.as_ref().is_some_and(|w| !w.keep) {
                 k.forget(Some(l));
                 t.v.clear_history(&t.s);
             }

@@ -45,10 +45,16 @@ window and back. The empty part of the bar moves the window. On a phone, sliding
 
 - **The folder icon** next to the wheel opens the files of the machine beside the terminal. Click a folder to enter, double
   click a file to download it, right click to rename or delete. Dragging a file onto a folder moves it.
+- **The local shell has the same panel**: it follows the folder you `cd` into. Double click opens a file with its program,
+  dragging it onto the shell types its path, onto an SSH session uploads it. On Windows the folder is read from DuckTerm's own
+  prompt: with a prompt of yours the panel opens on your home folder and does not follow.
 - **Names in the text are checked** against the folder that was listed, so ordinary words are never taken for files. Inside
   the terminal, dragging selects as always.
-- **It is a copy**: the original stays on the server. A file takes its place only when it is complete, and an existing one
-  is replaced only if you say so.
+- **Move…**, in the menu of a file, keeps it at hand while you walk through the folders: **Move here** puts it there.
+- **From one machine to another** you choose where you drop it: **Move here** or **Copy here**. A move takes the original
+  away only after the whole copy is there, and only what was copied and has not changed since. Anywhere else, desktop and
+  groups included, it is a copy.
+- **A file takes its place only when it is complete**, and an existing one is replaced only if you say so.
 - Files pulled out always go to the desktop, whichever folder is under the pointer; **Download** uses the downloads folder. With
   Wayland the system may not tell where files dropped from other programs land: they go to the active pane.
 - It needs SFTP on the other side. Not on Android.
@@ -74,7 +80,8 @@ has it, `find / -name app.conf` with the servers that have the file.
   being deleted.
 - **Reopen** lists the consoles of the group you closed: a click brings one back with the others.
 - **Long lines wrap**, with the name of the machine on the first row.
-- **`clear`** empties the common console, **`clear all`** the ones of the machines too.
+- **`clear`** erases the common console, **`clear all`** the ones of the machines too. **`clean`** and **`clean all`** only
+  scroll it up: what was there is still above. The two words do the same in every single console.
 - **Errors** collects the error lines of every machine in one list, Cisco messages of severity
   0 to 3 included.
 - **It waits for the prompt**, so a long `apt update` shows its state machine by machine, and ends

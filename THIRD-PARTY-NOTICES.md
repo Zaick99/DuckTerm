@@ -33,7 +33,8 @@ emoji-icon-font (MIT).
 
 The fonts in `assets/fonts` are built into the executables, each with its licence next to it: Special
 Gothic (Copyright 2023 The Special Gothic Project Authors) and Martian Mono (Copyright 2021 The
-Martian Mono Project Authors), reduced to one width, under the SIL Open Font License 1.1; Symbols Nerd Font
+Martian Mono Project Authors), reduced to one width, and Archivo Black
+(Copyright 2017 The Archivo Black Project Authors), reduced to the letters of the name, under the SIL Open Font License 1.1; Symbols Nerd Font
 (Copyright (c) 2014 Ryan L McIntyre) under the MIT licence.
 
 The icons for tabs (`assets/icons.png`) are credited one by one in

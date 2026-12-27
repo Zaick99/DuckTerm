@@ -695,7 +695,7 @@ impl App {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
             egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, r);
             ui.add_space(size * 0.08);
-            ui.label(RichText::new("DuckTerm").size(size * 0.2));
+            duck::wordmark(ui, p, size * 0.26);
             ui.label(RichText::new(tf!("Versione {}", env!("CARGO_PKG_VERSION"))).size(13.0).color(p.label_2));
             ui.label(RichText::new("By Zaick").size(13.0).color(p.accent_text));
         });

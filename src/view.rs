@@ -165,7 +165,7 @@ where
     }
     let place = match s.shared.remote() {
         Some(r) => Place::There(r),
-        None if s.profile.kind == Kind::Local => Place::Here(*s.shared.pid.get()?),
+        None if s.profile.kind == Kind::Local => Place::Here(s.shared.folder()?),
         None => return None,
     };
     let (mut first, line) = whole_line(t, at.line);
@@ -195,15 +195,34 @@ fn wipe<T: EventListener>(t: &mut Term<T>) {
     if t.mode().contains(TermMode::ALT_SCREEN) {
         return;
     }
+    roll(t);
+    t.grid_mut().clear_history();
+}
+
+/// Il prompt torna in cima, con il percorso che gli sta sopra: il resto sale nello storico.
+fn roll<T: EventListener>(t: &mut Term<T>) {
+    use alacritty_terminal::term::cell::Flags;
+    if t.mode().contains(TermMode::ALT_SCREEN) {
+        return;
+    }
     t.selection = None;
     t.scroll_display(Scroll::Bottom);
-    let (up, rows) = (t.grid().cursor.point.line.0, t.screen_lines() as i32);
+    let (mut up, rows, last) = (t.grid().cursor.point.line.0, t.screen_lines() as i32, t.last_column());
+    let first = |mut l: i32| {
+        while l > 0 && t.grid()[Line(l - 1)][last].flags.contains(Flags::WRAPLINE) {
+            l -= 1;
+        }
+        l
+    };
+    up = first(up);
+    if up > 0 && t.grid()[Line(up)][Column(0)].c == '❯' {
+        up = first(up - 1);
+    }
     let g = t.grid_mut();
     if up > 0 {
         g.scroll_up(&(Line(0)..Line(rows)), up as usize);
-        g.cursor.point.line = Line(0);
+        g.cursor.point.line -= up;
     }
-    g.clear_history();
 }
 
 /// Cambia misura. Andando a capo le righe lunghe spingono in su le altre: se sotto c'è posto
@@ -307,7 +326,7 @@ impl View {
             Some((_, at, ..)) if self.still => area.translate(vec2(0.0, (area.height() - (at.line + 1) as f32 * cell.y).min(0.0))),
             _ => area,
         };
-        self.paint(ui, rect, area, &font, scheme);
+        self.paint(ui, s, rect, area, &font, scheme);
         if let Some((shape, at, wide, c)) = cursor {
             let r = Rect::from_min_size(
                 area.min + vec2(at.column.0 as f32 * cell.x, at.line as f32 * cell.y),
@@ -537,7 +556,7 @@ impl View {
         Some((cur.shape, at, wide, color(c)))
     }
 
-    fn paint(&mut self, ui: &Ui, rect: Rect, area: Rect, font: &FontId, scheme: &Scheme) {
+    fn paint(&mut self, ui: &Ui, s: &Session, rect: Rect, area: Rect, font: &FontId, scheme: &Scheme) {
         let p = ui.painter().with_clip_rect(rect);
         let ground = color(scheme.bg);
         p.rect_filled(rect, CornerRadius::ZERO, duck::ground(ui, ground));
@@ -579,6 +598,16 @@ impl View {
         for y in (0..rows.len().saturating_sub(1)).rev() {
             let next = rows[y + 1].first().is_some_and(|c| c.c == '❯') || above[y + 1] && rows[y].last().is_some_and(|c| !blank(c));
             above[y] = next && rows[y].iter().all(|c| blank(c) || c.look.fg == path);
+        }
+        // Windows non sa in che cartella sta una shell, PowerShell men che meno: lo dice il prompt.
+        if cfg!(windows) && s.profile.kind == Kind::Local
+            && let Some(y) = rows.iter().rposition(|r| r.first().is_some_and(|c| c.c == '❯'))
+        {
+            let from = above[..y].iter().rposition(|a| !a).map_or(0, |i| i + 1);
+            let text: String = rows[from..y].iter().flat_map(|r| r.iter().map(|c| c.c)).collect();
+            if !text.trim().is_empty() {
+                s.shared.say_folder(text.trim());
+            }
         }
         for (y, row) in rows.into_iter().enumerate() {
             let pos = |x: usize| area.min + vec2(x as f32 * cell.x, y as f32 * cell.y);
@@ -870,29 +899,19 @@ impl View {
                 return;
             }
         };
-        let mut open = true;
-        egui::Popup::new(resp.id.with("menu dei file"), ui.ctx().clone(), *pos, resp.layer_id)
-            .kind(egui::PopupKind::Menu)
-            .layout(egui::Layout::top_down_justified(egui::Align::Min))
-            .style(egui::containers::menu::menu_style)
-            .gap(0.0)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .open_bool(&mut open)
-            .show(|ui| {
-                crate::duck::menu(ui, |ui| {
-                    let what = match files.as_slice() {
-                        [one] => one.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(one).to_string(),
-                        all => crate::tf!("{} elementi", all.len()),
-                    };
-                    ui.add(egui::Label::new(egui::RichText::new(what).size(12.0).weak()).truncate());
-                    if ui.button(tr("Scarica")).clicked() {
-                        out.push(Out::Fetch(files.clone()));
-                    }
-                    if ui.button(tr("Incolla")).clicked() {
-                        out.push(Out::Clip);
-                    }
-                })
-            });
+        let open = duck::menu_at(ui.ctx(), resp.id.with("menu dei file"), resp.layer_id, *pos, |ui| {
+            let what = match files.as_slice() {
+                [one] => one.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(one).to_string(),
+                all => crate::tf!("{} elementi", all.len()),
+            };
+            ui.add(egui::Label::new(egui::RichText::new(what).size(12.0).weak()).truncate());
+            if ui.button(tr("Scarica")).clicked() {
+                out.push(Out::Fetch(files.clone()));
+            }
+            if ui.button(tr("Incolla")).clicked() {
+                out.push(Out::Clip);
+            }
+        });
         if !open {
             self.menu = None;
         }
@@ -990,7 +1009,7 @@ impl View {
         for e in events {
             match e {
                 // Chiude il menu, e la shell non ne sa nulla.
-                Event::Key { key: Key::Escape, .. } if self.menu.is_some() => {}
+                Event::Key { key: Key::Escape, .. } if self.menu.is_some() || egui::Popup::is_any_open(ui.ctx()) => {}
                 Event::Key { key, pressed: true, modifiers: m, .. } => {
                     if !open {
                         if key == Key::Enter && matches!(s.shared.status(), Status::Closed(_)) {
@@ -1014,6 +1033,15 @@ impl View {
                     }
                     if let Some(b) = keys::encode(key, m, mode, s.profile.backspace_h) {
                         match key {
+                            // Non è un comando della shell: la riga si toglie, e non le arriva.
+                            Key::Enter if self.command(s).as_deref().map(str::trim) == Some("clean") => {
+                                self.typing = None;
+                                self.ghost.clear();
+                                Self::roll(s);
+                                let here = cfg!(windows) && s.profile.kind == Kind::Local;
+                                bytes.push(if here { 0x1b } else { 0x15 });
+                                continue;
+                            }
                             Key::Enter => self.entered(s, out),
                             // Riga abbandonata o cancellata: la prossima ricomincia dal prompt.
                             Key::C | Key::D | Key::G | Key::L if m.ctrl => self.typing = None,
@@ -1095,6 +1123,28 @@ impl View {
             wipe(&mut s.screen.lock());
         }
         s.shared.wipe();
+    }
+
+    /// `clean`: come `clear`, ma ciò che c'era resta, più su.
+    pub fn roll(s: &Session) {
+        if cfg!(windows) && s.profile.kind == Kind::Local {
+            s.shared.input(*b"\x0c");
+        } else {
+            roll(&mut s.screen.lock());
+        }
+    }
+
+    pub fn cursor_row(s: &Session) -> i32 {
+        s.screen.lock().grid().cursor.point.line.0
+    }
+
+    /// Lo storico che la shell ha appena spinto via. `all`: anche da ciò che si ricorda.
+    pub fn forget_above(&self, s: &Session, all: bool) {
+        use alacritty_terminal::grid::Dimensions;
+        let some = s.screen.lock().history_size() > 0;
+        if some || all {
+            self.clear_history(s);
+        }
     }
 
     /// Cerca verso l'alto (o il basso) a partire dalla selezione corrente. Testo letterale.
@@ -1306,6 +1356,16 @@ mod tests {
         feed(&mut t, b"\x1b[?1049hvim");
         wipe(&mut t);
         assert!(all(&t).contains("vim"));
+    }
+
+    #[test]
+    fn clean_keeps_what_was_there() {
+        let size = alacritty_terminal::term::test::TermSize::new(20, 6);
+        let mut t = Term::new(alacritty_terminal::term::Config::default(), &size, alacritty_terminal::event::VoidListener);
+        alacritty_terminal::vte::ansi::Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut t, "uno\r\ndue\r\n\r\n~/casa\r\n❯ clean".as_bytes());
+        roll(&mut t);
+        assert_eq!((t.grid().history_size(), t.grid().cursor.point.line), (3, Line(1)));
+        assert_eq!((t.grid()[Line(0)][Column(0)].c, t.grid()[Line(-3)][Column(0)].c), ('~', 'u'));
     }
 
     #[test]

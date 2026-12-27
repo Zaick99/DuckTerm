@@ -85,6 +85,8 @@ pub struct Face {
     pub group: Option<String>,
     /// Il colore principale della sua icona.
     pub tone: Color32,
+    /// Dentro c'è un agente che può usare le altre schede.
+    pub agent: bool,
 }
 
 impl Face {
@@ -92,12 +94,23 @@ impl Face {
         if !self.icon.is_empty() { 26.0 } else if self.done.is_some() { 18.0 } else if self.dot.is_some() { 14.0 } else { 0.0 }
     }
 
+    /// Il nome, e accanto se c'è un agente.
+    fn job(&self, fg: Color32, accent: Color32) -> egui::text::LayoutJob {
+        let mut j = egui::text::LayoutJob::default();
+        j.append(&self.name, 0.0, egui::TextFormat::simple(FontId::proportional(13.0), fg));
+        if self.agent {
+            j.append(&format!("● {}", tr("agente")), 8.0, egui::TextFormat::simple(FontId::proportional(11.0), accent));
+        }
+        j
+    }
+
     fn text(&self, ui: &Ui, fg: Color32) -> std::sync::Arc<egui::Galley> {
-        ui.painter().layout_no_wrap(self.name.clone(), FontId::proportional(13.0), fg)
+        let accent = duck::palette(ui.visuals().dark_mode).accent_text;
+        ui.fonts_mut(|f| f.layout_job(self.job(fg, accent)))
     }
 
     fn width_in(&self, ctx: &Context) -> f32 {
-        let text = ctx.fonts_mut(|f| f.layout_no_wrap(self.name.clone(), FontId::proportional(13.0), Color32::WHITE).size().x);
+        let text = ctx.fonts_mut(|f| f.layout_job(self.job(Color32::WHITE, Color32::WHITE)).size().x);
         (text + self.lead() + 54.0).max(84.0)
     }
 
@@ -141,12 +154,13 @@ impl Face {
         if self.icon.is_empty() && name < 1.0 {
             paint.text(icon.center(), egui::Align2::CENTER_CENTER, self.sign, FontId::proportional(14.0), fg.gamma_multiply(1.0 - name));
         }
-        let mut job = egui::text::LayoutJob::simple_singleline(self.name.clone(), FontId::proportional(13.0), fg);
+        let k = name * name;
+        let mut job = self.job(fg.gamma_multiply(k), p.accent_text.gamma_multiply(k));
         // La croce si vede solo su quella attiva o sotto il mouse, che sono larghe.
         let end = if r.width() < self.width(ui) - 1.0 { 10.0 } else { 0.0 };
         job.wrap = egui::text::TextWrapping::truncate_at_width((r.width() - 16.0 - self.lead() - end).max(1.0));
         let g = ui.painter().layout_job(job);
-        paint.galley_with_override_text_color(r.left_center() + vec2(16.0 + self.lead(), -g.size().y / 2.0), g, fg.gamma_multiply(name * name));
+        paint.galley(r.left_center() + vec2(16.0 + self.lead(), -g.size().y / 2.0), g, fg);
     }
 }
 
@@ -369,12 +383,13 @@ impl App {
             _ if whole.is_some() => '\u{f009}',
             _ => '\u{f120}',
         };
-        Some((Face { name: cut(&name, 28), icon, sign, dot, done: self.ended(w).map(|d| (d.bad, d.at)), group: group.filter(|g| !g.is_empty()), tone }, i))
+        let agent = inside.iter().any(|t| matches!(&t.page, Page::Term(x) if crate::agents::active(&x.s.shared).is_some()));
+        Some((Face { agent, name: cut(&name, 28), icon, sign, dot, done: self.ended(w).map(|d| (d.bad, d.at)), group: group.filter(|g| !g.is_empty()), tone }, i))
     }
 
     /// `was`: la scheda da staccare, dove si vede.
     pub(super) fn start_drag(&mut self, thing: Thing, was: Option<Rect>, p: &Palette, ctx: &Context) {
-        let plain = |name: &str, dot, icon: String| Face { name: cut(name, 28), sign: '\u{f120}', dot, done: None, group: None, tone: glyphs::tone(ctx, &icon).unwrap_or(p.accent), icon };
+        let plain = |name: &str, dot, icon: String| Face { agent: false, name: cut(name, 28), sign: '\u{f120}', dot, done: None, group: None, tone: glyphs::tone(ctx, &icon).unwrap_or(p.accent), icon };
         let face = match &thing {
             Thing::Win(w) => self.wins.iter().find(|x| x.id == *w).and_then(|w| self.face(w, p, ctx)).map(|f| f.0),
             Thing::Pane(id) => self.tabs.iter().find(|t| t.id == *id).map(|t| self.look(t, p)).map(|(name, dot, icon)| plain(&name, dot, icon)),

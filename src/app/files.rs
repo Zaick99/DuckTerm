@@ -521,6 +521,7 @@ impl App {
     pub(super) fn toggle_files(&mut self, i: usize) {
         if let Some(Page::Term(t)) = self.tabs.get_mut(i).map(|t| &mut t.page) {
             t.files.open = !t.files.open;
+            t.links.open &= !t.files.open;
             // Aprirlo vuol dire «i file di dove sono adesso».
             if t.files.open
                 && let Some(b) = t.files.browser()
@@ -668,6 +669,14 @@ impl App {
             let dropped: Vec<PathBuf> = i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect();
             (over, dropped)
         });
+        if let [one] = &dropped[..]
+            && super::pack::is_ours(one)
+            && !self.locked()
+            && (self.preferring || matches!(self.dialog, Some(Dialog::Import(_))) || matches!(self.tabs.get(self.active).map(|t| &t.page), Some(Page::Start)))
+        {
+            self.dialog = Some(Dialog::Import(super::pack::Import::new(Some(one.clone()))));
+            return;
+        }
         let (dropped_none, over_none) = (dropped.is_empty(), over.is_empty());
         let (load, drop) = if !dropped.is_empty() {
             (Load::Here(dropped), true)

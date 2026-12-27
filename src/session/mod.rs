@@ -212,11 +212,8 @@ async fn tcp(p: Profile, sink: &mut Sink, mut rx: UnboundedReceiver<Cmd>) -> Res
         s = dial_in(&p.host, p.port, Duration::from_secs(p.patience.clamp(1, 600).into())) => s?,
         _ = closed_early(&mut rx) => return Ok(()),
     };
-    if p.clear {
-        sink.feed(b"\x1b[2J\x1b[H");
-    }
     sink.shared.set_status(Status::Open);
-    let mut typist = Typist::new(&p.script);
+    let mut typist = Typist::new(&p.script, p.clear);
     let (mut rd, mut wr) = stream.into_split();
     let mut telnet = (p.kind == Kind::Telnet).then(|| telnet::Telnet::new(sink.shared.size()));
     let mut script = Script::new(&p.steps);
@@ -364,27 +361,35 @@ pub(crate) struct Typist {
     lines: std::collections::VecDeque<String>,
     since: std::time::Instant,
     first: bool,
+    /// Al primo prompt pulisce lo schermo.
+    wipe: bool,
 }
 
 impl Typist {
     const WAIT: Duration = Duration::from_secs(300);
 
-    pub fn new(script: &str) -> Self {
+    pub fn new(script: &str, wipe: bool) -> Self {
         let lines = script.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).map(Into::into).collect();
-        Self { lines, since: std::time::Instant::now(), first: true }
+        Self { lines, since: std::time::Instant::now(), first: true, wipe }
     }
 
     pub fn busy(&self) -> bool {
-        !self.lines.is_empty()
+        self.wipe || !self.lines.is_empty()
     }
 
-    pub fn next(&mut self, sink: &Sink) -> Option<Vec<u8>> {
-        self.pick(&sink.line(), sink.quiet())
+    pub fn next(&mut self, sink: &mut Sink) -> Option<Vec<u8>> {
+        let was = self.first;
+        let out = self.pick(&sink.line(), sink.quiet());
+        if was && !self.first && std::mem::take(&mut self.wipe) {
+            sink.lift();
+        }
+        out
     }
 
     fn pick(&mut self, line: &str, quiet: Duration) -> Option<Vec<u8>> {
         if self.since.elapsed() > Self::WAIT {
             self.lines.clear();
+            self.wipe = false;
         }
         let line = line.trim();
         let asks = line.is_empty() || line.ends_with([':', '?', ']', ')']);
@@ -591,14 +596,14 @@ mod tests {
 
     #[test]
     fn a_script_waits_for_the_prompt() {
-        let mut t = Typist::new("sudo -i\n\nuptime\n");
+        let mut t = Typist::new("sudo -i\n\nuptime\n", false);
         let ms = Duration::from_millis;
         assert!(t.pick("root@srv:~# ", ms(50)).is_none(), "sta ancora arrivando qualcosa");
         assert_eq!(t.pick("io@srv:~$ ", ms(300)).unwrap(), b"sudo -i\r");
         assert!(t.pick("[sudo] password for io: ", ms(9000)).is_none());
         assert_eq!(t.pick("root@srv:~# ", ms(300)).unwrap(), b"uptime\r");
         assert!(!t.busy());
-        let mut t = Typist::new("ls");
+        let mut t = Typist::new("ls", false);
         assert!(t.pick("Password:", ms(9000)).is_none());
         assert_eq!(t.pick("io ➜ casa", ms(3000)).unwrap(), b"ls\r");
     }

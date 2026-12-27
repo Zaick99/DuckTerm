@@ -583,6 +583,13 @@ impl Sink {
     pub(crate) fn line(&self) -> String {
         cursor_line(&*self.screen.lock())
     }
+    /// Porta in cima la riga del cursore: ciò che c'era sopra scorre, e lì si ritrova.
+    pub(crate) fn lift(&mut self) {
+        let at = self.screen.lock().grid().cursor.point;
+        if at.line.0 > 0 {
+            self.feed(format!("\x1b[{}S\x1b[1;{}H", at.line.0, at.column.0 + 1).as_bytes());
+        }
+    }
     pub fn feed(&mut self, bytes: &[u8]) {
         self.last = Instant::now();
         let mut own = bytes.to_vec();

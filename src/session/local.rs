@@ -38,7 +38,7 @@ fn spawn(
     size: WindowSize,
     proxy: Proxy,
 ) -> Result<alacritty_terminal::event_loop::EventLoopSender, String> {
-    let mut parts = split(&p.command);
+    let mut parts = crate::agents::argv(&p.command).unwrap_or_else(|| split(&p.command));
     if parts.is_empty() {
         parts = shells().first().map(|s| split(&s.1)).unwrap_or_default();
     }

@@ -207,6 +207,10 @@ fn settings_of_the_connection_are_obeyed() {
     s.shared.input(*b"clear; pwd\r");
     until(&s, yes, |s| screen(s).contains("a 'b"));
     until(&s, yes, |s| s.shared.far().is_some_and(|d| d.ends_with("a 'b")));
+    // Pulire non perde niente: ciò che c'era è salito.
+    let s = open(Profile { clear: true, script: String::new(), ..p.clone() }, vec![]);
+    until(&s, yes, |s| screen(s).lines().next().is_some_and(|l| !l.contains("Connessione a") && l.trim_end().ends_with(['#', '$'])));
+    assert!(!screen(&s).contains("Solo chi e"), "{}", screen(&s));
     let s = open(Profile { quiet: true, clear: true, ..p }, vec![]);
     until(&s, yes, |s| screen(s).contains("fi2ne"));
     let t = screen(&s);

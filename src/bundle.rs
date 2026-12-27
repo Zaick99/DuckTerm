@@ -20,6 +20,8 @@ struct Bundle {
     settings: Option<Settings>,
     /// I file delle chiavi private a cui le connessioni puntano: percorso e testo.
     files: BTreeMap<String, String>,
+    /// Le impronte già accettate dei server: host, porta, impronta.
+    hosts: Vec<(String, u16, String)>,
 }
 
 /// Cosa è arrivato, da dire a chi ha importato.
@@ -41,7 +43,10 @@ fn text_of(key: &str) -> Option<String> {
 pub fn write(contents: &Contents, settings: &Settings, password: &str) -> Result<Vec<u8>, vault::Error> {
     let all = contents.profiles.iter().chain(contents.teams.values().map(|t| &t.base));
     let files = all.filter_map(|p| Some((p.key.trim().to_string(), text_of(&p.key)?))).collect();
-    let b = Bundle { version: env!("CARGO_PKG_VERSION").into(), contents: contents.clone(), settings: Some(settings.clone()), files };
+    let mut hosts: Vec<_> = contents.profiles.iter().filter_map(|p| Some((p.host.trim().to_string(), p.port, crate::store::trusted(p.host.trim(), p.port)?))).collect();
+    hosts.sort();
+    hosts.dedup();
+    let b = Bundle { version: env!("CARGO_PKG_VERSION").into(), contents: contents.clone(), settings: Some(settings.clone()), files, hosts };
     let plain = Zeroizing::new(serde_json::to_vec(&b).map_err(|e| vault::Error::Io(e.to_string()))?);
     vault::pack(password, &plain)
 }
@@ -49,6 +54,7 @@ pub fn write(contents: &Contents, settings: &Settings, password: &str) -> Result
 pub struct Open {
     contents: Contents,
     pub settings: Option<Settings>,
+    hosts: Vec<(String, u16, String)>,
 }
 
 pub fn read(raw: &[u8], password: &str) -> Result<Open, vault::Error> {
@@ -63,10 +69,19 @@ pub fn read(raw: &[u8], password: &str) -> Result<Open, vault::Error> {
             p.key.clone_from(t);
         }
     }
-    Ok(Open { contents: b.contents, settings: b.settings })
+    Ok(Open { contents: b.contents, settings: b.settings, hosts: b.hosts })
 }
 
 impl Open {
+    /// Le impronte dei server mai visti qui. Una diversa da quella nota non passa: la si chiede.
+    pub fn trust(&self) {
+        for (h, port, f) in &self.hosts {
+            if crate::store::trusted(h, *port).is_none() {
+                let _ = crate::store::trust_host(h, *port, f);
+            }
+        }
+    }
+
     /// Aggiunge ciò che manca; ciò che ha lo stesso nome si sostituisce solo se `over`.
     pub fn into(self, mine: &mut Contents, over: bool) -> Count {
         let mut n = Count::default();

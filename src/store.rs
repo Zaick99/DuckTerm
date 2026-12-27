@@ -103,6 +103,13 @@ pub fn check_host(host: &str, port: u16, fingerprint: &str) -> std::io::Result<H
     })
 }
 
+/// L'impronta accettata per quel server.
+pub fn trusted(host: &str, port: u16) -> Option<String> {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let k = load_known().ok()?;
+    k.hosts.get(&slot(&k, host, port)).cloned()
+}
+
 pub fn trust_host(host: &str, port: u16, fingerprint: &str) -> std::io::Result<()> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // Anche fra due finestre: chi rilegge per secondo trova già l'altro.

@@ -97,6 +97,33 @@ has it, `find / -name app.conf` with the servers that have the file.
 - **Disconnect** closes the sessions and keeps the tabs; **Reconnect** brings all of them back
   with one click. They are new sessions: what was running in the old ones is gone.
 
+**The group has its own page**, in **Settings › Groups**: add and remove connections, rename it, change its icon, delete it (the
+connections stay). There you also write the **settings of the group** — user, key, proxy, login script, algorithms, tunnels —
+which apply to all its connections wherever they have no choice of their own. A connection that has to do without them turns off
+**Use the settings of the group**.
+
+## AI agents
+
+**Claude Code, Codex, Gemini or any other command-line agent can work on the consoles of the group its tab is in.** Open it
+from the page of the **+**, which shows the ones installed on this computer, and drop its tab on a group.
+
+- **It asks first.** The first time it tries, DuckTerm asks for your permission; in **Settings › Groups** each group can instead
+  let agents only read, let them run commands, or keep them out.
+- **It reaches SSH, Telnet, serial and local consoles of that group, and nothing else.** The common shell stays yours: agents
+  neither read it nor write in it.
+- **You see everything it does.** Its commands run in the real consoles, below a line that says **● agent**, and stay in the text.
+  Its tab has the same mark. (On Windows, in local shells, the line is missing: the commands are still there.)
+- **Commands that can do damage ask for you every time**, whatever the group allows.
+- **Take it out of the group and it is out.** Moving or closing the tab ends the access at once; so does **Revoke the agent's
+  permission**, in the right click on it.
+
+Claude Code and Codex opened from the **+** find DuckTerm by themselves, as an MCP server. An agent you start by hand in a
+console can be told about it: `claude mcp add duckterm -- DuckTerm --mcp`. Those with no MCP can run `DuckTerm --agent help`.
+API keys go in **Settings › Vault › Agent keys** and reach only the agents opened from the **+**.
+
+**Worth knowing:** an agent reads what the machines print, and a text on a machine can try to give it orders. The list of
+dangerous commands catches the common ones, not every one. For machines that matter, choose **read only**.
+
 ## The console
 
 - **It picks up where you left it.** Opening DuckTerm again, the tabs that were open come back, connected and arranged
@@ -144,7 +171,7 @@ an app left in the background: its connections drop and are opened again when yo
 
 | | |
 |---|---|
-| **SSH** | password, private key, agent, keyboard-interactive; jump hosts; local, remote and dynamic forwarding; agent forwarding, off unless you ask for it; the tab says which key exchange is in use, and **Classic exchange** appears in the bar when it is not post-quantum |
+| **SSH** | password, private key, agent, keyboard-interactive; jump hosts, SOCKS5 and HTTP proxies, proxy commands; local, remote and dynamic tunnels; agent and X11 forwarding, off unless you ask for them; the tab says which key exchange is in use, and **Classic exchange** appears in the bar when it is not post-quantum |
 | **Telnet**, **TCP** | saved user and password, typed once when the device asks; login scripts: wait for a text, send a line |
 | **Serial** | speed, bits, parity and flow control, saved user and password (not on Android) |
 | **Local** | a shell of this computer, or any program |
@@ -164,7 +191,20 @@ the connections of OpenSSH, PuTTY and Tabby you already have; passwords stay whe
 Any saved connection is also a template: **Copy** fills a new one with its data, and the **+** at the
 bottom of the list starts from an empty form.
 
-What Tabby has and DuckTerm does not: X11 forwarding, Zmodem, plugins and HTTP proxies.
+**More options** has five pages:
+
+| | |
+|---|---|
+| **Route** | direct, through another saved connection, a program (`ProxyCommand`), a SOCKS5 or an HTTP proxy; how long to wait for the server, how often to check that it is alive, and after how many silences to give up |
+| **Session** | clear the screen after signing in, hide the banner, one connection for several tabs, go back to the same folder when reconnecting, agent and X11 forwarding, terminal name, environment variables |
+| **Login** | a script typed as soon as the shell is ready, and answers to texts: wait for one, then type another |
+| **Algorithms** | ciphers, key exchange, integrity, server keys, compression. Untouched, DuckTerm chooses; the weak ones are off |
+| **Tunnels** | the ones to open every time |
+
+**Tunnels while you work.** Right click on the tab of an SSH session, **Tunnels**: open a local, remote or SOCKS5 one, see who is
+using it, turn it off and on. A click keeps it in the saved connection.
+
+What Tabby has and DuckTerm does not: Zmodem and plugins.
 
 ## Encryption
 
@@ -183,6 +223,11 @@ the cost of Argon2id: choose a long one. There is no recovery for a forgotten pa
 **Changing the password** makes new keys and encrypts everything again: the old password opens only the copies made before.
 **What it cannot tell** is an old copy of all the files put back together: it opens as it was that day. The text of the consoles
 is the one thing sealed without that secret, because it is saved while the vault is locked too.
+
+**Everything in one file.** **Export**, in **Settings › Vault**, writes connections, groups, passwords, private keys, keys of the
+agents, known servers and preferences in one `.duckterm` file, encrypted like the vault and opened only by the password the
+vault has at that moment. **Import** on another computer, or drop the file on the window: if there is no vault yet, one is made
+with that password. What you already have stays, unless you ask to replace it.
 
 **Lock by itself**, in **Settings › Vault**, closes it after a while without touching DuckTerm. The open sessions stay connected.
 

@@ -2,6 +2,27 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+**Tunnels on open sessions, groups with their own settings, AI agents that work on the consoles of a group, and the whole
+configuration in one encrypted file.**
+
+### Added
+
+- **Tunnels while you work**: right click on the tab of an SSH session, **Tunnels**. Local, remote and SOCKS5, opened and closed
+  on the fly, with who is using them; a click keeps them in the saved connection.
+- **A page for each group**: its connections, its icon, and settings that apply to all of them — user, key, proxy, script,
+  algorithms, tunnels.
+- **AI agents in a group.** Claude Code, Codex or another agent, dropped on a group, can read its consoles and run commands in
+  them, with your permission and in plain sight. The common shell stays yours, and out of the group the access ends.
+- **Export and import** of connections, groups, passwords, keys and preferences, in one file that only the vault password opens.
+- **SOCKS5 and HTTP proxies, proxy commands and X11 forwarding.**
+- **Login scripts**, typed as soon as the shell is ready.
+- **Ciphers, key exchange, integrity, server keys and compression**, to choose one by one.
+- **More for each session**: clear the screen after signing in, hide the banner, one connection for several tabs, go back to the
+  same folder, how long to wait and when to give up, terminal name, environment variables.
+- **The import from OpenSSH** also brings `ProxyCommand`, `ForwardX11`, `ForwardAgent`, `Ciphers`, `SetEnv` and other options.
+
 ## [0.3.12] - 2026-12-27
 
 **An installer for Windows, a window of its own for the Mac download, and a first version for iPhone and iPad.**

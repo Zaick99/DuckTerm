@@ -186,7 +186,7 @@ async fn admit(token: &str, write: bool) -> Result<Seat, String> {
     }
     let names = s.peers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
     let text = tf!(
-        "Un programma in questa scheda chiede di usare le connessioni del gruppo «{}»: {}.\n\nPotrà leggerne gli schermi ed eseguire comandi con i tuoi permessi, finché la scheda resta nel gruppo.", s.group, names
+        "Un programma in questa scheda chiede di usare le connessioni del gruppo «{}»: {}.\n\nPotrà leggerne gli schermi ed eseguire comandi con i tuoi permessi, finché la scheda resta nel gruppo. La shell comune resta solo tua.", s.group, names
     );
     let yes = s.me.ask(tr("Un agente vuole usare il gruppo"), text, vec![], tr("Consenti"), false).await.is_some();
     let now = look(token)?;
@@ -610,6 +610,23 @@ pub fn launch(program: &str) -> String {
         }
         p => p.into(),
     }
+}
+
+/// Il comando di una scheda che apre un agente: resta giusto anche se DuckTerm cambia posto.
+pub const SCHEME: &str = "agent:";
+
+/// Ciò che avvia davvero quell'agente. Passa dalla shell dell'utente: è lei che sa dove sta.
+pub fn argv(command: &str) -> Option<Vec<String>> {
+    let program = command.strip_prefix(SCHEME)?;
+    let (program, ..) = KNOWN.iter().find(|k| k.0 == program)?;
+    let run = launch(program);
+    Some(if cfg!(windows) {
+        // Le npm installano uno script: senza, la politica predefinita di Windows non lo esegue.
+        ["powershell", "-NoLogo", "-ExecutionPolicy", "Bypass", "-Command", &run].map(String::from).into()
+    } else {
+        let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
+        vec![shell, "-l".into(), "-i".into(), "-c".into(), run]
+    })
 }
 
 fn quote(s: &str) -> String {

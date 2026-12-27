@@ -159,7 +159,7 @@ impl Reach {
     pub const ALL: &[Reach] = &[Reach::Ask, Reach::Read, Reach::Full, Reach::Never];
     pub fn label(self) -> &'static str {
         match self {
-            Reach::Ask => tr("Chiedi ogni volta"),
+            Reach::Ask => tr("Chiedi la prima volta"),
             Reach::Read => tr("Solo lettura"),
             Reach::Full => tr("Possono eseguire"),
             Reach::Never => tr("Mai"),
@@ -331,7 +331,7 @@ impl Profile {
     /// Prende dal gruppo ciò che qui è rimasto com'era in partenza. Credenziali, strada e
     /// scelta degli algoritmi si prendono intere: mescolarle darebbe un accesso che nessuno ha scritto.
     pub fn under(mut self, g: &Profile) -> Profile {
-        if self.alone {
+        if self.alone || self.kind == Kind::Local {
             return self;
         }
         let d = Profile::default();

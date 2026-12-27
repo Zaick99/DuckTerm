@@ -392,10 +392,6 @@ pub async fn run(p: Profile, chain: Vec<Profile>, sink: &mut Sink, mut rx: Unbou
         Some(c) => ch.exec(false, c).await.map_err(e)?,
         None => ch.request_shell(false).await.map_err(e)?,
     }
-    if p.clear {
-        // Ciò che c'era scorre in alto, e lì si ritrova.
-        sink.feed(b"\x1b[2J\x1b[H");
-    }
     shared.set_status(Status::Open);
     shared.set_tunnels(Some(line.tunnels.clone()));
 
@@ -430,7 +426,7 @@ pub async fn run(p: Profile, chain: Vec<Profile>, sink: &mut Sink, mut rx: Unbou
     writer.spawn(write(rx, wr));
     let mut code = None;
     let mut hush = p.quiet.then(Hush::new);
-    let mut typist = Typist::new(&p.script);
+    let mut typist = Typist::new(&p.script, p.clear);
     let end = loop {
         tokio::select! {
             m = rd.wait() => match m {

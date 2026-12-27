@@ -1,11 +1,13 @@
 //! Finestre divise in riquadri, e tutto quello che si fa trascinando: riordinare le schede,
 //! dividere, spostare, scambiare, staccare, ridimensionare, mettere in un gruppo.
 
+use crate::lang::tr;
+use crate::tf;
 use eframe::egui::{
     self, Color32, Context, CursorIcon, FontId, Frame, Id, Key, LayerId, Margin, Order, Panel, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
-use super::{App, Page, Tab, Want};
+use super::{App, Dialog, Page, Tab, Want, Whose};
 use crate::duck::{self, Palette};
 use crate::form::{self, GroupZone};
 use crate::glyphs;
@@ -131,7 +133,7 @@ pub struct Zones {
 /// Una connessione dell'elenco non ha ancora un riquadro: nell'anteprima tiene questo.
 const UNBORN: u64 = 0;
 /// Quanto sono tondi i riquadri, e quanto stanno staccati dalla finestra.
-const ROUND: f32 = 10.0;
+const ROUND: f32 = 4.0;
 const EDGE: f32 = 4.0;
 
 const HEAD: f32 = if cfg!(target_os = "android") { 28.0 } else { 22.0 };
@@ -139,10 +141,10 @@ const HEAD: f32 = if cfg!(target_os = "android") { 28.0 } else { 22.0 };
 /// Nome, stato e icona di una scheda o di un riquadro.
 pub fn describe(t: &Tab, p: &Palette) -> (String, Option<Color32>, String) {
     match &t.page {
-        Page::Settings => ("Impostazioni".into(), None, String::new()),
-        Page::Connect(_) => ("Nuova connessione".into(), None, String::new()),
+        Page::Settings => (tr("Impostazioni").into(), None, String::new()),
+        Page::Connect(_) => (tr("Nuova connessione").into(), None, String::new()),
         Page::Group(g) => (
-            if g.name.is_empty() { "❯ Tutte".into() } else { format!("❯ {}", g.name) },
+            if g.name.is_empty() { tr("❯ Tutte").into() } else { format!("❯ {}", g.name) },
             g.busy().then_some(p.accent),
             String::new(),
         ),
@@ -166,10 +168,10 @@ pub fn cut(name: &str, most: usize) -> String {
     if name.chars().count() > most { name.chars().take(most - 1).chain(['…']).collect() } else { name.into() }
 }
 
-pub fn cross(ui: &Ui, c: Pos2, color: Color32) {
-    let s = Stroke::new(1.5_f32, color);
-    ui.painter().line_segment([c + vec2(-3.5, -3.5), c + vec2(3.5, 3.5)], s);
-    ui.painter().line_segment([c + vec2(-3.5, 3.5), c + vec2(3.5, -3.5)], s);
+pub fn cross(ui: &Ui, c: Pos2, half: f32, color: Color32) {
+    let s = Stroke::new(1.25_f32, color);
+    ui.painter().line_segment([c + vec2(-half, -half), c + vec2(half, half)], s);
+    ui.painter().line_segment([c + vec2(-half, half), c + vec2(half, -half)], s);
 }
 
 impl App {
@@ -255,7 +257,7 @@ impl App {
         let whole = inside.iter().find_map(|t| if let Page::Group(g) = &t.page { Some(&g.name) } else { None });
         let shared = terms.first().filter(|g| !g.is_empty() && terms.iter().all(|x| x == *g)).copied();
         match (whole, shared) {
-            (Some(g), _) => name = if g.is_empty() { "Tutte".into() } else { g.clone() },
+            (Some(g), _) => name = if g.is_empty() { tr("Tutte").into() } else { g.clone() },
             (None, Some(g)) if ids.len() > 1 => name.clone_from(g),
             (None, Some(g)) => name = format!("{} · {name}", cut(g, 14)),
             _ if ids.len() > 1 => name = format!("{} +{}", cut(&name, 20), ids.len() - 1),
@@ -484,12 +486,15 @@ impl App {
         let w = self.win();
         let on = i == self.active;
         let (name, dot, icon) = self.look(&self.tabs[i], p);
-        let (mut drag, mut close, mut big) = (false, false, false);
-        Panel::top(Id::unique(("testata", id))).exact_size(HEAD).frame(Frame::new().fill(p.bg_toolbar).inner_margin(Margin::ZERO)).show(ui, |ui| {
+        let (mut drag, mut close, mut big, mut alone) = (false, false, false, false);
+        Panel::top(Id::unique(("testata", id))).exact_size(HEAD).frame(Frame::new().fill(p.bg_toolbar).inner_margin(Margin::ZERO)).show_separator_line(false).show(ui, |ui| {
             let r = ui.max_rect();
             let resp = ui.interact(r, Id::unique(("prendi", id)), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             duck::veil(ui, p, r, glyphs::tone(ui.ctx(), &icon).unwrap_or(p.accent), on, resp.hovered());
+            if on {
+                ui.painter().rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 2.0), r.max), 0, p.accent);
+            }
             let mut x = r.left() + 9.0;
             if !icon.is_empty() {
                 glyphs::paint(ui, &icon, Rect::from_center_size(pos2(x + 7.0, r.center().y), Vec2::splat(14.0)));
@@ -500,32 +505,42 @@ impl App {
                 x += 13.0;
             }
             let fg = if on { p.label } else { p.label_2 };
-            let room = (r.right() - 60.0 - x).max(0.0);
+            let room = (r.right() - 30.0 - x).max(0.0);
             let g = ui.painter().layout_no_wrap(cut(&name, 40), FontId::proportional(12.0), fg);
             let clip = Rect::from_min_size(pos2(x, r.top()), vec2(room, r.height()));
             ui.painter().with_clip_rect(clip.intersect(ui.clip_rect())).galley(pos2(x, r.center().y - g.size().y / 2.0), g, fg);
-            let button = |k: f32, what: &str, tip: &str| {
-                let b = Rect::from_center_size(pos2(r.right() - k, r.center().y), vec2(24.0, HEAD));
-                let q = ui.interact(b, Id::unique((what, id)), Sense::click()).on_hover_text(tip);
-                q.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
-                if q.hovered() {
-                    ui.painter().rect_filled(b.shrink(1.0), 5, p.bg_pressed);
+            let b = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(24.0, HEAD));
+            let q = ui.interact(b, Id::unique(("chiudi", id)), Sense::click()).on_hover_text(tr("Chiudi"));
+            q.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Chiudi")));
+            cross(ui, b.center(), 2.75, if q.hovered() { p.red } else { fg });
+            close = q.clicked();
+            big = resp.double_clicked();
+            // Tutto il resto sta nel tasto destro.
+            duck::context(&resp, |ui| {
+                let full = self.wins[w].big == Some(id);
+                if ui.button(if full { tr("Torna ai riquadri") } else { tr("Ingrandisci") }).clicked() {
+                    big = true;
+                    ui.close();
                 }
-                (b.center(), q.clicked())
-            };
-            let full = self.wins[w].big == Some(id);
-            let (c, hit) = button(38.0, "ingrandisci", if full { "Torna ai riquadri" } else { "Ingrandisci" });
-            big = hit || resp.double_clicked();
-            let s = Stroke::new(1.2_f32, fg);
-            if full {
-                ui.painter().rect_stroke(Rect::from_center_size(c + vec2(1.5, -1.5), Vec2::splat(6.0)), 2, s, StrokeKind::Middle);
-                ui.painter().rect(Rect::from_center_size(c + vec2(-1.5, 1.5), Vec2::splat(6.0)), 2, p.bg_toolbar, s, StrokeKind::Middle);
-            } else {
-                ui.painter().rect_stroke(Rect::from_center_size(c, Vec2::splat(9.0)), 2.5, s, StrokeKind::Middle);
-            }
-            let (c, hit) = button(14.0, "chiudi", "Chiudi");
-            cross(ui, c, fg);
-            close = hit;
+                if ui.button(tr("Porta in una scheda sua")).clicked() {
+                    alone = true;
+                    ui.close();
+                }
+                if matches!(self.tabs[i].page, Page::Term(_)) {
+                    if ui.button(tr("Metti questa sessione in un gruppo…")).clicked() {
+                        self.dialog = Some(Dialog::NewGroup { tab: id, name: String::new(), focus: true });
+                        ui.close();
+                    }
+                    if ui.button(tr("Icona…")).clicked() {
+                        self.dialog = Some(Dialog::Icon { of: Whose::Tab(id), filter: String::new(), focus: true });
+                        ui.close();
+                    }
+                }
+                if ui.button(tr("Chiudi")).clicked() {
+                    close = true;
+                    ui.close();
+                }
+            });
             if resp.clicked() {
                 self.grab = true;
             }
@@ -541,6 +556,10 @@ impl App {
         }
         if close {
             self.close(i);
+        } else if alone {
+            self.detach(id);
+            self.wins.insert((w + 1).min(self.wins.len()), Win::one(id));
+            self.go(i);
         }
     }
 
@@ -813,11 +832,11 @@ impl App {
         match drop {
             // Nella fila si vede già la scheda al suo posto.
             Some(Drop::Strip(_)) => return,
-            Some(Drop::Swap(_)) => say = Some("scambia".to_string()),
+            Some(Drop::Swap(_)) => say = Some(tr("scambia").to_string()),
             Some(Drop::Group(g)) => {
                 let tab = |id: u64| self.group_of(id).as_deref() == Some(g);
                 for (_, r) in z.groups.iter().filter(|x| x.0 == *g) {
-                    paint.rect_filled(*r, 8, duck::alpha(p.accent, 0x48));
+                    paint.rect_filled(*r, 4, duck::alpha(p.accent, 0x48));
                 }
                 for (w, r) in &z.strip {
                     if self.wins.iter().any(|x| x.id == *w && matches!(x.root, Node::Pane(id) if tab(id))) {
@@ -825,7 +844,7 @@ impl App {
                     }
                 }
                 drop_area(z.panes.iter().find(|x| tab(x.0)).map(|x| x.1), area);
-                say = Some(if g.is_empty() { "togli dal gruppo".into() } else { format!("nel gruppo {g}") });
+                say = Some(if g.is_empty() { tr("togli dal gruppo").into() } else { tf!("nel gruppo {}", g) });
             }
             _ => {}
         }
@@ -941,10 +960,10 @@ fn guide(ui: &Ui, p: &Palette, area: Rect, d: &Divider, at: f32, s: Snap) {
     let r = if s == Snap::Line { area } else { d.rect };
     let ends = if d.stacked { [pos2(r.left(), at), pos2(r.right(), at)] } else { [pos2(at, r.top()), pos2(at, r.bottom())] };
     paint.extend(egui::Shape::dashed_line(&ends, Stroke::new(1.5_f32, p.accent), 6.0, 4.0));
-    let g = paint.layout_no_wrap(if s == Snap::Half { "a metà" } else { "allineato" }.into(), FontId::proportional(11.5), p.on_accent);
+    let g = paint.layout_no_wrap(if s == Snap::Half { tr("a metà") } else { tr("allineato") }.into(), FontId::proportional(11.5), p.on_accent);
     let c = if d.stacked { pos2(d.rect.center().x, at) } else { pos2(at, d.rect.center().y) };
     let r = Rect::from_center_size(c, g.size() + vec2(16.0, 6.0));
-    paint.rect_filled(r, r.height() / 2.0, p.accent);
+    paint.rect_filled(r, duck::CONTROL, p.accent);
     paint.galley(r.center() - g.size() / 2.0, g, p.on_accent);
 }
 

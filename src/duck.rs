@@ -90,10 +90,10 @@ pub fn palette(dark: bool) -> Palette {
     }
 }
 
-pub const CONTROL: CornerRadius = CornerRadius::same(8);
-pub const ROW: CornerRadius = CornerRadius::same(6);
-pub const FIELD: CornerRadius = CornerRadius::same(8);
-pub const PANEL: CornerRadius = CornerRadius::same(10);
+pub const CONTROL: CornerRadius = CornerRadius::same(4);
+pub const ROW: CornerRadius = CornerRadius::same(3);
+pub const FIELD: CornerRadius = CornerRadius::same(4);
+pub const PANEL: CornerRadius = CornerRadius::same(6);
 
 /// La barra in alto: celle alte quanto lei, divise da filetti.
 /// Sul telefono resta alta quanto serve al dito.
@@ -243,7 +243,7 @@ fn fade(ui: &Ui, r: egui::Rect, radius: f32, top: Color32, bottom: Color32) {
 
 /// Una scheda: quella attiva sfuma verso il basso nel suo colore, con un filo acceso.
 pub fn lit(ui: &Ui, p: &Palette, r: egui::Rect, tone: Color32, on: bool, hover: bool) {
-    const ROUND: f32 = 9.0;
+    const ROUND: f32 = 3.0;
     if on {
         fade(ui, r, ROUND, alpha(tone, 0x08), alpha(tone, 0x48));
         ui.painter().rect_stroke(r, ROUND, Stroke::new(1.0_f32, alpha(tone, 0x58)), egui::StrokeKind::Inside);
@@ -335,7 +335,7 @@ pub fn fold(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
 
 /// Il marcatore di stato: un punto pieno; più grande è il fondo di un'icona.
 pub fn mark(ui: &Ui, at: egui::Pos2, size: f32, c: Color32) {
-    ui.painter().rect_filled(egui::Rect::from_center_size(at, Vec2::splat(size)), if size > 12.0 { 6.0 } else { size / 2.0 }, c);
+    ui.painter().rect_filled(egui::Rect::from_center_size(at, Vec2::splat(size)), if size > 12.0 { 3.0 } else { size / 2.0 }, c);
 }
 
 /// Per le azioni accanto a un testo, dove uno normale sposterebbe la riga.
@@ -379,7 +379,7 @@ pub fn segments(ui: &mut Ui, p: &Palette, items: &[(String, &str)], chosen: &mut
     let h = if cfg!(target_os = "android") { 30.0 } else { 20.0 };
     let texts: Vec<_> = items.iter().map(|x| ui.painter().layout_no_wrap(x.0.clone(), FontId::proportional(11.5), Color32::PLACEHOLDER)).collect();
     let (all, _) = ui.allocate_exact_size(vec2(texts.iter().map(|g| g.size().x + 16.0).sum(), h), Sense::hover());
-    ui.painter().rect_filled(all, h / 2.0, p.bg_field_alt);
+    ui.painter().rect_filled(all, CONTROL, p.bg_field_alt);
     let mut x = all.left();
     for (i, (g, (label, tip))) in texts.into_iter().zip(items).enumerate() {
         let r = egui::Rect::from_min_size(egui::pos2(x, all.top()), vec2(g.size().x + 16.0, h));
@@ -391,7 +391,7 @@ pub fn segments(ui: &mut Ui, p: &Palette, items: &[(String, &str)], chosen: &mut
         }
         let on = i == *chosen;
         if on || resp.hovered() {
-            ui.painter().rect_filled(r, h / 2.0, if on { p.accent } else { p.bg_hover });
+            ui.painter().rect_filled(r, CONTROL, if on { p.accent } else { p.bg_hover });
         }
         ui.painter().galley_with_override_text_color(r.center() - g.size() / 2.0, g, if on { p.on_accent } else { p.label_2 });
     }

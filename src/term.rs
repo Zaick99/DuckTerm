@@ -3,6 +3,8 @@
 //! I dati arrivano e vengono interpretati fuori dal thread dell'interfaccia; questa viene
 //! svegliata una volta sola per fotogramma, qualunque sia il numero di pacchetti.
 
+use crate::lang::tr;
+use crate::tf;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -214,8 +216,8 @@ impl EventListener for Proxy {
             }
             Event::ChildExit(code) => {
                 s.set_status(Status::Closed((!code.success()).then(|| match code.code() {
-                    Some(c) => format!("Terminato con codice {c}"),
-                    None => "Terminato da un segnale".into(),
+                    Some(c) => tf!("Terminato con codice {}", c),
+                    None => tr("Terminato da un segnale").into(),
                 })));
             }
             Event::Exit => {

@@ -2,6 +2,23 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-27
+
+**DuckTerm speaks six languages, and its corners are only just rounded.**
+
+### Added
+
+- **The interface in English, Italian, Spanish, French, German and Portuguese.** It starts in the
+  language of the system, or in English when that is another one. **Language**, in the settings,
+  changes it at once, with nothing to reopen; the word "Language" stays readable whatever is chosen.
+- `--help` and the messages of the sessions follow the same choice.
+
+### Changed
+
+- **Smaller corners.** Tabs, panes, buttons, fields and filters are only slightly rounded.
+- **Cleaner titles on the panes.** No grey line: an orange one marks the active pane. Only a small
+  **×** is left; enlarge, move to its own tab, group and icon are in the right click. A double click still enlarges.
+
 ## [0.2.1] - 2026-12-27
 
 **Drag and see the result while you drag; tabs in the colour of their icon; the console of a group is just a console.**

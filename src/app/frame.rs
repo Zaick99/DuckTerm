@@ -1,6 +1,7 @@
 //! La finestra senza la barra del titolo del sistema: la nostra barra la sposta e la ingrandisce.
 //! Su macOS i tre pulsanti restano quelli veri; altrove si disegnano qui, a destra.
 
+use crate::lang::tr;
 use eframe::egui::{self, Context, Event, PointerButton, ResizeDirection, Sense, Stroke, StrokeKind, Ui, ViewportCommand, vec2};
 
 use super::App;
@@ -140,7 +141,7 @@ impl App {
             return;
         }
         let full = big(ui.ctx());
-        for (n, name) in ["Chiudi", if full { "Ripristina" } else { "Ingrandisci" }, "Riduci"].into_iter().enumerate() {
+        for (n, name) in [tr("Chiudi"), if full { tr("Ripristina") } else { tr("Ingrandisci") }, tr("Riduci")].into_iter().enumerate() {
             let (r, resp) = ui.allocate_exact_size(vec2(38.0, duck::BAR), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
             let red = n == 0 && resp.hovered();

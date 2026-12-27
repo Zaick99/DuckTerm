@@ -11,6 +11,8 @@
 //! per attaccarlo domani deve rompere sia ML-KEM-1024 sia X25519. Chi ha *entrambi* i file
 //! deve invece indovinare la password, e lì conta Argon2id.
 
+use crate::lang::tr;
+use crate::tf;
 use std::path::{Path, PathBuf};
 
 use argon2::{Algorithm, Argon2, Params, Version};
@@ -65,9 +67,9 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::WrongPassword => f.write_str("Password errata, oppure key.duck è stato alterato"),
-            Error::Mismatch => f.write_str("vault.duck è stato chiuso con un'altra chiave: serve il suo key.duck"),
-            Error::Damaged(what) => write!(f, "{what} è danneggiato"),
+            Error::WrongPassword => f.write_str(tr("Password errata, oppure key.duck è stato alterato")),
+            Error::Mismatch => f.write_str(tr("vault.duck è stato chiuso con un'altra chiave: serve il suo key.duck")),
+            Error::Damaged(what) => f.write_str(&tf!("{} è danneggiato", what)),
             Error::Io(e) => f.write_str(e),
         }
     }
@@ -124,7 +126,7 @@ fn vault_path(dir: &Path) -> PathBuf {
 
 fn random<const N: usize>() -> Result<[u8; N], Error> {
     let mut b = [0u8; N];
-    getrandom::fill(&mut b).map_err(|e| Error::Io(format!("Generatore casuale non disponibile: {e}")))?;
+    getrandom::fill(&mut b).map_err(|e| Error::Io(tf!("Generatore casuale non disponibile: {}", e)))?;
     Ok(b)
 }
 
@@ -191,7 +193,7 @@ impl Vault {
 
     pub fn create(dir: &Path, password: &str) -> Result<Vault, Error> {
         if Self::exists(dir) {
-            return Err(Error::Io("La cassaforte esiste già".into()));
+            return Err(Error::Io(tr("La cassaforte esiste già").into()));
         }
         let v = Vault {
             dir: dir.into(),

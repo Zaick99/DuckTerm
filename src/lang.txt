@@ -1,0 +1,2673 @@
+Preferenze non salvate
+Preferences not saved
+Preferencias no guardadas
+Préférences non enregistrées
+Einstellungen nicht gespeichert
+Preferências não salvas
+
+Salto SSH
+SSH jump
+Salto SSH
+Rebond SSH
+SSH-Sprung
+Salto SSH
+
+I salti SSH si richiamano a vicenda
+The SSH jumps call each other in a circle
+Los saltos SSH se llaman entre sí en círculo
+Les rebonds SSH s'appellent en boucle
+Die SSH-Sprünge rufen sich gegenseitig auf
+Os saltos SSH chamam uns aos outros em círculo
+
+«{}» non è una connessione salvata né un indirizzo valido
+“{}” is neither a saved connection nor a valid address
+«{}» no es una conexión guardada ni una dirección válida
+« {} » n'est ni une connexion enregistrée ni une adresse valide
+„{}“ ist weder eine gespeicherte Verbindung noch eine gültige Adresse
+“{}” não é uma conexão salva nem um endereço válido
+
+Ricollega
+Reconnect
+Reconectar
+Reconnecter
+Neu verbinden
+Reconectar
+
+Apri
+Open
+Abrir
+Ouvrir
+Öffnen
+Abrir
+
+Disconnetti ({})
+Disconnect ({})
+Desconectar ({})
+Déconnecter ({})
+Trennen ({})
+Desconectar ({})
+
+Shell comune
+Common shell
+Shell común
+Shell commun
+Gemeinsame Shell
+Shell comum
+
+Icona…
+Icon…
+Icono…
+Icône…
+Symbol…
+Ícone…
+
+Shell comune su tutte le sessioni aperte
+Common shell on all open sessions
+Shell común en todas las sesiones abiertas
+Shell commun à toutes les sessions
+Gemeinsame Shell für alle Sitzungen
+Shell comum em todas as sessões
+
+Metti questa sessione in un gruppo…
+Put this session in a group…
+Poner esta sesión en un grupo…
+Mettre cette session dans un groupe…
+Diese Sitzung einer Gruppe zuordnen…
+Colocar esta sessão em um grupo…
+
+Storia dei comandi non salvata
+Command history not saved
+Historial de comandos no guardado
+Historique des commandes non enregistré
+Befehlsverlauf nicht gespeichert
+Histórico de comandos não salvo
+
+Connessione non salvata
+Connection not saved
+Conexión no guardada
+Connexion non enregistrée
+Verbindung nicht gespeichert
+Conexão não salva
+
+Cassaforte chiusa
+Vault locked
+Bóveda cerrada
+Coffre verrouillé
+Tresor gesperrt
+Cofre fechado
+
+Sbloccala con la password, poi salva di nuovo.
+Unlock it with its password, then save again.
+Desbloquéala con la contraseña y guarda de nuevo.
+Déverrouillez-le avec son mot de passe, puis enregistrez à nouveau.
+Entsperre ihn mit dem Passwort und speichere erneut.
+Desbloqueie-o com a senha e salve de novo.
+
+Icona non salvata
+Icon not saved
+Icono no guardado
+Icône non enregistrée
+Symbol nicht gespeichert
+Ícone não salvo
+
+Connessione non eliminata
+Connection not deleted
+Conexión no eliminada
+Connexion non supprimée
+Verbindung nicht gelöscht
+Conexão não excluída
+
+Sblocca o crea la cassaforte prima di importare: le connessioni finiscono lì.
+Unlock or create the vault before importing: that is where the connections go.
+Desbloquea o crea la bóveda antes de importar: ahí van las conexiones.
+Déverrouillez ou créez le coffre avant d'importer : c'est là que vont les connexions.
+Entsperre oder erstelle vor dem Import den Tresor: Dort landen die Verbindungen.
+Desbloqueie ou crie o cofre antes de importar: é para lá que vão as conexões.
+
+Importazione non riuscita
+Import failed
+La importación ha fallado
+Échec de l'importation
+Import fehlgeschlagen
+A importação falhou
+
+Importazione
+Import
+Importación
+Importation
+Import
+Importação
+
+Nessuna connessione nuova in ~/.ssh/config.
+No new connection in ~/.ssh/config.
+Ninguna conexión nueva en ~/.ssh/config.
+Aucune nouvelle connexion dans ~/.ssh/config.
+Keine neue Verbindung in ~/.ssh/config.
+Nenhuma conexão nova em ~/.ssh/config.
+
+Aggiunta 1 connessione.
+1 connection added.
+1 conexión añadida.
+1 connexion ajoutée.
+1 Verbindung hinzugefügt.
+1 conexão adicionada.
+
+Aggiunte {} connessioni.
+{} connections added.
+{} conexiones añadidas.
+{} connexions ajoutées.
+{} Verbindungen hinzugefügt.
+{} conexões adicionadas.
+
+Nuova
+New
+Nueva
+Nouvelle
+Neu
+Nova
+
+TCP grezzo
+Raw TCP
+TCP sin protocolo
+TCP brut
+TCP roh
+TCP puro
+
+predefinita
+default
+predeterminada
+par défaut
+Standard
+padrão
+
+Importa da ~/.ssh/config
+Import from ~/.ssh/config
+Importar de ~/.ssh/config
+Importer depuis ~/.ssh/config
+Aus ~/.ssh/config importieren
+Importar de ~/.ssh/config
+
+Crea la cassaforte…
+Create the vault…
+Crear la bóveda…
+Créer le coffre…
+Tresor erstellen…
+Criar o cofre…
+
+Cambia password…
+Change password…
+Cambiar contraseña…
+Changer le mot de passe…
+Passwort ändern…
+Alterar senha…
+
+Chiudi la cassaforte
+Lock the vault
+Cerrar la bóveda
+Verrouiller le coffre
+Tresor sperren
+Fechar o cofre
+
+Sblocca la cassaforte…
+Unlock the vault…
+Desbloquear la bóveda…
+Déverrouiller le coffre…
+Tresor entsperren…
+Desbloquear o cofre…
+
+Esci
+Quit
+Salir
+Quitter
+Beenden
+Sair
+
+Ctrl+Maiusc+
+Ctrl+Shift+
+Ctrl+Mayús+
+Ctrl+Maj+
+Strg+Umschalt+
+Ctrl+Shift+
+
+Copia
+Copy
+Copiar
+Copier
+Kopieren
+Copiar
+
+Incolla
+Paste
+Pegar
+Coller
+Einfügen
+Colar
+
+Seleziona tutto
+Select all
+Seleccionar todo
+Tout sélectionner
+Alles auswählen
+Selecionar tudo
+
+Cerca…
+Find…
+Buscar…
+Rechercher…
+Suchen…
+Localizar…
+
+Svuota lo storico
+Clear the scrollback
+Vaciar el historial
+Vider l'historique
+Verlauf leeren
+Limpar o histórico
+
+Connessioni
+Connections
+Conexiones
+Connexions
+Verbindungen
+Conexões
+
+Gruppi
+Groups
+Grupos
+Groupes
+Gruppen
+Grupos
+
+Modifica
+Edit
+Editar
+Édition
+Bearbeiten
+Editar
+
+Aggiorna
+Update
+Actualizar
+Actualiser
+Aktualisieren
+Atualizar
+
+DuckTerm {} è pronto
+DuckTerm {} is ready
+DuckTerm {} está listo
+DuckTerm {} est prêt
+DuckTerm {} ist bereit
+O DuckTerm {} está pronto
+
+C'è DuckTerm {}. {}
+DuckTerm {} is out. {}
+Hay DuckTerm {}. {}
+DuckTerm {} est disponible. {}
+DuckTerm {} ist da. {}
+Há o DuckTerm {}. {}
+
+Scambio classico
+Classic exchange
+Intercambio clásico
+Échange classique
+Klassischer Austausch
+Troca clássica
+
+Il server non offre uno scambio post-quantum: il traffico registrato oggi potrebbe essere letto in futuro.
+The server does not offer a post-quantum exchange: traffic recorded today could be read in the future.
+El servidor no ofrece un intercambio poscuántico: el tráfico grabado hoy podría leerse en el futuro.
+Le serveur ne propose pas d'échange post-quantique : le trafic enregistré aujourd'hui pourrait être lu à l'avenir.
+Der Server bietet keinen Post-Quanten-Austausch: Heute aufgezeichneter Verkehr könnte künftig gelesen werden.
+O servidor não oferece uma troca pós-quântica: o tráfego gravado hoje poderia ser lido no futuro.
+
+Connessioni salvate
+Saved connections
+Conexiones guardadas
+Connexions enregistrées
+Gespeicherte Verbindungen
+Conexões salvas
+
+Icona del gruppo…
+Icon of the group…
+Icono del grupo…
+Icône du groupe…
+Symbol der Gruppe…
+Ícone do grupo…
+
+Gruppo
+Group
+Grupo
+Groupe
+Gruppe
+Grupo
+
+Nessuno
+None
+Ninguno
+Aucun
+Keine
+Nenhum
+
+Nuovo…
+New…
+Nuevo…
+Nouveau…
+Neu…
+Novo…
+
+Chiudi
+Close
+Cerrar
+Fermer
+Schließen
+Fechar
+
+In connessione
+Connecting
+Conectando
+Connexion en cours
+Verbindet
+Conectando
+
+Connesso
+Connected
+Conectado
+Connecté
+Verbunden
+Conectado
+
+Chiusa
+Closed
+Cerrada
+Fermé
+Geschlossen
+Fechado
+
+Interrotta: {}
+Interrupted: {}
+Interrumpida: {}
+Interrompue : {}
+Unterbrochen: {}
+Interrompida: {}
+
+post-quantum
+post-quantum
+poscuántico
+post-quantique
+Post-Quanten
+pós-quântica
+
+classico
+classic
+clásico
+classique
+klassisch
+clássica
+
+\nScambio {}: {}\nCifrario: {}
+\nExchange, {}: {}\nCipher: {}
+\nIntercambio {}: {}\nCifrado: {}
+\nÉchange {} : {}\nChiffrement : {}
+\nAustausch, {}: {}\nChiffre: {}
+\nTroca {}: {}\nCifra: {}
+
+Cerca nello storico
+Find in the scrollback
+Buscar en el historial
+Rechercher dans l'historique
+Im Verlauf suchen
+Buscar no histórico
+
+Precedente
+Previous
+Anterior
+Précédent
+Zurück
+Anterior
+
+Successivo
+Next
+Siguiente
+Suivant
+Weiter
+Próximo
+
+Nessun risultato
+No result
+Sin resultados
+Aucun résultat
+Kein Treffer
+Nenhum resultado
+
+Riapri
+Reopen
+Reabrir
+Rouvrir
+Neu öffnen
+Reabrir
+
+Sessione terminata. Invio la riapre.
+Session ended. Enter opens it again.
+Sesión terminada. Intro la vuelve a abrir.
+Session terminée. Entrée la rouvre.
+Sitzung beendet. Die Eingabetaste öffnet sie neu.
+Sessão encerrada. Enter a reabre.
+
+Annulla
+Cancel
+Cancelar
+Annuler
+Abbrechen
+Cancelar
+
+Crea la cassaforte
+Create the vault
+Crear la bóveda
+Créer le coffre
+Tresor erstellen
+Criar o cofre
+
+Le connessioni salvate, password comprese, stanno in un file cifrato. Scegli la password che lo apre: se la perdi non c'è modo di recuperarle.
+Saved connections, passwords included, live in an encrypted file. Choose the password that opens it: if you lose it, there is no way to get them back.
+Las conexiones guardadas, contraseñas incluidas, están en un archivo cifrado. Elige la contraseña que lo abre: si la pierdes, no hay forma de recuperarlas.
+Les connexions enregistrées, mots de passe compris, sont dans un fichier chiffré. Choisissez le mot de passe qui l'ouvre : s'il est perdu, impossible de les récupérer.
+Gespeicherte Verbindungen samt Passwörtern liegen in einer verschlüsselten Datei. Wähle das Passwort dafür: Geht es verloren, sind sie nicht wiederherstellbar.
+As conexões salvas, com as senhas, ficam em um arquivo criptografado. Escolha a senha que o abre: se a perder, não há como recuperá-las.
+
+Crea
+Create
+Crear
+Créer
+Erstellen
+Criar
+
+Cambia password
+Change password
+Cambiar contraseña
+Changer le mot de passe
+Passwort ändern
+Alterar senha
+
+Le copie vecchie di key.duck restano apribili con la password di prima.
+Old copies of key.duck still open with the previous password.
+Las copias antiguas de key.duck siguen abriéndose con la contraseña anterior.
+Les anciennes copies de key.duck s'ouvrent toujours avec l'ancien mot de passe.
+Alte Kopien von key.duck lassen sich weiter mit dem bisherigen Passwort öffnen.
+As cópias antigas de key.duck continuam abrindo com a senha anterior.
+
+Cambia
+Change
+Cambiar
+Changer
+Ändern
+Alterar
+
+Incollare {} righe?
+Paste {} lines?
+¿Pegar {} líneas?
+Coller {} lignes ?
+{} Zeilen einfügen?
+Colar {} linhas?
+
+Il programma in ascolto le eseguirà una dopo l'altra.
+The program listening will run them one after the other.
+El programa que escucha las ejecutará una tras otra.
+Le programme à l'écoute les exécutera l'une après l'autre.
+Das laufende Programm führt sie nacheinander aus.
+O programa que está escutando as executará uma após a outra.
+
+Eliminare «{}»?
+Delete “{}”?
+¿Eliminar «{}»?
+Supprimer « {} » ?
+„{}“ löschen?
+Excluir “{}”?
+
+La connessione e la sua password spariscono dalla cassaforte.
+The connection and its password disappear from the vault.
+La conexión y su contraseña desaparecen de la bóveda.
+La connexion et son mot de passe disparaissent du coffre.
+Die Verbindung und ihr Passwort verschwinden aus dem Tresor.
+A conexão e sua senha desaparecem do cofre.
+
+Elimina
+Delete
+Eliminar
+Supprimer
+Löschen
+Excluir
+
+Eseguire su {} macchine?
+Run on {} machines?
+¿Ejecutar en {} máquinas?
+Exécuter sur {} machines ?
+Auf {} Rechnern ausführen?
+Executar em {} máquinas?
+
+Questo comando può cancellare dati o spegnere le macchine, e parte su tutte insieme.
+This command can erase data or shut the machines down, and it starts on all of them together.
+Este comando puede borrar datos o apagar las máquinas, y arranca en todas a la vez.
+Cette commande peut effacer des données ou éteindre les machines, et elle part sur toutes en même temps.
+Dieser Befehl kann Daten löschen oder die Rechner ausschalten und startet auf allen zugleich.
+Este comando pode apagar dados ou desligar as máquinas, e começa em todas ao mesmo tempo.
+
+Esegui su tutte
+Run on all
+Ejecutar en todas
+Exécuter sur toutes
+Auf allen ausführen
+Executar em todas
+
+Icona della scheda
+Icon of the tab
+Icono de la pestaña
+Icône de l'onglet
+Symbol des Tabs
+Ícone da aba
+
+Icona del gruppo {}
+Icon of the group {}
+Icono del grupo {}
+Icône du groupe {}
+Symbol der Gruppe {}
+Ícone do grupo {}
+
+Senza una cassaforte aperta vale fino alla chiusura di DuckTerm.
+Without an open vault it lasts until you close DuckTerm.
+Sin una bóveda abierta dura hasta que cierres DuckTerm.
+Sans coffre ouvert, elle vaut jusqu'à la fermeture de DuckTerm.
+Ohne offenen Tresor gilt es, bis du DuckTerm schließt.
+Sem um cofre aberto, vale até você fechar o DuckTerm.
+
+Cerca: ubuntu, cisco, database…
+Search: ubuntu, cisco, database…
+Busca: ubuntu, cisco, database…
+Rechercher : ubuntu, cisco, database…
+Suche: ubuntu, cisco, database…
+Buscar: ubuntu, cisco, database…
+
+Automatica
+Automatic
+Automática
+Automatique
+Automatisch
+Automática
+
+Nessuna icona
+No icon
+Sin icono
+Aucune icône
+Kein Symbol
+Sem ícone
+
+Disconnettere con un comando in corso?
+Disconnect with a command running?
+¿Desconectar con un comando en curso?
+Déconnecter pendant une commande ?
+Trennen, während ein Befehl läuft?
+Desconectar com um comando em andamento?
+
+Il comando si interrompe a metà sulle macchine che non hanno finito, a meno che non giri in tmux o screen.
+The command stops halfway on the machines that have not finished, unless it runs in tmux or screen.
+El comando se interrumpe en las máquinas que no han terminado, salvo que corra en tmux o screen.
+La commande s'interrompt sur les machines qui n'ont pas fini, sauf si elle tourne dans tmux ou screen.
+Auf den noch nicht fertigen Rechnern bricht der Befehl ab, außer er läuft in tmux oder screen.
+O comando para no meio nas máquinas que não terminaram, a menos que rode no tmux ou screen.
+
+Disconnetti
+Disconnect
+Desconectar
+Déconnecter
+Trennen
+Desconectar
+
+Gruppo della sessione
+Group of the session
+Grupo de la sesión
+Groupe de la session
+Gruppe der Sitzung
+Grupo da sessão
+
+Nome, nuovo o esistente. Per renderlo permanente scrivilo anche nella connessione salvata.
+Name, new or existing. To make it permanent, write it in the saved connection too.
+Nombre, nuevo o existente. Para que sea permanente, escríbelo también en la conexión guardada.
+Nom, nouveau ou existant. Pour le rendre permanent, indiquez-le aussi dans la connexion enregistrée.
+Name, neu oder vorhanden. Dauerhaft wird er, wenn er auch in der gespeicherten Verbindung steht.
+Nome, novo ou existente. Para torná-lo permanente, escreva-o também na conexão salva.
+
+Switch di accesso
+Access switches
+Switches de acceso
+Switchs d'accès
+Access-Switches
+Switches de acesso
+
+Aggiungi
+Add
+Añadir
+Ajouter
+Hinzufügen
+Adicionar
+
+Riavviando si chiudono le sessioni aperte ({}), con ciò che sta girando.
+Restarting closes the open sessions ({}), with whatever is running in them.
+Al reiniciar se cierran las sesiones abiertas ({}), con lo que esté en marcha.
+Le redémarrage ferme les sessions ouvertes ({}), avec ce qui y tourne.
+Der Neustart schließt die offenen Sitzungen ({}) mit allem, was darin läuft.
+Ao reiniciar, as sessões abertas ({}) são fechadas, com o que estiver rodando.
+
+È un pacchetto di sistema: chiederà la password di amministratore.
+It is a system package: it will ask for the administrator password.
+Es un paquete del sistema: pedirá la contraseña de administrador.
+C'est un paquet système : le mot de passe administrateur sera demandé.
+Es ist ein Systempaket: Das Administratorpasswort wird abgefragt.
+É um pacote do sistema: vai pedir a senha de administrador.
+
+Se aspetti, si installa da solo quando chiudi DuckTerm.
+If you wait, it installs by itself when you close DuckTerm.
+Si esperas, se instala solo al cerrar DuckTerm.
+Si vous attendez, elle s'installe d'elle-même à la fermeture de DuckTerm.
+Wenn du wartest, installiert es sich beim Schließen von DuckTerm.
+Se esperar, instala-se sozinho quando você fechar o DuckTerm.
+
+Riavvia ora
+Restart now
+Reiniciar ahora
+Redémarrer
+Jetzt neu starten
+Reiniciar agora
+
+Aggiornamento non installato
+Update not installed
+Actualización no instalada
+Mise à jour non installée
+Update nicht installiert
+Atualização não instalada
+
+Più tardi
+Later
+Más tarde
+Plus tard
+Später
+Mais tarde
+
+Va bene
+OK
+Aceptar
+OK
+OK
+OK
+
+Ripetila
+Repeat it
+Repítela
+Répétez-le
+Wiederholen
+Repita
+
+Almeno 8 caratteri; una frase di quattro parole è meglio
+At least 8 characters; a phrase of four words is better
+Al menos 8 caracteres; mejor una frase de cuatro palabras
+Au moins 8 caractères ; une phrase de quatre mots est préférable
+Mindestens 8 Zeichen; besser ein Satz aus vier Wörtern
+Pelo menos 8 caracteres; uma frase de quatro palavras é melhor
+
+Le due password non coincidono
+The two passwords do not match
+Las dos contraseñas no coinciden
+Les deux mots de passe ne correspondent pas
+Die beiden Passwörter stimmen nicht überein
+As duas senhas não coincidem
+
+Seleziona
+Select
+Seleccionar
+Sélection
+Auswählen
+Selecionar
+
+Fine
+End
+Fin
+Fin
+Ende
+End
+
+Pag↑
+PgUp
+RePág
+Pg↑
+Bild↑
+PgUp
+
+Pag↓
+PgDn
+AvPág
+Pg↓
+Bild↓
+PgDn
+
+Ripristina
+Restore
+Restaurar
+Restaurer
+Wiederherstellen
+Restaurar
+
+Ingrandisci
+Enlarge
+Ampliar
+Agrandir
+Vergrößern
+Ampliar
+
+Riduci
+Minimize
+Minimizar
+Réduire
+Minimieren
+Minimizar
+
+Impostazioni
+Settings
+Ajustes
+Réglages
+Einstellungen
+Configurações
+
+Nuova connessione
+New connection
+Nueva conexión
+Nouvelle connexion
+Neue Verbindung
+Nova conexão
+
+❯ Tutte
+❯ All
+❯ Todas
+❯ Toutes
+❯ Alle
+❯ Todas
+
+Tutte
+All
+Todas
+Toutes
+Alle
+Todas
+
+Torna ai riquadri
+Back to the panes
+Volver a los paneles
+Revenir aux volets
+Zurück zu den Bereichen
+Voltar aos painéis
+
+scambia
+swap
+intercambiar
+échanger
+tauschen
+trocar
+
+togli dal gruppo
+remove from the group
+quitar del grupo
+retirer du groupe
+aus der Gruppe entfernen
+tirar do grupo
+
+nel gruppo {}
+into the group {}
+al grupo {}
+dans le groupe {}
+in die Gruppe {}
+no grupo {}
+
+a metà
+halfway
+a la mitad
+au milieu
+mittig
+na metade
+
+allineato
+aligned
+alineado
+aligné
+ausgerichtet
+alinhado
+
+Informazioni
+About
+Información
+À propos
+Info
+Sobre
+
+Preferenze, cassaforte e storia stanno in questa cartella
+Settings, vault and history are in this folder
+Los ajustes, la bóveda y el historial están en esta carpeta
+Réglages, coffre et historique sont dans ce dossier
+Einstellungen, Tresor und Verlauf liegen in diesem Ordner
+Configurações, cofre e histórico ficam nesta pasta
+
+Aggiornamenti automatici
+Automatic updates
+Actualizaciones automáticas
+Mises à jour automatiques
+Automatische Updates
+Atualizações automáticas
+
+Una volta al giorno chiede a GitHub se c'è una versione nuova, la scarica e la installa quando chiudi DuckTerm
+Once a day it asks GitHub for a new version, downloads it and installs it when you close DuckTerm
+Una vez al día pregunta a GitHub si hay una versión nueva, la descarga y la instala al cerrar DuckTerm
+Une fois par jour, demande à GitHub s'il y a une nouvelle version, la télécharge et l'installe à la fermeture de DuckTerm
+Fragt einmal täglich bei GitHub nach einer neuen Version, lädt sie und installiert sie beim Schließen von DuckTerm
+Uma vez por dia pergunta ao GitHub se há uma versão nova, baixa e instala quando você fecha o DuckTerm
+
+Controllo…
+Checking…
+Comprobando…
+Vérification…
+Wird geprüft…
+Verificando…
+
+Hai già l'ultima
+You have the latest
+Ya tienes la última
+Vous avez la dernière
+Du hast die neueste
+Você já tem a última
+
+Scarico la {}…
+Downloading {}…
+Descargando la {}…
+Téléchargement de la {}…
+{} wird geladen…
+Baixando a {}…
+
+La {} è pronta: si installa quando chiudi DuckTerm
+{} is ready: it installs when you close DuckTerm
+La {} está lista: se instala al cerrar DuckTerm
+La {} est prête : elle s'installe à la fermeture de DuckTerm
+{} ist bereit und wird beim Schließen von DuckTerm installiert
+A {} está pronta: instala-se quando você fechar o DuckTerm
+
+C'è la {}. {}
+{} is out. {}
+Hay la {}. {}
+La {} est disponible. {}
+{} ist da. {}
+Há a {}. {}
+
+Non riuscito: {}
+Failed: {}
+Ha fallado: {}
+Échec : {}
+Fehlgeschlagen: {}
+Falhou: {}
+
+Versione nuova
+New version
+Versión nueva
+Nouvelle version
+Neue Version
+Versão nova
+
+Controlla ora
+Check now
+Comprobar ahora
+Vérifier
+Jetzt prüfen
+Verificar agora
+
+Aspetto
+Appearance
+Aspecto
+Apparence
+Aussehen
+Aparência
+
+Lingua
+Language
+Idioma
+Langue
+Sprache
+Idioma
+
+Come il sistema
+As the system
+Como el sistema
+Comme le système
+Wie das System
+Como o sistema
+
+Tema
+Theme
+Tema
+Thème
+Design
+Tema
+
+Scuro
+Dark
+Oscuro
+Sombre
+Dunkel
+Escuro
+
+Chiaro
+Light
+Claro
+Clair
+Hell
+Claro
+
+Colori del terminale
+Terminal colours
+Colores del terminal
+Couleurs du terminal
+Terminalfarben
+Cores do terminal
+
+Quello di Duck segue il tema
+The Duck one follows the theme
+El de Duck sigue el tema
+Celui de Duck suit le thème
+Das von Duck folgt dem Design
+O do Duck segue o tema
+
+Duck, segue il tema
+Duck, follows the theme
+Duck, sigue el tema
+Duck, suit le thème
+Duck, folgt dem Design
+Duck, segue o tema
+
+Duck scuro
+Duck dark
+Duck oscuro
+Duck sombre
+Duck dunkel
+Duck escuro
+
+Duck chiaro
+Duck light
+Duck claro
+Duck clair
+Duck hell
+Duck claro
+
+Dimensione del carattere
+Font size
+Tamaño de la letra
+Taille des caractères
+Schriftgröße
+Tamanho da fonte
+
+Nella griglia di un gruppo si stringe da sola
+In the grid of a group it shrinks by itself
+En la cuadrícula de un grupo se reduce sola
+Dans la grille d'un groupe, elle se réduit d'elle-même
+Im Raster einer Gruppe wird sie von selbst kleiner
+Na grade de um grupo diminui sozinha
+
+Suoni
+Sounds
+Sonidos
+Sons
+Töne
+Sons
+
+Una goccia d'acqua quando si apre una scheda e quando ci si collega
+A drop of water when a tab opens and when a connection succeeds
+Una gota de agua al abrir una pestaña y al conectarse
+Une goutte d'eau à l'ouverture d'un onglet et à la connexion
+Ein Wassertropfen, wenn ein Tab aufgeht oder eine Verbindung steht
+Uma gota d'água ao abrir uma aba e ao conectar
+
+Colora il testo
+Colour the text
+Colorear el texto
+Colorer le texte
+Text einfärben
+Colorir o texto
+
+Indirizzi IP e MAC, interfacce, percorsi, esiti ed errori
+IP and MAC addresses, interfaces, paths, outcomes and errors
+Direcciones IP y MAC, interfaces, rutas, resultados y errores
+Adresses IP et MAC, interfaces, chemins, résultats et erreurs
+IP- und MAC-Adressen, Schnittstellen, Pfade, Ergebnisse und Fehler
+Endereços IP e MAC, interfaces, caminhos, resultados e erros
+
+Terminale
+Terminal
+Terminal
+Terminal
+Terminal
+Terminal
+
+Shell locale
+Local shell
+Shell local
+Shell local
+Lokale Shell
+Shell local
+
+Vale per le prossime che si aprono
+For the next ones you open
+Para las próximas que se abran
+Pour les prochains ouverts
+Für die nächsten, die du öffnest
+Para as próximas que abrir
+
+La più veloce ({})
+The fastest ({})
+La más rápida ({})
+Le plus rapide ({})
+Die schnellste ({})
+A mais rápida ({})
+
+Prompt e file con le icone
+Prompt and files with icons
+Prompt y archivos con iconos
+Invite et fichiers avec icônes
+Prompt und Dateien mit Symbolen
+Prompt e arquivos com ícones
+
+Nelle shell di questo computer, dalla prossima che si apre. I tuoi file di configurazione restano come sono
+In the shells of this computer, from the next one you open. Your configuration files stay as they are
+En las shells de este equipo, desde la próxima. Tus archivos de configuración quedan como están
+Dans les shells de cet ordinateur, dès le prochain ouvert. Vos fichiers de configuration restent tels quels
+In den Shells dieses Computers, ab der nächsten. Deine Konfigurationsdateien bleiben, wie sie sind
+Nas shells deste computador, a partir da próxima. Seus arquivos de configuração ficam como estão
+
+Righe di storico
+Lines of scrollback
+Líneas de historial
+Lignes d'historique
+Zeilen im Verlauf
+Linhas de histórico
+
+Quante righe si possono scorrere all'indietro, nelle prossime sessioni
+How many lines you can scroll back, in the next sessions
+Cuántas líneas se pueden recorrer hacia atrás, en las próximas sesiones
+Combien de lignes on peut remonter, dans les prochaines sessions
+Wie viele Zeilen man zurückblättern kann, in den nächsten Sitzungen
+Quantas linhas dá para rolar para trás, nas próximas sessões
+
+Suggerisci i comandi già usati
+Suggest commands already used
+Sugerir los comandos ya usados
+Suggérer les commandes déjà utilisées
+Schon benutzte Befehle vorschlagen
+Sugerir comandos já usados
+
+Freccia destra o un clic accettano. Un comando che comincia con uno spazio non si ricorda
+The right arrow or a click accepts. A command that starts with a space is not remembered
+Flecha derecha o un clic aceptan. Un comando que empieza con un espacio no se recuerda
+Flèche droite ou un clic acceptent. Une commande qui commence par une espace n'est pas retenue
+Pfeil rechts oder ein Klick übernimmt. Ein Befehl mit Leerzeichen am Anfang wird nicht gemerkt
+Seta direita ou um clique aceitam. Um comando que começa com espaço não é lembrado
+
+Comandi ricordati
+Remembered commands
+Comandos recordados
+Commandes retenues
+Gemerkte Befehle
+Comandos lembrados
+
+Cifrati nella cassaforte; a cassaforte chiusa non si scrivono
+Encrypted in the vault; with the vault locked they are not written
+Cifrados en la bóveda; con la bóveda cerrada no se escriben
+Chiffrées dans le coffre ; coffre verrouillé, elles ne sont pas écrites
+Verschlüsselt im Tresor; bei gesperrtem Tresor wird nichts geschrieben
+Criptografados no cofre; com o cofre fechado não são gravados
+
+Dimentica tutti
+Forget all
+Olvidar todos
+Tout oublier
+Alle vergessen
+Esquecer todos
+
+Apri i gruppi a griglia
+Open groups as a grid
+Abrir los grupos en cuadrícula
+Ouvrir les groupes en grille
+Gruppen als Raster öffnen
+Abrir grupos em grade
+
+Tutte le console in una finestra, con la shell comune sotto
+All the consoles in one window, with the common shell below
+Todas las consolas en una ventana, con la shell común debajo
+Toutes les consoles dans une fenêtre, avec le shell commun en dessous
+Alle Konsolen in einem Fenster, mit der gemeinsamen Shell darunter
+Todos os consoles em uma janela, com a shell comum embaixo
+
+Copia e incolla
+Copy and paste
+Copiar y pegar
+Copier et coller
+Kopieren und Einfügen
+Copiar e colar
+
+Selezionare copia
+Selecting copies
+Seleccionar copia
+Sélectionner copie
+Auswählen kopiert
+Selecionar copia
+
+Il clic destro incolla
+Right click pastes
+El clic derecho pega
+Le clic droit colle
+Rechtsklick fügt ein
+O clique direito cola
+
+Chiedi prima di incollare più righe
+Ask before pasting several lines
+Preguntar antes de pegar varias líneas
+Demander avant de coller plusieurs lignes
+Vor dem Einfügen mehrerer Zeilen fragen
+Perguntar antes de colar várias linhas
+
+Ogni riga incollata viene eseguita
+Every pasted line is executed
+Cada línea pegada se ejecuta
+Chaque ligne collée est exécutée
+Jede eingefügte Zeile wird ausgeführt
+Cada linha colada é executada
+
+Cassaforte
+Vault
+Bóveda
+Coffre
+Tresor
+Cofre
+
+Non c'è ancora
+There is none yet
+Aún no existe
+Il n'y en a pas encore
+Es gibt noch keinen
+Ainda não existe
+
+Serve per salvare le connessioni, cifrate con una password
+It keeps the saved connections, encrypted with a password
+Sirve para guardar las conexiones, cifradas con una contraseña
+Il garde les connexions, chiffrées avec un mot de passe
+Er bewahrt die Verbindungen auf, verschlüsselt mit einem Passwort
+Serve para salvar as conexões, criptografadas com uma senha
+
+Un momento…
+One moment…
+Un momento…
+Un instant…
+Einen Moment…
+Um momento…
+
+Sblocca
+Unlock
+Desbloquear
+Déverrouiller
+Entsperren
+Desbloquear
+
+Aperta
+Unlocked
+Abierta
+Ouvert
+Offen
+Aberto
+
+Connessioni salvate: {}. ML-KEM-1024 e X25519, password con Argon2id
+Saved connections: {}. ML-KEM-1024 and X25519, password with Argon2id
+Conexiones guardadas: {}. ML-KEM-1024 y X25519, contraseña con Argon2id
+Connexions enregistrées : {}. ML-KEM-1024 et X25519, mot de passe avec Argon2id
+Gespeicherte Verbindungen: {}. ML-KEM-1024 und X25519, Passwort mit Argon2id
+Conexões salvas: {}. ML-KEM-1024 e X25519, senha com Argon2id
+
+Aggiunge gli host che non ci sono già
+Adds the hosts that are not there yet
+Añade los hosts que aún no están
+Ajoute les hôtes qui n'y sont pas encore
+Fügt die noch fehlenden Hosts hinzu
+Adiciona os hosts que ainda não estão lá
+
+Importa
+Import
+Importar
+Importer
+Importieren
+Importar
+
+… (solo le ultime 5000 righe)\n
+… (only the last 5000 lines)\n
+… (solo las últimas 5000 líneas)\n
+… (seulement les 5000 dernières lignes)\n
+… (nur die letzten 5000 Zeilen)\n
+… (só as últimas 5000 linhas)\n
+
+ (copia
+ (copy
+ (copia
+ (copie
+ (Kopie
+ (cópia
+
+{} (copia)
+{} (copy)
+{} (copia)
+{} (copie)
+{} (Kopie)
+{} (cópia)
+
+{} (copia {})
+{} (copy {})
+{} (copia {})
+{} (copie {})
+{} (Kopie {})
+{} (cópia {})
+
+Modulo nuovo
+New form
+Formulario nuevo
+Nouveau formulaire
+Neues Formular
+Formulário novo
+
+Una connessione nuova, dal modulo vuoto
+A new connection, from the empty form
+Una conexión nueva, desde el formulario vacío
+Une nouvelle connexion, depuis le formulaire vide
+Eine neue Verbindung mit leerem Formular
+Uma conexão nova, do formulário vazio
+
+Ancora nessuna. Compila i campi e premi Salva: la cassaforte cifrata si crea al primo salvataggio.
+None yet. Fill in the fields and press Save: the encrypted vault is created the first time.
+Aún ninguna. Rellena los campos y pulsa Guardar: la bóveda cifrada se crea la primera vez.
+Aucune pour l'instant. Remplissez les champs et cliquez sur Enregistrer : le coffre chiffré est créé la première fois.
+Noch keine. Fülle die Felder aus und klicke auf Speichern: Der verschlüsselte Tresor entsteht beim ersten Mal.
+Nenhuma ainda. Preencha os campos e clique em Salvar: o cofre criptografado é criado na primeira vez.
+
+Apro la cassaforte…
+Opening the vault…
+Abriendo la bóveda…
+Ouverture du coffre…
+Tresor wird geöffnet…
+Abrindo o cofre…
+
+La cassaforte è chiusa. Password:
+The vault is locked. Password:
+La bóveda está cerrada. Contraseña:
+Le coffre est verrouillé. Mot de passe :
+Der Tresor ist gesperrt. Passwort:
+O cofre está fechado. Senha:
+
+La cassaforte è vuota.
+The vault is empty.
+La bóveda está vacía.
+Le coffre est vide.
+Der Tresor ist leer.
+O cofre está vazio.
+
+Filtra
+Filter
+Filtrar
+Filtrer
+Filtern
+Filtrar
+
+Senza gruppo
+No group
+Sin grupo
+Sans groupe
+Ohne Gruppe
+Sem grupo
+
+Apri tutte
+Open all
+Abrir todas
+Tout ouvrir
+Alle öffnen
+Abrir todas
+
+Elimina…
+Delete…
+Eliminar…
+Supprimer…
+Löschen…
+Excluir…
+
+nome, indirizzo o utente@host
+name, address or user@host
+nombre, dirección o usuario@host
+nom, adresse ou utilisateur@hôte
+Name, Adresse oder Benutzer@Host
+nome, endereço ou usuário@host
+
+nome o indirizzo
+name or address
+nombre o dirección
+nom ou adresse
+Name oder Adresse
+nome ou endereço
+
+Porta
+Port
+Puerto
+Port
+Port
+Porta
+
+Programma (vuoto: la shell più veloce)
+Program (empty: the fastest shell)
+Programa (vacío: la shell más rápida)
+Programme (vide : le shell le plus rapide)
+Programm (leer: die schnellste Shell)
+Programa (vazio: a shell mais rápida)
+
+Cartella iniziale
+Starting folder
+Carpeta inicial
+Dossier de départ
+Startordner
+Pasta inicial
+
+la tua cartella personale
+your home folder
+tu carpeta personal
+votre dossier personnel
+dein persönlicher Ordner
+sua pasta pessoal
+
+Utente
+User
+Usuario
+Utilisateur
+Benutzer
+Usuário
+
+chiesto alla connessione
+asked when connecting
+se pide al conectar
+demandé à la connexion
+wird beim Verbinden abgefragt
+pedido ao conectar
+
+Autenticazione
+Authentication
+Autenticación
+Authentification
+Anmeldung
+Autenticação
+
+chiesta alla connessione
+asked when connecting
+se pide al conectar
+demandé à la connexion
+wird beim Verbinden abgefragt
+pedida ao conectar
+
+Chiave privata: percorso del file, o il testo della chiave
+Private key: path of the file, or the text of the key
+Clave privada: ruta del archivo o el texto de la clave
+Clé privée : chemin du fichier, ou le texte de la clé
+Privater Schlüssel: Dateipfad oder Text des Schlüssels
+Chave privada: caminho do arquivo ou o texto da chave
+
+Passphrase della chiave
+Passphrase of the key
+Frase de paso de la clave
+Phrase secrète de la clé
+Passphrase des Schlüssels
+Frase secreta da chave
+
+chiesta se serve
+asked if needed
+se pide si hace falta
+demandée si nécessaire
+wird bei Bedarf abgefragt
+pedida se necessário
+
+scritto quando lo chiede
+typed when asked for
+se escribe cuando lo pide
+saisi quand il est demandé
+wird auf Nachfrage eingegeben
+digitado quando pedido
+
+scritta quando la chiede
+typed when asked for
+se escribe cuando la pide
+saisi quand il est demandé
+wird auf Nachfrage eingegeben
+digitada quando pedida
+
+Questo collegamento non è cifrato: la password viaggia in chiaro sulla rete.
+This connection is not encrypted: the password travels in clear on the network.
+Esta conexión no está cifrada: la contraseña viaja en claro por la red.
+Cette connexion n'est pas chiffrée : le mot de passe circule en clair sur le réseau.
+Diese Verbindung ist nicht verschlüsselt: Das Passwort geht im Klartext durchs Netz.
+Esta conexão não é criptografada: a senha viaja em texto claro pela rede.
+
+Icona
+Icon
+Icono
+Icône
+Symbol
+Ícone
+
+L'icona all'inizio della scheda
+The icon at the start of the tab
+El icono al principio de la pestaña
+L'icône au début de l'onglet
+Das Symbol am Anfang des Tabs
+O ícone no início da aba
+
+Nome per salvarla
+Name to save it with
+Nombre para guardarla
+Nom pour l'enregistrer
+Name zum Speichern
+Nome para salvá-la
+
+facoltativo
+optional
+opcional
+facultatif
+optional
+opcional
+
+per comandarle insieme
+to command them together
+para mandarlas juntas
+pour les commander ensemble
+für gemeinsame Befehle
+para comandá-las juntas
+
+⏷ Altre opzioni
+⏷ More options
+⏷ Más opciones
+⏷ Plus d'options
+⏷ Weitere Optionen
+⏷ Mais opções
+
+⏵ Altre opzioni
+⏵ More options
+⏵ Más opciones
+⏵ Plus d'options
+⏵ Weitere Optionen
+⏵ Mais opções
+
+Copia di «{}», non ancora salvata: cambia quello che serve e premi Salva.
+Copy of “{}”, not saved yet: change what you need and press Save.
+Copia de «{}», aún sin guardar: cambia lo que haga falta y pulsa Guardar.
+Copie de « {} », pas encore enregistrée : modifiez ce qu'il faut et cliquez sur Enregistrer.
+Kopie von „{}“, noch nicht gespeichert: Ändere das Nötige und klicke auf Speichern.
+Cópia de “{}”, ainda não salva: mude o que precisar e clique em Salvar.
+
+Salva la connessione
+Save the connection
+Guardar la conexión
+Enregistrer la connexion
+Verbindung speichern
+Salvar a conexão
+
+Salva la connessione con le credenziali
+Save the connection with its credentials
+Guardar la conexión con las credenciales
+Enregistrer la connexion avec les identifiants
+Verbindung mit Zugangsdaten speichern
+Salvar a conexão com as credenciais
+
+Aprendola resta nella cassaforte cifrata: la prossima volta basta un clic.
+Opening it, it stays in the encrypted vault: next time one click is enough.
+Al abrirla queda en la bóveda cifrada: la próxima vez basta un clic.
+À l'ouverture, elle reste dans le coffre chiffré : la prochaine fois, un clic suffit.
+Beim Öffnen bleibt sie im verschlüsselten Tresor: Nächstes Mal genügt ein Klick.
+Ao abrir, fica no cofre criptografado: da próxima vez basta um clique.
+
+Salva
+Save
+Guardar
+Enregistrer
+Speichern
+Salvar
+
+Riempie un modulo nuovo con questi dati: cambi quello che serve e lo salvi
+Fills a new form with this data: change what you need and save it
+Rellena un formulario nuevo con estos datos: cambias lo que haga falta y lo guardas
+Remplit un nouveau formulaire avec ces données : modifiez ce qu'il faut et enregistrez
+Füllt ein neues Formular mit diesen Daten: Nötiges ändern und speichern
+Preenche um formulário novo com estes dados: mude o que precisar e salve
+
+Trovate
+Found
+Encontrados
+Trouvés
+Gefunden
+Encontradas
+
+nessuna
+none
+ninguno
+aucun
+keiner
+nenhuma
+
+scegli
+choose
+elegir
+choisir
+wählen
+escolher
+
+Velocità
+Speed
+Velocidad
+Vitesse
+Geschwindigkeit
+Velocidade
+
+Bit di dati
+Data bits
+Bits de datos
+Bits de données
+Datenbits
+Bits de dados
+
+Pari
+Even
+Par
+Paire
+Gerade
+Par
+
+Dispari
+Odd
+Impar
+Impaire
+Ungerade
+Ímpar
+
+Nessuna
+None
+Ninguna
+Aucune
+Keine
+Nenhuma
+
+Parità
+Parity
+Paridad
+Parité
+Parität
+Paridade
+
+Bit di stop
+Stop bits
+Bits de parada
+Bits d'arrêt
+Stoppbits
+Bits de parada
+
+Flusso
+Flow
+Flujo
+Flux
+Fluss
+Fluxo
+
+Passa da (connessione salvata o utente@host:porta)
+Go through (saved connection or user@host:port)
+Pasar por (conexión guardada o usuario@host:puerto)
+Passer par (connexion enregistrée ou utilisateur@hôte:port)
+Über (gespeicherte Verbindung oder Benutzer@Host:Port)
+Passar por (conexão salva ou usuário@host:porta)
+
+collegamento diretto
+direct connection
+conexión directa
+connexion directe
+direkte Verbindung
+conexão direta
+
+Pretendi lo scambio di chiavi post-quantum
+Require the post-quantum key exchange
+Exigir el intercambio de claves poscuántico
+Exiger l'échange de clés post-quantique
+Post-Quanten-Schlüsselaustausch verlangen
+Exigir a troca de chaves pós-quântica
+
+Senza, DuckTerm lo propone comunque per primo ma accetta anche quelli classici.
+Without it, DuckTerm still offers it first but accepts the classic ones too.
+Sin esto, DuckTerm lo propone igualmente primero pero acepta también los clásicos.
+Sinon, DuckTerm le propose quand même en premier mais accepte aussi les classiques.
+Sonst bietet DuckTerm ihn trotzdem zuerst an, akzeptiert aber auch klassische.
+Sem isso, o DuckTerm ainda a propõe primeiro, mas aceita também as clássicas.
+
+Algoritmi obsoleti, per apparati vecchi
+Obsolete algorithms, for old devices
+Algoritmos obsoletos, para equipos antiguos
+Algorithmes obsolètes, pour les vieux équipements
+Veraltete Algorithmen, für alte Geräte
+Algoritmos obsoletos, para equipamentos antigos
+
+Aggiunge SHA-1, CBC e 3DES. Solo su reti di cui ti fidi.
+Adds SHA-1, CBC and 3DES. Only on networks you trust.
+Añade SHA-1, CBC y 3DES. Solo en redes de confianza.
+Ajoute SHA-1, CBC et 3DES. Seulement sur des réseaux de confiance.
+Fügt SHA-1, CBC und 3DES hinzu. Nur in Netzen, denen du vertraust.
+Adiciona SHA-1, CBC e 3DES. Só em redes em que você confia.
+
+Segnale di vita ogni
+Keep-alive every
+Señal de vida cada
+Signal de vie toutes les
+Lebenszeichen alle
+Sinal de vida a cada
+
+0 lo spegne
+0 turns it off
+0 lo apaga
+0 le désactive
+0 schaltet es aus
+0 desliga
+
+Backspace invia Ctrl+H
+Backspace sends Ctrl+H
+Retroceso envía Ctrl+H
+Retour arrière envoie Ctrl+H
+Rücktaste sendet Strg+H
+Backspace envia Ctrl+H
+
+Porte inoltrate
+Forwarded ports
+Puertos reenviados
+Ports redirigés
+Weitergeleitete Ports
+Portas encaminhadas
+
+Locale
+Local
+Local
+Local
+Lokal
+Local
+
+Remota
+Remote
+Remoto
+Distant
+Entfernt
+Remoto
+
+Togli
+Remove
+Quitar
+Retirer
+Entfernen
+Tirar
+
+Aperta anche agli altri computer della rete.
+Open to the other computers of the network too.
+Abierto también a los demás equipos de la red.
+Ouvert aussi aux autres ordinateurs du réseau.
+Auch für andere Computer im Netz offen.
+Aberta também aos outros computadores da rede.
+
+Comandi all'accesso
+Commands at login
+Comandos al entrar
+Commandes à la connexion
+Befehle bei der Anmeldung
+Comandos ao entrar
+
+Aspetta il primo testo, poi invia il secondo. Senza testo da aspettare parte subito.
+Waits for the first text, then sends the second. With nothing to wait for, it goes at once.
+Espera el primer texto y envía el segundo. Sin texto que esperar, sale enseguida.
+Attend le premier texte, puis envoie le second. Sans texte à attendre, part aussitôt.
+Wartet auf den ersten Text und sendet dann den zweiten. Ohne ersten Text sofort.
+Espera o primeiro texto e envia o segundo. Sem texto para esperar, vai logo.
+
+aspetta
+wait for
+esperar
+attendre
+warten auf
+esperar
+
+invia
+send
+enviar
+envoyer
+senden
+enviar
+
+Nessuna icona con questo nome.
+No icon with this name.
+Ningún icono con este nombre.
+Aucune icône de ce nom.
+Kein Symbol mit diesem Namen.
+Nenhum ícone com este nome.
+
+… in corso
+… running
+… en curso
+… en cours
+… läuft
+… em andamento
+
+… aspetta: {}
+… waiting: {}
+… espera: {}
+… attend : {}
+… wartet: {}
+… espera: {}
+
+nessun riscontro
+no match
+sin resultados
+rien trouvé
+kein Treffer
+nada encontrado
+
+fatto
+done
+hecho
+fait
+fertig
+feito
+
+Occupata da un programma a tutto schermo
+Busy with a full-screen program
+Ocupada por un programa a pantalla completa
+Occupée par un programme en plein écran
+Durch ein Vollbildprogramm belegt
+Ocupada por um programa em tela cheia
+
+Non ancora connessa
+Not connected yet
+Aún no conectada
+Pas encore connectée
+Noch nicht verbunden
+Ainda não conectada
+
+Sessione chiusa
+Session closed
+Sesión cerrada
+Session fermée
+Sitzung geschlossen
+Sessão fechada
+
+Interrotta da un altro comando
+Interrupted by another command
+Interrumpida por otro comando
+Interrompue par une autre commande
+Durch einen anderen Befehl unterbrochen
+Interrompida por outro comando
+
+La sessione si è chiusa durante il comando
+The session closed during the command
+La sesión se cerró durante el comando
+La session s'est fermée pendant la commande
+Die Sitzung wurde während des Befehls geschlossen
+A sessão fechou durante o comando
+
+Non più seguita da qui: il comando può essere ancora in corso
+No longer followed from here: the command may still be running
+Ya no se sigue desde aquí: el comando puede seguir en curso
+N'est plus suivie d'ici : la commande peut être encore en cours
+Wird hier nicht mehr verfolgt: Der Befehl läuft vielleicht noch
+Não é mais seguida daqui: o comando pode ainda estar em andamento
+
+Riscontri
+Matches
+Resultados
+Résultats
+Treffer
+Resultados
+
+Solo le macchine che hanno trovato qualcosa
+Only the machines that found something
+Solo las máquinas que han encontrado algo
+Seulement les machines qui ont trouvé quelque chose
+Nur Rechner, die etwas gefunden haben
+Só as máquinas que encontraram algo
+
+Le risposte di tutte le macchine
+The answers of every machine
+Las respuestas de todas las máquinas
+Les réponses de toutes les machines
+Die Antworten aller Rechner
+As respostas de todas as máquinas
+
+Errori
+Errors
+Errores
+Erreurs
+Fehler
+Erros
+
+Solo le righe di errore
+Only the error lines
+Solo las líneas de error
+Seulement les lignes d'erreur
+Nur die Fehlerzeilen
+Só as linhas de erro
+
+Lascia
+Leave
+Dejar
+Laisser
+Loslassen
+Deixar
+
+Smette di aspettare senza interrompere il comando
+Stops waiting without interrupting the command
+Deja de esperar sin interrumpir el comando
+Cesse d'attendre sans interrompre la commande
+Wartet nicht länger, ohne den Befehl abzubrechen
+Para de esperar sem interromper o comando
+
+Interrompe il comando sulle macchine non ancora finite
+Interrupts the command on the machines that have not finished
+Interrumpe el comando en las máquinas que no han terminado
+Interrompt la commande sur les machines qui n'ont pas fini
+Bricht den Befehl auf den noch nicht fertigen Rechnern ab
+Interrompe o comando nas máquinas que não terminaram
+
+Rispondi a chi aspetta ({}): {}
+Answer those waiting ({}): {}
+Responde a las que esperan ({}): {}
+Répondez à celles qui attendent ({}) : {}
+Antworte den Wartenden ({}): {}
+Responda às que esperam ({}): {}
+
+In corso: quello che scrivi va alle macchine non ancora finite
+Running: what you type goes to the machines that have not finished
+En curso: lo que escribes va a las máquinas que no han terminado
+En cours : ce que vous tapez va aux machines qui n'ont pas fini
+Läuft: Deine Eingabe geht an die noch nicht fertigen Rechner
+Em andamento: o que você digita vai às máquinas que não terminaram
+
+Comando per tutte le macchine
+Command for all the machines
+Comando para todas las máquinas
+Commande pour toutes les machines
+Befehl für alle Rechner
+Comando para todas as máquinas
+
+Nessuna sessione aperta in questo gruppo.
+No open session in this group.
+Ninguna sesión abierta en este grupo.
+Aucune session ouverte dans ce groupe.
+Keine offene Sitzung in dieser Gruppe.
+Nenhuma sessão aberta neste grupo.
+
+Apri il gruppo dal menu Gruppi, oppure fai clic destro sulla linguetta di una sessione per aggiungerla.
+Open the group from the Groups menu, or right-click the tab of a session to add it.
+Abre el grupo desde el menú Grupos, o haz clic derecho en la pestaña de una sesión para añadirla.
+Ouvrez le groupe depuis le menu Groupes, ou faites un clic droit sur l'onglet d'une session pour l'ajouter.
+Öffne die Gruppe über das Menü Gruppen oder füge eine Sitzung per Rechtsklick auf ihren Tab hinzu.
+Abra o grupo pelo menu Grupos, ou clique com o botão direito na aba de uma sessão para adicioná-la.
+
+aspetta una risposta
+waiting for an answer
+espera una respuesta
+attend une réponse
+wartet auf Antwort
+espera uma resposta
+
+connessa
+connected
+conectada
+connectée
+verbunden
+conectada
+
+in connessione
+connecting
+conectando
+connexion en cours
+verbindet
+conectando
+
+scollegata
+disconnected
+desconectada
+déconnectée
+getrennt
+desconectada
+
+caduta
+dropped
+caída
+coupée
+abgebrochen
+caiu
+
+Riceve i comandi
+Receives the commands
+Recibe los comandos
+Reçoit les commandes
+Erhält die Befehle
+Recebe os comandos
+
+Vai
+Go
+Ir
+Aller
+Hin
+Ir
+
+Apre la sua console
+Opens its console
+Abre su consola
+Ouvre sa console
+Öffnet ihre Konsole
+Abre o console dela
+
+Le macchine che ricevono il comando
+The machines that receive the command
+Las máquinas que reciben el comando
+Les machines qui reçoivent la commande
+Die Rechner, die den Befehl erhalten
+As máquinas que recebem o comando
+
+Disconnetti {}
+Disconnect {}
+Desconectar {}
+Déconnecter {}
+{} trennen
+Desconectar {}
+
+Chiude i collegamenti; il gruppo e le schede restano
+Closes the connections; the group and the tabs stay
+Cierra las conexiones; el grupo y las pestañas quedan
+Ferme les connexions ; le groupe et les onglets restent
+Schließt die Verbindungen; Gruppe und Tabs bleiben
+Fecha as conexões; o grupo e as abas ficam
+
+Schede
+Tabs
+Pestañas
+Onglets
+Tabs
+Abas
+
+Ogni console torna nella sua scheda
+Each console goes back to its own tab
+Cada consola vuelve a su pestaña
+Chaque console retourne dans son onglet
+Jede Konsole kehrt in ihren Tab zurück
+Cada console volta para sua aba
+
+Griglia
+Grid
+Cuadrícula
+Grille
+Raster
+Grade
+
+Tutte le console insieme, in questa finestra
+All the consoles together, in this window
+Todas las consolas juntas, en esta ventana
+Toutes les consoles ensemble, dans cette fenêtre
+Alle Konsolen zusammen in diesem Fenster
+Todos os consoles juntos, nesta janela
+
+Collega tutte le macchine del gruppo che non lo sono
+Connects all the machines of the group that are not
+Conecta todas las máquinas del grupo que no lo están
+Connecte toutes les machines du groupe qui ne le sont pas
+Verbindet alle noch nicht verbundenen Rechner der Gruppe
+Conecta todas as máquinas do grupo que não estão conectadas
+
+Copia le risposte
+Copy the answers
+Copiar las respuestas
+Copier les réponses
+Antworten kopieren
+Copiar as respostas
+
+con riscontro
+with matches
+con resultados
+avec résultats
+mit Treffern
+com resultados
+
+senza
+without
+sin
+sans
+ohne
+sem
+
+con errori
+with errors
+con errores
+avec erreurs
+mit Fehlern
+com erros
+
+in corso
+running
+en curso
+en cours
+laufen
+em andamento
+
+Vai alla sua console
+Go to its console
+Ir a su consola
+Aller à sa console
+Zu ihrer Konsole
+Ir ao console dela
+
+DuckTerm [destinazione]\n\n  utente@host[:porta]      SSH\n  ssh://utente@host:porta  SSH\n  telnet://host[:porta]    Telnet\n  tcp://host:porta         TCP grezzo\n  -l, --local [comando]    shell locale\n  -V, --version            versione\n\nSenza argomenti apre la finestra di connessione.
+DuckTerm [destination]\n\n  user@host[:port]         SSH\n  ssh://user@host:port     SSH\n  telnet://host[:port]     Telnet\n  tcp://host:port          raw TCP\n  -l, --local [command]    local shell\n  -V, --version            version\n\nWithout arguments it opens the connection window.
+DuckTerm [destino]\n\n  usuario@host[:puerto]      SSH\n  ssh://usuario@host:puerto  SSH\n  telnet://host[:puerto]     Telnet\n  tcp://host:puerto          TCP sin protocolo\n  -l, --local [comando]      shell local\n  -V, --version              versión\n\nSin argumentos abre la ventana de conexión.
+DuckTerm [destination]\n\n  utilisateur@hôte[:port]      SSH\n  ssh://utilisateur@hôte:port  SSH\n  telnet://hôte[:port]         Telnet\n  tcp://hôte:port              TCP brut\n  -l, --local [commande]       shell local\n  -V, --version                version\n\nSans argument, ouvre la fenêtre de connexion.
+DuckTerm [Ziel]\n\n  Benutzer@Host[:Port]      SSH\n  ssh://Benutzer@Host:Port  SSH\n  telnet://Host[:Port]      Telnet\n  tcp://Host:Port           TCP roh\n  -l, --local [Befehl]      lokale Shell\n  -V, --version             Version\n\nOhne Argumente öffnet sich das Verbindungsfenster.
+DuckTerm [destino]\n\n  usuário@host[:porta]      SSH\n  ssh://usuário@host:porta  SSH\n  telnet://host[:porta]     Telnet\n  tcp://host:porta          TCP puro\n  -l, --local [comando]     shell local\n  -V, --version             versão\n\nSem argumentos abre a janela de conexão.
+
+Protocollo sconosciuto: {}
+Unknown protocol: {}
+Protocolo desconocido: {}
+Protocole inconnu : {}
+Unbekanntes Protokoll: {}
+Protocolo desconhecido: {}
+
+Opzione sconosciuta: {}
+Unknown option: {}
+Opción desconocida: {}
+Option inconnue : {}
+Unbekannte Option: {}
+Opção desconhecida: {}
+
+Destinazione non valida: {}
+Invalid destination: {}
+Destino no válido: {}
+Destination non valide : {}
+Ungültiges Ziel: {}
+Destino inválido: {}
+
+Seriale
+Serial
+Serie
+Série
+Seriell
+Serial
+
+Chiave privata
+Private key
+Clave privada
+Clé privée
+Privater Schlüssel
+Chave privada
+
+Agente SSH
+SSH agent
+Agente SSH
+Agent SSH
+SSH-Agent
+Agente SSH
+
+Scegli la porta seriale
+Choose the serial port
+Elige el puerto serie
+Choisissez le port série
+Wähle den seriellen Port
+Escolha a porta serial
+
+Scrivi il nome o l'indirizzo dell'host
+Type the name or address of the host
+Escribe el nombre o la dirección del host
+Saisissez le nom ou l'adresse de l'hôte
+Gib Name oder Adresse des Hosts ein
+Escreva o nome ou o endereço do host
+
+Il nome dell'host non può contenere spazi
+The name of the host cannot contain spaces
+El nombre del host no puede contener espacios
+Le nom de l'hôte ne peut pas contenir d'espaces
+Der Hostname darf keine Leerzeichen enthalten
+O nome do host não pode conter espaços
+
+La porta non può essere 0
+The port cannot be 0
+El puerto no puede ser 0
+Le port ne peut pas être 0
+Der Port darf nicht 0 sein
+A porta não pode ser 0
+
+Shell non avviata: {}
+Shell not started: {}
+Shell no iniciada: {}
+Shell non démarré : {}
+Shell nicht gestartet: {}
+Shell não iniciada: {}
+
+Porte seriali non disponibili su Android
+Serial ports are not available on Android
+Los puertos serie no están disponibles en Android
+Les ports série ne sont pas disponibles sur Android
+Serielle Ports sind unter Android nicht verfügbar
+Portas seriais não disponíveis no Android
+
+Connessione chiusa
+Connection closed
+Conexión cerrada
+Connexion fermée
+Verbindung geschlossen
+Conexão fechada
+
+{}:{} non risponde (15 s)
+{}:{} does not answer (15 s)
+{}:{} no responde (15 s)
+{}:{} ne répond pas (15 s)
+{}:{} antwortet nicht (15 s)
+{}:{} não responde (15 s)
+
+Connessione a {}:{}
+Connecting to {}:{}
+Conectando con {}:{}
+Connexion à {}:{}
+Verbindung zu {}:{}
+Conectando a {}:{}
+
+Connessione interrotta: {}
+Connection interrupted: {}
+Conexión interrumpida: {}
+Connexion interrompue : {}
+Verbindung unterbrochen: {}
+Conexão interrompida: {}
+
+Porta chiusa
+Port closed
+Puerto cerrado
+Port fermé
+Port geschlossen
+Porta fechada
+
+{} aperta a {} baud
+{} open at {} baud
+{} abierto a {} baudios
+{} ouvert à {} bauds
+{} geöffnet mit {} Baud
+{} aberta a {} baud
+
+Porta persa: {}
+Port lost: {}
+Puerto perdido: {}
+Port perdu : {}
+Port verloren: {}
+Porta perdida: {}
+
+Host mai visto
+Host never seen before
+Host nunca visto
+Hôte jamais vu
+Unbekannter Host
+Host nunca visto
+
+{} presenta questa chiave {}:\n\n{}\n\nConfrontala con quella che ti ha dato chi gestisce il server.
+{} presents this {} key:\n\n{}\n\nCompare it with the one given to you by whoever runs the server.
+{} presenta esta clave {}:\n\n{}\n\nCompárala con la que te dio quien administra el servidor.
+{} présente cette clé {} :\n\n{}\n\nComparez-la à celle fournie par l'administrateur du serveur.
+{} zeigt diesen {}-Schlüssel:\n\n{}\n\nVergleiche ihn mit dem, den dir der Betreiber des Servers gegeben hat.
+{} apresenta esta chave {}:\n\n{}\n\nCompare-a com a que lhe deu quem administra o servidor.
+
+Mi fido
+I trust it
+Confío
+Faire confiance
+Vertrauen
+Confio
+
+La chiave dell'host è cambiata
+The key of the host has changed
+La clave del host ha cambiado
+La clé de l'hôte a changé
+Der Schlüssel des Hosts hat sich geändert
+A chave do host mudou
+
+{} non presenta più la chiave salvata.\n\nPrima: {}\nAdesso: {} ({})\n\nPuò essere un server reinstallato, oppure qualcuno in mezzo alla connessione. Non proseguire se non sai perché è cambiata.
+{} no longer presents the saved key.\n\nBefore: {}\nNow: {} ({})\n\nIt may be a reinstalled server, or someone in the middle of the connection. Do not go on unless you know why it changed.
+{} ya no presenta la clave guardada.\n\nAntes: {}\nAhora: {} ({})\n\nPuede ser un servidor reinstalado, o alguien en medio de la conexión. No continúes si no sabes por qué cambió.
+{} ne présente plus la clé enregistrée.\n\nAvant : {}\nMaintenant : {} ({})\n\nCe peut être un serveur réinstallé, ou quelqu'un au milieu de la connexion. Ne continuez pas sans savoir pourquoi elle a changé.
+{} zeigt nicht mehr den gespeicherten Schlüssel.\n\nVorher: {}\nJetzt: {} ({})\n\nVielleicht wurde der Server neu installiert, vielleicht sitzt jemand in der Verbindung. Mach nur weiter, wenn du den Grund kennst.
+{} não apresenta mais a chave salva.\n\nAntes: {}\nAgora: {} ({})\n\nPode ser um servidor reinstalado, ou alguém no meio da conexão. Não continue se não souber por que mudou.
+
+Sostituisci e prosegui
+Replace and go on
+Sustituir y continuar
+Remplacer et continuer
+Ersetzen und fortfahren
+Substituir e continuar
+
+Il server non offre uno scambio di chiavi post-quantum e questa connessione lo pretende
+The server does not offer a post-quantum key exchange and this connection requires it
+El servidor no ofrece un intercambio de claves poscuántico y esta conexión lo exige
+Le serveur ne propose pas d'échange de clés post-quantique et cette connexion l'exige
+Der Server bietet keinen Post-Quanten-Schlüsselaustausch, diese Verbindung verlangt ihn aber
+O servidor não oferece uma troca de chaves pós-quântica e esta conexão a exige
+
+Nessun algoritmo in comune ({}); il server offre {}. Per un apparato vecchio attiva «Algoritmi obsoleti»
+No algorithm in common ({}); the server offers {}. For an old device turn on “Obsolete algorithms”
+Ningún algoritmo en común ({}); el servidor ofrece {}. Para un equipo antiguo activa «Algoritmos obsoletos»
+Aucun algorithme en commun ({}) ; le serveur propose {}. Pour un vieil équipement, activez « Algorithmes obsolètes »
+Kein gemeinsamer Algorithmus ({}); der Server bietet {}. Für ein altes Gerät „Veraltete Algorithmen“ einschalten
+Nenhum algoritmo em comum ({}); o servidor oferece {}. Para um equipamento antigo ative “Algoritmos obsoletos”
+
+Chiave dell'host non accettata
+Host key not accepted
+Clave del host no aceptada
+Clé de l'hôte non acceptée
+Host-Schlüssel nicht akzeptiert
+Chave do host não aceita
+
+Inoltro remoto: {}:{} → {}:{}
+Remote forward: {}:{} → {}:{}
+Reenvío remoto: {}:{} → {}:{}
+Redirection distante : {}:{} → {}:{}
+Entfernte Weiterleitung: {}:{} → {}:{}
+Encaminhamento remoto: {}:{} → {}:{}
+
+Il server ha rifiutato l'inoltro remoto della porta {}
+The server refused the remote forward of port {}
+El servidor rechazó el reenvío remoto del puerto {}
+Le serveur a refusé la redirection distante du port {}
+Der Server hat die entfernte Weiterleitung von Port {} abgelehnt
+O servidor recusou o encaminhamento remoto da porta {}
+
+Connessione persa
+Connection lost
+Conexión perdida
+Connexion perdue
+Verbindung verloren
+Conexão perdida
+
+ passando da {}
+ through {}
+ pasando por {}
+ en passant par {}
+ über {}
+ passando por {}
+
+Connessione a {}:{}{}
+Connecting to {}:{}{}
+Conectando con {}:{}{}
+Connexion à {}:{}{}
+Verbindung zu {}:{}{}
+Conectando a {}:{}{}
+
+{} non raggiunge {}:{}: {}
+{} cannot reach {}:{}: {}
+{} no llega a {}:{}: {}
+{} n'atteint pas {}:{} : {}
+{} erreicht {}:{} nicht: {}
+{} não alcança {}:{}: {}
+
+Accesso a {}
+Sign in to {}
+Acceso a {}
+Connexion à {}
+Anmeldung bei {}
+Acesso a {}
+
+Continua
+Continue
+Continuar
+Continuer
+Weiter
+Continuar
+
+Accesso annullato
+Sign-in cancelled
+Acceso cancelado
+Connexion annulée
+Anmeldung abgebrochen
+Acesso cancelado
+
+Il server non accetta questa chiave
+The server does not accept this key
+El servidor no acepta esta clave
+Le serveur n'accepte pas cette clé
+Der Server akzeptiert diesen Schlüssel nicht
+O servidor não aceita esta chave
+
+Utente {}
+User {}
+Usuario {}
+Utilisateur {}
+Benutzer {}
+Usuário {}
+
+Accedi
+Sign in
+Entrar
+Se connecter
+Anmelden
+Entrar
+
+Password non accettata
+Password not accepted
+Contraseña no aceptada
+Mot de passe refusé
+Passwort nicht akzeptiert
+Senha não aceita
+
+Accesso non riuscito
+Sign-in failed
+El acceso ha fallado
+Échec de la connexion
+Anmeldung fehlgeschlagen
+O acesso falhou
+
+Il server ha rifiutato l'accesso
+The server refused the sign-in
+El servidor rechazó el acceso
+Le serveur a refusé la connexion
+Der Server hat die Anmeldung abgelehnt
+O servidor recusou o acesso
+
+Accesso rifiutato; il server accetta: {}
+Sign-in refused; the server accepts: {}
+Acceso rechazado; el servidor acepta: {}
+Connexion refusée ; le serveur accepte : {}
+Anmeldung abgelehnt; der Server akzeptiert: {}
+Acesso recusado; o servidor aceita: {}
+
+Chiave non leggibile: {}
+Unreadable key: {}
+Clave ilegible: {}
+Clé illisible : {}
+Schlüssel nicht lesbar: {}
+Chave ilegível: {}
+
+Chiave protetta
+Protected key
+Clave protegida
+Clé protégée
+Geschützter Schlüssel
+Chave protegida
+
+La chiave privata è cifrata.
+The private key is encrypted.
+La clave privada está cifrada.
+La clé privée est chiffrée.
+Der private Schlüssel ist verschlüsselt.
+A chave privada é criptografada.
+
+Passphrase della chiave errata
+Wrong passphrase of the key
+Frase de paso de la clave incorrecta
+Phrase secrète de la clé incorrecte
+Falsche Passphrase des Schlüssels
+Frase secreta da chave errada
+
+Porta {}:{} non disponibile: {}
+Port {}:{} not available: {}
+Puerto {}:{} no disponible: {}
+Port {}:{} non disponible : {}
+Port {}:{} nicht verfügbar: {}
+Porta {}:{} não disponível: {}
+
+proxy SOCKS5
+SOCKS5 proxy
+proxy SOCKS5
+proxy SOCKS5
+SOCKS5-Proxy
+proxy SOCKS5
+
+Inoltro: {}:{} → {}
+Forward: {}:{} → {}
+Reenvío: {}:{} → {}
+Redirection : {}:{} → {}
+Weiterleitung: {}:{} → {}
+Encaminhamento: {}:{} → {}
+
+Terminato con codice {}
+Ended with code {}
+Terminado con código {}
+Terminé avec le code {}
+Beendet mit Code {}
+Terminou com código {}
+
+Terminato da un segnale
+Ended by a signal
+Terminado por una señal
+Terminé par un signal
+Durch ein Signal beendet
+Terminado por um sinal
+
+Su Android si installa dalla pagina di download
+On Android it is installed from the download page
+En Android se instala desde la página de descarga
+Sur Android, l'installation se fait depuis la page de téléchargement
+Unter Android wird es über die Downloadseite installiert
+No Android instala-se pela página de download
+
+Non si trova il file del programma
+The file of the program cannot be found
+No se encuentra el archivo del programa
+Le fichier du programme est introuvable
+Die Programmdatei wurde nicht gefunden
+O arquivo do programa não foi encontrado
+
+DuckTerm non è dentro la sua applicazione
+DuckTerm is not inside its application
+DuckTerm no está dentro de su aplicación
+DuckTerm n'est pas dans son application
+DuckTerm liegt nicht in seinem Programmpaket
+O DuckTerm não está dentro do seu aplicativo
+
+Sposta DuckTerm nella cartella Applicazioni e riaprilo
+Move DuckTerm to the Applications folder and open it again
+Mueve DuckTerm a la carpeta Aplicaciones y ábrelo de nuevo
+Déplacez DuckTerm dans le dossier Applications et rouvrez-le
+Verschiebe DuckTerm in den Ordner Programme und öffne es neu
+Mova o DuckTerm para a pasta Aplicativos e abra-o de novo
+
+Non si può scrivere nella cartella di DuckTerm
+The folder of DuckTerm is not writable
+No se puede escribir en la carpeta de DuckTerm
+Impossible d'écrire dans le dossier de DuckTerm
+In den Ordner von DuckTerm kann nicht geschrieben werden
+Não é possível gravar na pasta do DuckTerm
+
+non riuscito
+failed
+ha fallado
+échec
+fehlgeschlagen
+falhou
+
+l'impronta del file scaricato non corrisponde: non lo installo
+the fingerprint of the downloaded file does not match: not installing it
+la huella del archivo descargado no coincide: no lo instalo
+l'empreinte du fichier téléchargé ne correspond pas : il n'est pas installé
+der Fingerabdruck der geladenen Datei stimmt nicht: wird nicht installiert
+a impressão digital do arquivo baixado não confere: não será instalado
+
+il file scaricato non è la versione attesa
+the downloaded file is not the expected version
+el archivo descargado no es la versión esperada
+le fichier téléchargé n'est pas la version attendue
+die geladene Datei ist nicht die erwartete Version
+o arquivo baixado não é a versão esperada
+
+risposta di GitHub non riconosciuta
+unrecognised answer from GitHub
+respuesta de GitHub no reconocida
+réponse de GitHub non reconnue
+unbekannte Antwort von GitHub
+resposta do GitHub não reconhecida
+
+manca l'impronta del file
+the fingerprint of the file is missing
+falta la huella del archivo
+l'empreinte du fichier manque
+der Fingerabdruck der Datei fehlt
+falta a impressão digital do arquivo
+
+Password errata, oppure key.duck è stato alterato
+Wrong password, or key.duck has been altered
+Contraseña incorrecta, o key.duck ha sido alterado
+Mot de passe incorrect, ou key.duck a été modifié
+Falsches Passwort, oder key.duck wurde verändert
+Senha errada, ou key.duck foi alterado
+
+vault.duck è stato chiuso con un'altra chiave: serve il suo key.duck
+vault.duck was locked with another key: its own key.duck is needed
+vault.duck se cerró con otra clave: hace falta su key.duck
+vault.duck a été fermé avec une autre clé : il faut son propre key.duck
+vault.duck wurde mit einem anderen Schlüssel verschlossen: Es braucht sein eigenes key.duck
+vault.duck foi fechado com outra chave: é preciso o key.duck dele
+
+{} è danneggiato
+{} is damaged
+{} está dañado
+{} est endommagé
+{} ist beschädigt
+{} está danificado
+
+Generatore casuale non disponibile: {}
+Random generator not available: {}
+Generador aleatorio no disponible: {}
+Générateur aléatoire non disponible : {}
+Zufallsgenerator nicht verfügbar: {}
+Gerador aleatório não disponível: {}
+
+La cassaforte esiste già
+The vault already exists
+La bóveda ya existe
+Le coffre existe déjà
+Der Tresor existiert bereits
+O cofre já existe
+
+Sistemi
+Systems
+Sistemas
+Systèmes
+Systeme
+Sistemas
+
+Rete
+Network
+Red
+Réseau
+Netzwerk
+Rede
+
+VPN e accesso remoto
+VPN and remote access
+VPN y acceso remoto
+VPN et accès distant
+VPN und Fernzugriff
+VPN e acesso remoto
+
+Monitoraggio
+Monitoring
+Monitorización
+Supervision
+Überwachung
+Monitoramento
+
+Sicurezza e identità
+Security and identity
+Seguridad e identidad
+Sécurité et identité
+Sicherheit und Identität
+Segurança e identidade
+
+Virtualizzazione e cloud
+Virtualization and cloud
+Virtualización y nube
+Virtualisation et cloud
+Virtualisierung und Cloud
+Virtualização e nuvem
+
+Archiviazione e backup
+Storage and backup
+Almacenamiento y copias
+Stockage et sauvegarde
+Speicher und Backup
+Armazenamento e backup
+
+Automazione e sviluppo
+Automation and development
+Automatización y desarrollo
+Automatisation et développement
+Automatisierung und Entwicklung
+Automação e desenvolvimento
+
+Web
+Web
+Web
+Web
+Web
+Web
+
+Dati
+Data
+Datos
+Données
+Daten
+Dados
+
+Azienda
+Business
+Empresa
+Entreprise
+Unternehmen
+Empresa
+
+Casa e dispositivi
+Home and devices
+Casa y dispositivos
+Maison et appareils
+Haus und Geräte
+Casa e dispositivos
+
+Generiche
+Generic
+Genéricos
+Génériques
+Allgemein
+Genéricos
+
+Password
+Password
+Contraseña
+Mot de passe
+Passwort
+Senha
+
+Passphrase
+Passphrase
+Frase de paso
+Phrase secrète
+Passphrase
+Frase secreta
+
+Host
+Host
+Host
+Hôte
+Host
+Host
+
+Porta in una scheda sua
+Move to its own tab
+Llevar a su propia pestaña
+Mettre dans son propre onglet
+In eigenen Tab verschieben
+Levar para uma aba própria

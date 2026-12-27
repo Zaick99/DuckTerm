@@ -1,5 +1,7 @@
 //! Una sessione aperta: terminale, stato condiviso e il protocollo che la alimenta.
 
+use crate::lang::tr;
+use crate::tf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -55,7 +57,7 @@ impl Session {
             #[cfg(not(target_os = "android"))]
             Kind::Serial => serial::start(profile.clone(), sink),
             #[cfg(target_os = "android")]
-            Kind::Serial => shared.set_status(Status::Closed(Some("Porte seriali non disponibili su Android".into()))),
+            Kind::Serial => shared.set_status(Status::Closed(Some(tr("Porte seriali non disponibili su Android").into()))),
             _ => {
                 let (tx, rx) = unbounded_channel();
                 let (stop, stopped) = watch::channel(false);
@@ -107,7 +109,7 @@ async fn network(p: Profile, chain: Vec<Profile>, mut sink: Sink, rx: UnboundedR
     };
     match end {
         Ok(()) => {
-            sink.note("Connessione chiusa");
+            sink.note(tr("Connessione chiusa"));
             shared.set_status(Status::Closed(None));
         }
         Err(e) => {
@@ -121,7 +123,7 @@ pub(crate) async fn dial(host: &str, port: u16) -> Result<TcpStream, String> {
     let t = std::time::Duration::from_secs(15);
     let s = tokio::time::timeout(t, TcpStream::connect((host.trim(), port)))
         .await
-        .map_err(|_| format!("{host}:{port} non risponde (15 s)"))?
+        .map_err(|_| tf!("{}:{} non risponde (15 s)", host, port))?
         .map_err(|e| format!("{host}:{port}: {e}"))?;
     let _ = s.set_nodelay(true);
     Ok(s)
@@ -138,7 +140,7 @@ pub(crate) async fn closed_early(rx: &mut UnboundedReceiver<Cmd>) {
 
 /// Telnet e TCP grezzo: stesso ciclo, con o senza negoziazione.
 async fn tcp(p: Profile, sink: &mut Sink, mut rx: UnboundedReceiver<Cmd>) -> Result<(), String> {
-    sink.note(&format!("Connessione a {}:{}", p.host, p.port));
+    sink.note(&tf!("Connessione a {}:{}", p.host, p.port));
     let stream = tokio::select! {
         s = dial(&p.host, p.port) => s?,
         _ = closed_early(&mut rx) => return Ok(()),
@@ -156,7 +158,7 @@ async fn tcp(p: Profile, sink: &mut Sink, mut rx: UnboundedReceiver<Cmd>) -> Res
     loop {
         tokio::select! {
             n = rd.read(&mut buf) => {
-                let n = n.map_err(|e| format!("Connessione interrotta: {e}"))?;
+                let n = n.map_err(|e| tf!("Connessione interrotta: {}", e))?;
                 if n == 0 { return Ok(()) }
                 let mut reply = Vec::new();
                 let data: &[u8] = match &mut telnet {
@@ -187,7 +189,7 @@ async fn tcp(p: Profile, sink: &mut Sink, mut rx: UnboundedReceiver<Cmd>) -> Res
                     }
                     Some(Cmd::Resize(s)) => telnet.as_mut().map(|t| t.resize(s)).unwrap_or_default(),
                 };
-                wr.write_all(&bytes).await.map_err(|e| format!("Connessione interrotta: {e}"))?;
+                wr.write_all(&bytes).await.map_err(|e| tf!("Connessione interrotta: {}", e))?;
             }
         }
     }

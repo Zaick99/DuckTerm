@@ -1,6 +1,7 @@
 //! Le icone da mettere davanti a una scheda: un atlante solo. Quelle bianche si
 //! colorano mentre si disegnano; le altre hanno già i colori del marchio.
 
+use crate::lang::tr;
 use std::sync::OnceLock;
 
 use eframe::egui::{self, Color32, Rect, ScrollArea, Sense, TextureHandle, Ui, pos2, vec2};
@@ -119,13 +120,13 @@ pub fn pick(ui: &mut Ui, p: &Palette, filter: &str, current: &str) -> Option<&'s
     let mut chosen = None;
     let needle = filter.trim().to_lowercase();
     let hits: Vec<&Glyph> =
-        all().iter().filter(|g| [g.id, g.title, g.section].iter().any(|s| s.to_lowercase().contains(&needle))).collect();
+        all().iter().filter(|g| [g.id, g.title, g.section, tr(g.section)].iter().any(|s| s.to_lowercase().contains(&needle))).collect();
     ScrollArea::vertical().max_height(340.0).min_scrolled_height(340.0_f32.min(ui.available_height())).auto_shrink([false, true]).show(ui, |ui| {
         if hits.is_empty() {
-            duck::caption(ui, p, "Nessuna icona con questo nome.");
+            duck::caption(ui, p, tr("Nessuna icona con questo nome."));
         }
         for part in hits.chunk_by(|a, b| a.section == b.section) {
-            duck::caption(ui, p, part[0].section);
+            duck::caption(ui, p, tr(part[0].section));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                 for g in part {

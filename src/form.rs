@@ -1,6 +1,8 @@
 //! La finestra di connessione: a sinistra le sessioni salvate, a destra l'essenziale, e il
 //! resto dietro «Altre opzioni». È la finestra di PuTTY, senza l'albero.
 
+use crate::lang::tr;
+use crate::tf;
 use eframe::egui::{self, Align, CentralPanel, ComboBox, DragValue, Frame, Key, Layout, Margin, Panel, RichText, ScrollArea, Sense, TextEdit, Ui, vec2};
 
 use crate::app::{Safe, Want};
@@ -23,8 +25,8 @@ pub struct Form {
 
 /// Un nome libero per la copia: «web1 (copia)», poi «web1 (copia 2)».
 fn copy_name(name: &str, taken: &[Profile]) -> String {
-    let base = name.rsplit_once(" (copia").filter(|x| x.1.ends_with(')')).map_or(name, |x| x.0);
-    let nth = |n: usize| if n == 1 { format!("{base} (copia)") } else { format!("{base} (copia {n})") };
+    let base = name.rsplit_once(tr(" (copia")).filter(|x| x.1.ends_with(')')).map_or(name, |x| x.0);
+    let nth = |n: usize| if n == 1 { tf!("{} (copia)", base) } else { tf!("{} (copia {})", base, n) };
     (1..).map(nth).find(|n| taken.iter().all(|q| q.name != *n)).unwrap_or_default()
 }
 
@@ -125,13 +127,13 @@ pub fn show(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want>
 /// Il `+` in fondo all'elenco: un modulo nuovo, da capo.
 fn add(ui: &mut Ui, f: &mut Form, p: &Palette) {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), duck::HEIGHT + 2.0), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Modulo nuovo"));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Modulo nuovo")));
     let c = if resp.hovered() { p.accent } else { p.border };
     ui.painter().rect(r, duck::CONTROL, if resp.hovered() { p.accent_soft } else { egui::Color32::TRANSPARENT }, egui::Stroke::new(1.0_f32, c), egui::StrokeKind::Inside);
     let s = egui::Stroke::new(1.8_f32, p.accent);
     ui.painter().line_segment([r.center() - vec2(5.5, 0.0), r.center() + vec2(5.5, 0.0)], s);
     ui.painter().line_segment([r.center() - vec2(0.0, 5.5), r.center() + vec2(0.0, 5.5)], s);
-    if resp.on_hover_text("Una connessione nuova, dal modulo vuoto").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+    if resp.on_hover_text(tr("Una connessione nuova, dal modulo vuoto")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         f.blank();
     }
 }
@@ -139,11 +141,11 @@ fn add(ui: &mut Ui, f: &mut Form, p: &Palette) {
 fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
     let p = k.p;
     let mut want = None;
-    duck::caption(ui, p, "Connessioni salvate");
+    duck::caption(ui, p, tr("Connessioni salvate"));
     match k.safe {
         Safe::Open(_) => {}
         Safe::None => {
-            duck::caption(ui, p, "Ancora nessuna. Compila i campi e premi Salva: la cassaforte cifrata si crea al primo salvataggio.");
+            duck::caption(ui, p, tr("Ancora nessuna. Compila i campi e premi Salva: la cassaforte cifrata si crea al primo salvataggio."));
             if let Some(e) = k.unlock_error {
                 ui.label(RichText::new(e).size(11.0).color(p.red));
             }
@@ -152,18 +154,18 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
         Safe::Working(_) => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Apro la cassaforte…");
+                ui.label(tr("Apro la cassaforte…"));
             });
             return None;
         }
         Safe::Locked => {
-            duck::caption(ui, p, "La cassaforte è chiusa. Password:");
+            duck::caption(ui, p, tr("La cassaforte è chiusa. Password:"));
             let r = ui.add(TextEdit::singleline(k.unlock).password(true).desired_width(f32::INFINITY));
             if grab {
                 r.request_focus();
             }
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            if (duck::soft(ui, "Sblocca").clicked() || enter) && !k.unlock.is_empty() {
+            if (duck::soft(ui, tr("Sblocca")).clicked() || enter) && !k.unlock.is_empty() {
                 want = Some(Want::Unlock);
             }
             if let Some(e) = k.unlock_error {
@@ -173,11 +175,11 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
         }
     }
     if k.profiles.is_empty() {
-        duck::caption(ui, p, "La cassaforte è vuota.");
+        duck::caption(ui, p, tr("La cassaforte è vuota."));
         return None;
     }
     if k.profiles.len() > 6 {
-        ui.add(TextEdit::singleline(&mut f.filter).hint_text("Filtra").desired_width(f32::INFINITY));
+        ui.add(TextEdit::singleline(&mut f.filter).hint_text(tr("Filtra")).desired_width(f32::INFINITY));
     }
     let needle = f.filter.to_lowercase();
     ScrollArea::vertical().id_salt("elenco").auto_shrink([false, true]).show(ui, |ui| {
@@ -199,10 +201,10 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
                         let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                         glyphs::paint(ui, icon, r);
                     }
-                    duck::caption(ui, p, if group.is_empty() { "Senza gruppo" } else { group });
+                    duck::caption(ui, p, if group.is_empty() { tr("Senza gruppo") } else { group });
                     if !group.is_empty() {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if duck::small(ui, "Apri tutte").clicked() {
+                            if duck::small(ui, tr("Apri tutte")).clicked() {
                                 want = Some(Want::OpenGroup(group.into()));
                             }
                         });
@@ -211,10 +213,10 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
                 if !group.is_empty() {
                     let zone = ui.interact(head.response.rect, ui.scope_id().with(("gruppo", group)), Sense::hover());
                     duck::context(&zone, |ui| {
-                        if ui.button("Apri tutte").clicked() {
+                        if ui.button(tr("Apri tutte")).clicked() {
                             want = Some(Want::OpenGroup(group.into()));
                         }
-                        if ui.button("Icona del gruppo…").clicked() {
+                        if ui.button(tr("Icona del gruppo…")).clicked() {
                             want = Some(Want::GroupIcon(group.into()));
                         }
                     });
@@ -255,13 +257,13 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
                 want = Some(Want::Open(q.clone()));
             }
             duck::context(&resp, |ui| {
-                if ui.button("Apri").clicked() {
+                if ui.button(tr("Apri")).clicked() {
                     want = Some(Want::Open(q.clone()));
                 }
-                if ui.button("Copia").clicked() {
+                if ui.button(tr("Copia")).clicked() {
                     f.copy(q, k.profiles);
                 }
-                if ui.button("Elimina…").clicked() {
+                if ui.button(tr("Elimina…")).clicked() {
                     want = Some(Want::Delete(q.name.clone()));
                 }
             });
@@ -304,8 +306,8 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
             ui.horizontal_top(|ui| {
                 let room = ui.available_width();
                 ui.allocate_ui(vec2(room - 94.0, 0.0), |ui| {
-                    line(ui, p, "Host", |ui| {
-                        let hint = if f.p.kind == Kind::Ssh { "nome, indirizzo o utente@host" } else { "nome o indirizzo" };
+                    line(ui, p, tr("Host"), |ui| {
+                        let hint = if f.p.kind == Kind::Ssh { tr("nome, indirizzo o utente@host") } else { tr("nome o indirizzo") };
                         let r = ui.add(edit(&mut f.p.host, hint));
                         if grab || std::mem::take(&mut f.focus) {
                             r.request_focus();
@@ -313,29 +315,29 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
                         enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                     });
                 });
-                line(ui, p, "Porta", |ui| {
+                line(ui, p, tr("Porta"), |ui| {
                     ui.add_sized([86.0, 28.0], DragValue::new(&mut f.p.port).range(0..=65535).speed(0.1));
                 });
             });
         }
         Kind::Serial => serial(ui, f, p),
         Kind::Local => {
-            line(ui, p, "Programma (vuoto: la shell più veloce)", |ui| {
+            line(ui, p, tr("Programma (vuoto: la shell più veloce)"), |ui| {
                 let hint = if cfg!(windows) { "powershell, cmd, wsl…" } else { "bash, zsh, fish…" };
                 let r = ui.add(edit(&mut f.p.command, hint));
                 enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             });
-            line(ui, p, "Cartella iniziale", |ui| drop(ui.add(edit(&mut f.p.cwd, "la tua cartella personale"))));
+            line(ui, p, tr("Cartella iniziale"), |ui| drop(ui.add(edit(&mut f.p.cwd, tr("la tua cartella personale")))));
         }
     }
 
     if f.p.kind == Kind::Ssh {
         ui.columns(2, |c| {
-            line(&mut c[0], p, "Utente", |ui| {
-                let r = ui.add(edit(&mut f.p.user, "chiesto alla connessione"));
+            line(&mut c[0], p, tr("Utente"), |ui| {
+                let r = ui.add(edit(&mut f.p.user, tr("chiesto alla connessione")));
                 enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             });
-            line(&mut c[1], p, "Autenticazione", |ui| {
+            line(&mut c[1], p, tr("Autenticazione"), |ui| {
                 ComboBox::from_id_salt("auth").width(ui.available_width()).selected_text(f.p.auth.label()).show_ui(ui, |ui| {
                     for a in Auth::ALL {
                         ui.selectable_value(&mut f.p.auth, *a, a.label());
@@ -344,52 +346,52 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
             });
         });
         if matches!(f.p.auth, Auth::Auto | Auth::Password) {
-            line(ui, p, "Password", |ui| {
-                let r = ui.add(edit(&mut f.p.password, "chiesta alla connessione").password(true));
+            line(ui, p, tr("Password"), |ui| {
+                let r = ui.add(edit(&mut f.p.password, tr("chiesta alla connessione")).password(true));
                 enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             });
         }
         if f.p.auth == Auth::Key {
-            line(ui, p, "Chiave privata: percorso del file, o il testo della chiave", |ui| {
+            line(ui, p, tr("Chiave privata: percorso del file, o il testo della chiave"), |ui| {
                 ui.add(TextEdit::multiline(&mut f.p.key).hint_text("~/.ssh/id_ed25519").desired_rows(2).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
             });
-            line(ui, p, "Passphrase della chiave", |ui| drop(ui.add(edit(&mut f.p.key_pass, "chiesta se serve").password(true))));
+            line(ui, p, tr("Passphrase della chiave"), |ui| drop(ui.add(edit(&mut f.p.key_pass, tr("chiesta se serve")).password(true))));
         }
     }
 
     if matches!(f.p.kind, Kind::Telnet | Kind::Serial | Kind::Raw) {
         ui.columns(2, |c| {
-            line(&mut c[0], p, "Utente", |ui| {
-                let r = ui.add(edit(&mut f.p.user, "scritto quando lo chiede"));
+            line(&mut c[0], p, tr("Utente"), |ui| {
+                let r = ui.add(edit(&mut f.p.user, tr("scritto quando lo chiede")));
                 enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             });
-            line(&mut c[1], p, "Password", |ui| {
-                let r = ui.add(edit(&mut f.p.password, "scritta quando la chiede").password(true));
+            line(&mut c[1], p, tr("Password"), |ui| {
+                let r = ui.add(edit(&mut f.p.password, tr("scritta quando la chiede")).password(true));
                 enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             });
         });
         if f.p.kind != Kind::Serial && !f.p.password.is_empty() {
-            duck::caption(ui, p, "Questo collegamento non è cifrato: la password viaggia in chiaro sulla rete.");
+            duck::caption(ui, p, tr("Questo collegamento non è cifrato: la password viaggia in chiaro sulla rete."));
         }
     }
 
     ui.horizontal_top(|ui| {
-        line(ui, p, "Icona", |ui| {
+        line(ui, p, tr("Icona"), |ui| {
             let r = ui.add(egui::Button::new("").min_size(vec2(44.0, 28.0)));
             if !glyphs::paint(ui, &f.p.icon, egui::Rect::from_center_size(r.rect.center(), vec2(18.0, 18.0))) {
                 ui.painter().text(r.rect.center(), egui::Align2::CENTER_CENTER, "+", egui::FontId::proportional(15.0), p.label_2);
             }
-            if r.on_hover_text("L'icona all'inizio della scheda").clicked() {
+            if r.on_hover_text(tr("L'icona all'inizio della scheda")).clicked() {
                 want = Some(Want::Icon);
             }
         });
         ui.columns(2, |c| {
-            line(&mut c[0], p, "Nome per salvarla", |ui| drop(ui.add(edit(&mut f.p.name, "facoltativo"))));
-            line(&mut c[1], p, "Gruppo", |ui| drop(ui.add(edit(&mut f.p.group, "per comandarle insieme"))));
+            line(&mut c[0], p, tr("Nome per salvarla"), |ui| drop(ui.add(edit(&mut f.p.name, tr("facoltativo")))));
+            line(&mut c[1], p, tr("Gruppo"), |ui| drop(ui.add(edit(&mut f.p.group, tr("per comandarle insieme")))));
         });
     });
 
-    let arrow = if f.more { "⏷ Altre opzioni" } else { "⏵ Altre opzioni" };
+    let arrow = if f.more { tr("⏷ Altre opzioni") } else { tr("⏵ Altre opzioni") };
     let has_more = f.p.kind != Kind::Local;
     if has_more && ui.add(egui::Button::new(RichText::new(arrow).color(p.label_2)).frame(false)).clicked() {
         f.more = !f.more;
@@ -405,15 +407,15 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
         f.copied = None;
     }
     if let Some(from) = &f.copied {
-        duck::caption(ui, p, &format!("Copia di «{from}», non ancora salvata: cambia quello che serve e premi Salva."));
+        duck::caption(ui, p, &tf!("Copia di «{}», non ancora salvata: cambia quello che serve e premi Salva.", from));
     }
-    let note = if f.p.kind == Kind::Local { "Salva la connessione" } else { "Salva la connessione con le credenziali" };
-    ui.checkbox(&mut f.keep, note).on_hover_text("Aprendola resta nella cassaforte cifrata: la prossima volta basta un clic.");
+    let note = if f.p.kind == Kind::Local { tr("Salva la connessione") } else { tr("Salva la connessione con le credenziali") };
+    ui.checkbox(&mut f.keep, note).on_hover_text(tr("Aprendola resta nella cassaforte cifrata: la prossima volta basta un clic."));
     ui.horizontal(|ui| {
-        if duck::primary(ui, p, "Apri").clicked() || enter {
+        if duck::primary(ui, p, tr("Apri")).clicked() || enter {
             want = f.try_open();
         }
-        if duck::soft(ui, "Salva").clicked() {
+        if duck::soft(ui, tr("Salva")).clicked() {
             f.error = f.p.problem();
             if f.error.is_none() {
                 f.p.name = f.p.title();
@@ -421,11 +423,11 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
             }
         }
         if k.profiles.iter().any(|q| q.name == f.p.name) {
-            if duck::soft(ui, "Copia").on_hover_text("Riempie un modulo nuovo con questi dati: cambi quello che serve e lo salvi").clicked() {
+            if duck::soft(ui, tr("Copia")).on_hover_text(tr("Riempie un modulo nuovo con questi dati: cambi quello che serve e lo salvi")).clicked() {
                 let q = f.p.clone();
                 f.copy(&q, k.profiles);
             }
-            if duck::soft(ui, "Elimina…").clicked() {
+            if duck::soft(ui, tr("Elimina…")).clicked() {
                 want = Some(Want::Delete(f.p.name.clone()));
             }
         }
@@ -441,10 +443,10 @@ fn serial(ui: &mut Ui, f: &mut Form, p: &Palette) {
     ui.horizontal_top(|ui| {
         let room = ui.available_width();
         ui.allocate_ui(vec2(room - 240.0, 0.0), |ui| {
-            line(ui, p, "Porta", |ui| drop(ui.add(edit(&mut f.p.device, if cfg!(windows) { "COM3" } else { "/dev/ttyUSB0" }))));
+            line(ui, p, tr("Porta"), |ui| drop(ui.add(edit(&mut f.p.device, if cfg!(windows) { "COM3" } else { "/dev/ttyUSB0" }))));
         });
-        line(ui, p, "Trovate", |ui| {
-            ComboBox::from_id_salt("porte").width(110.0).selected_text(if ports.is_empty() { "nessuna" } else { "scegli" }).show_ui(ui, |ui| {
+        line(ui, p, tr("Trovate"), |ui| {
+            ComboBox::from_id_salt("porte").width(110.0).selected_text(if ports.is_empty() { tr("nessuna") } else { tr("scegli") }).show_ui(ui, |ui| {
                 for (n, d) in &ports {
                     if ui.selectable_label(f.p.device == *n, if d.is_empty() { n.clone() } else { format!("{n} — {d}") }).clicked() {
                         f.p.device = n.clone();
@@ -453,7 +455,7 @@ fn serial(ui: &mut Ui, f: &mut Form, p: &Palette) {
             });
         });
         line(ui, p, " ", |ui| {
-            if ui.button("Aggiorna").clicked() {
+            if ui.button(tr("Aggiorna")).clicked() {
                 f.ports = None;
             }
         });
@@ -463,29 +465,29 @@ fn serial(ui: &mut Ui, f: &mut Form, p: &Palette) {
             line(ui, p, label, |ui| drop(ComboBox::from_id_salt(id).width(84.0).selected_text(text).show_ui(ui, add)));
         };
         let q = &mut f.p;
-        combo("baud", "Velocità", q.baud.to_string(), &mut |ui| {
+        combo("baud", tr("Velocità"), q.baud.to_string(), &mut |ui| {
             for b in [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600] {
                 ui.selectable_value(&mut q.baud, b, b.to_string());
             }
         });
-        combo("bit", "Bit di dati", q.data_bits.to_string(), &mut |ui| {
+        combo("bit", tr("Bit di dati"), q.data_bits.to_string(), &mut |ui| {
             for b in 5..=8 {
                 ui.selectable_value(&mut q.data_bits, b, b.to_string());
             }
         });
-        let parity = |c| match c { 'E' => "Pari", 'O' => "Dispari", _ => "Nessuna" };
-        combo("par", "Parità", parity(q.parity).into(), &mut |ui| {
+        let parity = |c| match c { 'E' => tr("Pari"), 'O' => tr("Dispari"), _ => tr("Nessuna") };
+        combo("par", tr("Parità"), parity(q.parity).into(), &mut |ui| {
             for c in ['N', 'E', 'O'] {
                 ui.selectable_value(&mut q.parity, c, parity(c));
             }
         });
-        combo("stop", "Bit di stop", q.stop_bits.to_string(), &mut |ui| {
+        combo("stop", tr("Bit di stop"), q.stop_bits.to_string(), &mut |ui| {
             for b in 1..=2 {
                 ui.selectable_value(&mut q.stop_bits, b, b.to_string());
             }
         });
-        let flow = |c| match c { 'H' => "RTS/CTS", 'S' => "XON/XOFF", _ => "Nessuno" };
-        combo("flow", "Flusso", flow(q.flow).into(), &mut |ui| {
+        let flow = |c| match c { 'H' => "RTS/CTS", 'S' => "XON/XOFF", _ => tr("Nessuno") };
+        combo("flow", tr("Flusso"), flow(q.flow).into(), &mut |ui| {
             for c in ['N', 'H', 'S'] {
                 ui.selectable_value(&mut q.flow, c, flow(c));
             }
@@ -500,11 +502,11 @@ fn options(ui: &mut Ui, f: &mut Form, k: &Look) {
         ui.set_width(ui.available_width());
         let q = &mut f.p;
         if q.kind == Kind::Ssh {
-            line(ui, p, "Passa da (connessione salvata o utente@host:porta)", |ui| {
+            line(ui, p, tr("Passa da (connessione salvata o utente@host:porta)"), |ui| {
                 ui.horizontal(|ui| {
                     let room = ui.available_width() - 100.0;
-                    ui.add_sized([room, 28.0], edit(&mut q.jump, "collegamento diretto"));
-                    ComboBox::from_id_salt("salti").width(72.0).selected_text("scegli").show_ui(ui, |ui| {
+                    ui.add_sized([room, 28.0], edit(&mut q.jump, tr("collegamento diretto")));
+                    ComboBox::from_id_salt("salti").width(72.0).selected_text(tr("scegli")).show_ui(ui, |ui| {
                         for s in k.profiles.iter().filter(|s| s.kind == Kind::Ssh && s.name != q.name) {
                             if ui.selectable_label(q.jump == s.name, &s.name).clicked() {
                                 q.jump = s.name.clone();
@@ -513,28 +515,28 @@ fn options(ui: &mut Ui, f: &mut Form, k: &Look) {
                     });
                 });
             });
-            ui.checkbox(&mut q.pq_only, "Pretendi lo scambio di chiavi post-quantum")
-                .on_hover_text("Senza, DuckTerm lo propone comunque per primo ma accetta anche quelli classici.");
+            ui.checkbox(&mut q.pq_only, tr("Pretendi lo scambio di chiavi post-quantum"))
+                .on_hover_text(tr("Senza, DuckTerm lo propone comunque per primo ma accetta anche quelli classici."));
             ui.add_enabled_ui(!q.pq_only, |ui| {
-                ui.checkbox(&mut q.legacy, "Algoritmi obsoleti, per apparati vecchi")
-                    .on_hover_text("Aggiunge SHA-1, CBC e 3DES. Solo su reti di cui ti fidi.");
+                ui.checkbox(&mut q.legacy, tr("Algoritmi obsoleti, per apparati vecchi"))
+                    .on_hover_text(tr("Aggiunge SHA-1, CBC e 3DES. Solo su reti di cui ti fidi."));
             });
             ui.horizontal(|ui| {
-                ui.label("Segnale di vita ogni");
+                ui.label(tr("Segnale di vita ogni"));
                 ui.add(DragValue::new(&mut q.keepalive).range(0..=3600).suffix(" s"));
-                duck::caption(ui, p, "0 lo spegne");
+                duck::caption(ui, p, tr("0 lo spegne"));
             });
             forwards(ui, p, &mut q.forwards);
         }
-        ui.checkbox(&mut q.backspace_h, "Backspace invia Ctrl+H");
+        ui.checkbox(&mut q.backspace_h, tr("Backspace invia Ctrl+H"));
         steps(ui, p, &mut q.steps);
     });
 }
 
 fn forwards(ui: &mut Ui, p: &Palette, list: &mut Vec<Forward>) {
     ui.horizontal(|ui| {
-        ui.label("Porte inoltrate");
-        if duck::small(ui, "Aggiungi").clicked() {
+        ui.label(tr("Porte inoltrate"));
+        if duck::small(ui, tr("Aggiungi")).clicked() {
             list.push(Forward::default());
         }
     });
@@ -542,8 +544,8 @@ fn forwards(ui: &mut Ui, p: &Palette, list: &mut Vec<Forward>) {
     for (i, f) in list.iter_mut().enumerate() {
         ui.horizontal_wrapped(|ui| {
             let name = |k| match k {
-                ForwardKind::Local => "Locale",
-                ForwardKind::Remote => "Remota",
+                ForwardKind::Local => tr("Locale"),
+                ForwardKind::Remote => tr("Remota"),
                 ForwardKind::Dynamic => "SOCKS5",
             };
             ComboBox::from_id_salt(("inoltro", i)).width(70.0).selected_text(name(f.kind)).show_ui(ui, |ui| {
@@ -558,12 +560,12 @@ fn forwards(ui: &mut Ui, p: &Palette, list: &mut Vec<Forward>) {
                 ui.add(TextEdit::singleline(&mut f.target).desired_width(100.0));
                 ui.add(DragValue::new(&mut f.target_port).range(1..=65535).speed(0.1));
             }
-            if duck::small(ui, "Togli").clicked() {
+            if duck::small(ui, tr("Togli")).clicked() {
                 gone = Some(i);
             }
         });
         if !matches!(f.bind.as_str(), "127.0.0.1" | "::1" | "localhost") && f.kind != ForwardKind::Remote {
-            duck::caption(ui, p, "Aperta anche agli altri computer della rete.");
+            duck::caption(ui, p, tr("Aperta anche agli altri computer della rete."));
         }
     }
     if let Some(i) = gone {
@@ -573,21 +575,21 @@ fn forwards(ui: &mut Ui, p: &Palette, list: &mut Vec<Forward>) {
 
 fn steps(ui: &mut Ui, p: &Palette, list: &mut Vec<Step>) {
     ui.horizontal(|ui| {
-        ui.label("Comandi all'accesso");
-        if duck::small(ui, "Aggiungi").clicked() {
+        ui.label(tr("Comandi all'accesso"));
+        if duck::small(ui, tr("Aggiungi")).clicked() {
             list.push(Step::default());
         }
     });
     if !list.is_empty() {
-        duck::caption(ui, p, "Aspetta il primo testo, poi invia il secondo. Senza testo da aspettare parte subito.");
+        duck::caption(ui, p, tr("Aspetta il primo testo, poi invia il secondo. Senza testo da aspettare parte subito."));
     }
     let mut gone = None;
     for (i, s) in list.iter_mut().enumerate() {
         ui.horizontal(|ui| {
             let w = ((ui.available_width() - 90.0) / 2.0).max(60.0);
-            ui.add(TextEdit::singleline(&mut s.expect).hint_text("aspetta").desired_width(w));
-            ui.add(TextEdit::singleline(&mut s.send).hint_text("invia").desired_width(w));
-            if duck::small(ui, "Togli").clicked() {
+            ui.add(TextEdit::singleline(&mut s.expect).hint_text(tr("aspetta")).desired_width(w));
+            ui.add(TextEdit::singleline(&mut s.send).hint_text(tr("invia")).desired_width(w));
+            if duck::small(ui, tr("Togli")).clicked() {
                 gone = Some(i);
             }
         });

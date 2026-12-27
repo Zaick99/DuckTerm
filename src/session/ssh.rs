@@ -2,6 +2,8 @@
 //!
 //! Lo scambio di chiavi post-quantum è sempre proposto per primo; con `pq_only` è l'unico.
 
+use crate::lang::tr;
+use crate::tf;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -89,17 +91,17 @@ impl client::Handler for Client {
         let (title, text, ok, danger) = match store::check_host(&self.host, self.port, &print)? {
             HostCheck::Known => return Ok(true),
             HostCheck::Unknown => (
-                "Host mai visto",
-                format!("{at} presenta questa chiave {kind}:\n\n{print}\n\nConfrontala con quella che ti ha dato chi gestisce il server."),
-                "Mi fido",
+                tr("Host mai visto"),
+                tf!("{} presenta questa chiave {}:\n\n{}\n\nConfrontala con quella che ti ha dato chi gestisce il server.", at, kind, print),
+                tr("Mi fido"),
                 false,
             ),
             HostCheck::Changed(old) => (
-                "La chiave dell'host è cambiata",
-                format!(
-                    "{at} non presenta più la chiave salvata.\n\nPrima: {old}\nAdesso: {print} ({kind})\n\nPuò essere un server reinstallato, oppure qualcuno in mezzo alla connessione. Non proseguire se non sai perché è cambiata."
+                tr("La chiave dell'host è cambiata"),
+                tf!(
+                    "{} non presenta più la chiave salvata.\n\nPrima: {}\nAdesso: {} ({})\n\nPuò essere un server reinstallato, oppure qualcuno in mezzo alla connessione. Non proseguire se non sai perché è cambiata.", at, old, print, kind
                 ),
-                "Sostituisci e prosegui",
+                tr("Sostituisci e prosegui"),
                 true,
             ),
         };
@@ -153,12 +155,12 @@ impl client::Handler for Client {
 fn explain(e: russh::Error, p: &Profile) -> String {
     match e {
         russh::Error::NoCommonAlgo { kind: russh::AlgorithmKind::Kex, .. } if p.pq_only => {
-            "Il server non offre uno scambio di chiavi post-quantum e questa connessione lo pretende".into()
+            tr("Il server non offre uno scambio di chiavi post-quantum e questa connessione lo pretende").into()
         }
         russh::Error::NoCommonAlgo { kind, theirs, .. } if !p.legacy => {
-            format!("Nessun algoritmo in comune ({kind:?}); il server offre {}. Per un apparato vecchio attiva «Algoritmi obsoleti»", theirs.join(", "))
+            tf!("Nessun algoritmo in comune ({}); il server offre {}. Per un apparato vecchio attiva «Algoritmi obsoleti»", format!("{:?}", kind), theirs.join(", "))
         }
-        russh::Error::UnknownKey => "Chiave dell'host non accettata".into(),
+        russh::Error::UnknownKey => tr("Chiave dell'host non accettata").into(),
         e => format!("SSH: {e}"),
     }
 }
@@ -190,8 +192,8 @@ pub async fn run(p: Profile, chain: Vec<Profile>, sink: &mut Sink, mut rx: Unbou
                 let key = u32::from(f.port);
                 remotes.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (f.target.clone(), f.target_port));
                 match handle.tcpip_forward(f.bind.clone(), key).await {
-                    Ok(_) => sink.note(&format!("Inoltro remoto: {}:{} → {}:{}", f.bind, f.port, f.target, f.target_port)),
-                    Err(_) => sink.note(&format!("Il server ha rifiutato l'inoltro remoto della porta {}", f.port)),
+                    Ok(_) => sink.note(&tf!("Inoltro remoto: {}:{} → {}:{}", f.bind, f.port, f.target, f.target_port)),
+                    Err(_) => sink.note(&tf!("Il server ha rifiutato l'inoltro remoto della porta {}", f.port)),
                 }
             }
             _ => drop(tasks.spawn(listen(f, handle.clone(), note_tx.clone()))),
@@ -218,7 +220,7 @@ pub async fn run(p: Profile, chain: Vec<Profile>, sink: &mut Sink, mut rx: Unbou
                 }
                 Some(ChannelMsg::ExitStatus { exit_status }) => code = Some(exit_status),
                 Some(ChannelMsg::Close) => break Ok(()),
-                None if code.is_none() => break Err("Connessione persa".into()),
+                None if code.is_none() => break Err(tr("Connessione persa").into()),
                 None => break Ok(()),
                 _ => {}
             },
@@ -250,8 +252,8 @@ async fn write(mut rx: UnboundedReceiver<Cmd>, wr: ChannelWriteHalf<client::Msg>
 async fn connect(hops: &[Profile], sink: &mut Sink, remotes: &Remotes) -> Result<Vec<Handle<Client>>, String> {
     let mut handles: Vec<Handle<Client>> = vec![];
     for (i, p) in hops.iter().enumerate() {
-        let via = if i > 0 { format!(" passando da {}", hops[i - 1].host) } else { String::new() };
-        sink.note(&format!("Connessione a {}:{}{via}", p.host, p.port));
+        let via = if i > 0 { tf!(" passando da {}", hops[i - 1].host) } else { String::new() };
+        sink.note(&tf!("Connessione a {}:{}{}", p.host, p.port, via));
         let mut config = client::Config::default();
         config.client_id = russh::SshId::Standard(concat!("SSH-2.0-DuckTerm_", env!("CARGO_PKG_VERSION")).into());
         config.preferred = preferred(p);
@@ -271,7 +273,7 @@ async fn connect(hops: &[Profile], sink: &mut Sink, remotes: &Remotes) -> Result
                 let ch = prev
                     .channel_open_direct_tcpip(p.host.trim(), p.port.into(), "127.0.0.1", 0)
                     .await
-                    .map_err(|e| format!("{} non raggiunge {}:{}: {e}", hops[i - 1].host, p.host, p.port))?;
+                    .map_err(|e| tf!("{} non raggiunge {}:{}: {}", hops[i - 1].host, p.host, p.port, e))?;
                 handshake(config, ch.into_stream(), client).await
             }
         }
@@ -356,9 +358,9 @@ impl Attempt<'_> {
                         // Una sola domanda nascosta è la password: PAM la chiede così.
                         vec![pw]
                     } else {
-                        let title = if name.is_empty() { format!("Accesso a {}", self.p.host) } else { name };
+                        let title = if name.is_empty() { tf!("Accesso a {}", self.p.host) } else { name };
                         let fields = prompts.into_iter().map(|q| (q.prompt.trim().to_string(), q.echo)).collect();
-                        shared.ask(title, instructions, fields, "Continua", false).await.ok_or("Accesso annullato")?
+                        shared.ask(title, instructions, fields, tr("Continua"), false).await.ok_or(tr("Accesso annullato"))?
                     };
                     r = self.h.authenticate_keyboard_interactive_respond(answers).await.map_err(self.err())?;
                 }
@@ -370,9 +372,9 @@ impl Attempt<'_> {
 async fn authenticate(h: &mut Handle<Client>, p: &Profile, sink: &mut Sink) -> Result<(), String> {
     let shared = sink.shared.clone();
     let user = if p.user.trim().is_empty() {
-        let f = vec![("Utente".to_string(), true)];
-        let a = shared.ask(format!("Accesso a {}", p.host), "", f, "Continua", false).await;
-        a.and_then(|mut v| v.pop()).filter(|u| !u.trim().is_empty()).ok_or("Accesso annullato")?
+        let f = vec![(tr("Utente").to_string(), true)];
+        let a = shared.ask(tf!("Accesso a {}", p.host), "", f, tr("Continua"), false).await;
+        a.and_then(|mut v| v.pop()).filter(|u| !u.trim().is_empty()).ok_or(tr("Accesso annullato"))?
     } else {
         p.user.clone()
     };
@@ -393,7 +395,7 @@ async fn authenticate(h: &mut Handle<Client>, p: &Profile, sink: &mut Sink) -> R
             if a.key(k).await? {
                 return Ok(());
             }
-            sink.note("Il server non accetta questa chiave");
+            sink.note(tr("Il server non accetta questa chiave"));
         } else if auto {
             for k in default_keys() {
                 if a.can(MethodKind::PublicKey) && a.key(k).await? {
@@ -409,9 +411,9 @@ async fn authenticate(h: &mut Handle<Client>, p: &Profile, sink: &mut Sink) -> R
                 let pw = match saved.take() {
                     Some(pw) => pw,
                     None => {
-                        let f = vec![("Password".to_string(), false)];
-                        let ans = shared.ask(format!("Accesso a {}", p.host), format!("Utente {}", a.user), f, "Accedi", false).await;
-                        ans.and_then(|mut v| v.pop()).ok_or("Accesso annullato")?
+                        let f = vec![(tr("Password").to_string(), false)];
+                        let ans = shared.ask(tf!("Accesso a {}", p.host), tf!("Utente {}", a.user), f, tr("Accedi"), false).await;
+                        ans.and_then(|mut v| v.pop()).ok_or(tr("Accesso annullato"))?
                     }
                 };
                 let r = a.h.authenticate_password(a.user.clone(), pw.clone()).await.map_err(a.err())?;
@@ -422,12 +424,12 @@ async fn authenticate(h: &mut Handle<Client>, p: &Profile, sink: &mut Sink) -> R
                 if !a.can(MethodKind::Password) && a.can(MethodKind::KeyboardInteractive) {
                     continue;
                 }
-                sink.note("Password non accettata");
+                sink.note(tr("Password non accettata"));
             } else if a.can(MethodKind::KeyboardInteractive) {
                 if a.interactive(&shared, &mut saved).await? {
                     return Ok(());
                 }
-                sink.note("Accesso non riuscito");
+                sink.note(tr("Accesso non riuscito"));
             } else {
                 break;
             }
@@ -437,7 +439,7 @@ async fn authenticate(h: &mut Handle<Client>, p: &Profile, sink: &mut Sink) -> R
         return Ok(());
     }
     let left: Vec<String> = a.left.iter().map(|m| <&str>::from(m).to_string()).collect();
-    Err(if left.is_empty() { "Il server ha rifiutato l'accesso".into() } else { format!("Accesso rifiutato; il server accetta: {}", left.join(", ")) })
+    Err(if left.is_empty() { tr("Il server ha rifiutato l'accesso").into() } else { tf!("Accesso rifiutato; il server accetta: {}", left.join(", ")) })
 }
 
 fn is_pem(s: &str) -> bool {
@@ -457,14 +459,14 @@ async fn load_key(p: &Profile, shared: &Shared) -> Result<PrivateKey, String> {
         match russh::keys::decode_secret_key(&text, pass.as_deref()) {
             Ok(k) => return Ok(k),
             Err(russh::keys::Error::KeyIsEncrypted) => {}
-            Err(e) if pass.is_none() && !text.contains("ncryp") => return Err(format!("Chiave non leggibile: {e}")),
+            Err(e) if pass.is_none() && !text.contains("ncryp") => return Err(tf!("Chiave non leggibile: {}", e)),
             Err(_) => {}
         }
-        let f = vec![("Passphrase".to_string(), false)];
-        let a = shared.ask("Chiave protetta", "La chiave privata è cifrata.", f, "Sblocca", false).await;
-        pass = Some(a.and_then(|mut v| v.pop()).ok_or("Accesso annullato")?);
+        let f = vec![(tr("Passphrase").to_string(), false)];
+        let a = shared.ask(tr("Chiave protetta"), tr("La chiave privata è cifrata."), f, tr("Sblocca"), false).await;
+        pass = Some(a.and_then(|mut v| v.pop()).ok_or(tr("Accesso annullato"))?);
     }
-    Err("Passphrase della chiave errata".into())
+    Err(tr("Passphrase della chiave errata").into())
 }
 
 fn home() -> Option<std::path::PathBuf> {
@@ -506,15 +508,15 @@ async fn listen(f: Forward, h: Arc<Handle<Client>>, notes: tokio::sync::mpsc::Un
     let l = match TcpListener::bind((f.bind.as_str(), f.port)).await {
         Ok(l) => l,
         Err(e) => {
-            let _ = notes.send(format!("Porta {}:{} non disponibile: {e}", f.bind, f.port));
+            let _ = notes.send(tf!("Porta {}:{} non disponibile: {}", f.bind, f.port, e));
             return;
         }
     };
     let what = match f.kind {
-        ForwardKind::Dynamic => "proxy SOCKS5".into(),
+        ForwardKind::Dynamic => tr("proxy SOCKS5").into(),
         _ => format!("{}:{}", f.target, f.target_port),
     };
-    let _ = notes.send(format!("Inoltro: {}:{} → {what}", f.bind, f.port));
+    let _ = notes.send(tf!("Inoltro: {}:{} → {}", f.bind, f.port, what));
     while let Ok((mut s, from)) = l.accept().await {
         let (h, f) = (h.clone(), f.clone());
         tokio::spawn(async move {

@@ -1,5 +1,6 @@
 //! La shell del computer: pty su Unix e Android, ConPTY su Windows.
 
+use crate::tf;
 use std::io::Read;
 use std::sync::Arc;
 
@@ -67,7 +68,7 @@ fn spawn(
     if cfg!(target_os = "macos") && ["LC_ALL", "LC_CTYPE", "LANG"].iter().all(|k| std::env::var_os(k).is_none()) {
         opt.env.insert("LC_CTYPE".into(), "UTF-8".into());
     }
-    let pty = tty::new(&opt, size, 0).map_err(|e| format!("Shell non avviata: {e}"))?;
+    let pty = tty::new(&opt, size, 0).map_err(|e| tf!("Shell non avviata: {}", e))?;
     let pty = Tap { pty, shared: proxy.0.clone() };
     let l = EventLoop::new(screen, proxy, pty, true, false).map_err(|e| e.to_string())?;
     let tx = l.channel();

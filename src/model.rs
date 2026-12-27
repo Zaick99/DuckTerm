@@ -1,5 +1,6 @@
 //! Le connessioni salvate e le preferenze. Solo dati: nessuna logica di rete o di interfaccia.
 
+use crate::lang::tr;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -23,9 +24,9 @@ impl Kind {
         match self {
             Kind::Ssh => "SSH",
             Kind::Telnet => "Telnet",
-            Kind::Serial => "Seriale",
+            Kind::Serial => tr("Seriale"),
             Kind::Raw => "TCP",
-            Kind::Local => "Locale",
+            Kind::Local => tr("Locale"),
         }
     }
 
@@ -52,10 +53,10 @@ impl Auth {
     pub const ALL: &[Auth] = &[Auth::Auto, Auth::Password, Auth::Key, Auth::Agent];
     pub fn label(self) -> &'static str {
         match self {
-            Auth::Auto => "Automatica",
-            Auth::Password => "Password",
-            Auth::Key => "Chiave privata",
-            Auth::Agent => "Agente SSH",
+            Auth::Auto => tr("Automatica"),
+            Auth::Password => tr("Password"),
+            Auth::Key => tr("Chiave privata"),
+            Auth::Agent => tr("Agente SSH"),
         }
     }
 }
@@ -183,11 +184,11 @@ impl Profile {
             return self.name.clone();
         }
         match self.kind {
-            Kind::Local if self.command.is_empty() => "Locale".into(),
+            Kind::Local if self.command.is_empty() => tr("Locale").into(),
             Kind::Local => crate::session::local::split(&self.command)
                 .first()
                 .and_then(|p| std::path::Path::new(p).file_stem())
-                .map_or_else(|| "Locale".into(), |n| n.to_string_lossy().into_owned()),
+                .map_or_else(|| tr("Locale").into(), |n| n.to_string_lossy().into_owned()),
             Kind::Serial => self.device.clone(),
             _ if self.user.is_empty() => self.host.clone(),
             _ => format!("{}@{}", self.user, self.host),
@@ -198,11 +199,11 @@ impl Profile {
     pub fn problem(&self) -> Option<&'static str> {
         match self.kind {
             Kind::Local => None,
-            Kind::Serial if self.device.trim().is_empty() => Some("Scegli la porta seriale"),
+            Kind::Serial if self.device.trim().is_empty() => Some(tr("Scegli la porta seriale")),
             Kind::Serial => None,
-            _ if self.host.trim().is_empty() => Some("Scrivi il nome o l'indirizzo dell'host"),
-            _ if self.host.trim().contains(char::is_whitespace) => Some("Il nome dell'host non può contenere spazi"),
-            _ if self.port == 0 => Some("La porta non può essere 0"),
+            _ if self.host.trim().is_empty() => Some(tr("Scrivi il nome o l'indirizzo dell'host")),
+            _ if self.host.trim().contains(char::is_whitespace) => Some(tr("Il nome dell'host non può contenere spazi")),
+            _ if self.port == 0 => Some(tr("La porta non può essere 0")),
             _ => None,
         }
     }
@@ -242,6 +243,8 @@ pub enum ThemeChoice {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Codice della lingua; vuoto: quella del sistema.
+    pub language: String,
     pub theme: ThemeChoice,
     /// Vuoto: lo schema Duck che segue il tema.
     pub scheme: String,
@@ -260,7 +263,7 @@ pub struct Settings {
     pub grid: bool,
     /// Prompt di due righe e icone dei file nelle shell locali.
     pub dress: bool,
-    /// Un suono leggero ai clic e quando si apre, si chiude o si collega qualcosa.
+    /// Una goccia quando si apre una scheda e quando ci si collega.
     pub sounds: bool,
     /// Cerca le versioni nuove e le installa uscendo.
     pub update: bool,
@@ -269,6 +272,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: String::new(),
             theme: ThemeChoice::Dark,
             scheme: String::new(),
             font_size: 13.0,

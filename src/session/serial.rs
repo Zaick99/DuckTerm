@@ -1,5 +1,7 @@
 //! Porte seriali. Lettura e scrittura su due thread: la libreria è bloccante.
 
+use crate::lang::tr;
+use crate::tf;
 use std::io::{ErrorKind, Read, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,7 +40,7 @@ pub fn start(p: Profile, mut sink: Sink) {
         .spawn(move || {
             let shared = sink.shared.clone();
             let end = run(&p, &mut sink, rx).err();
-            sink.note(end.as_deref().unwrap_or("Porta chiusa"));
+            sink.note(end.as_deref().unwrap_or(tr("Porta chiusa")));
             shared.set_status(Status::Closed(end));
         })
         .expect("thread seriale");
@@ -67,7 +69,7 @@ fn run(p: &Profile, sink: &mut Sink, rx: mpsc::Receiver<Cmd>) -> Result<(), Stri
         .open()
         .map_err(|e| format!("{}: {e}", p.device))?;
     let mut out = port.try_clone().map_err(|e| e.to_string())?;
-    sink.note(&format!("{} aperta a {} baud", p.device, p.baud));
+    sink.note(&tf!("{} aperta a {} baud", p.device, p.baud));
     sink.shared.set_status(Status::Open);
 
     let mut script = Script::new(&p.steps);
@@ -103,7 +105,7 @@ fn run(p: &Profile, sink: &mut Sink, rx: mpsc::Receiver<Cmd>) -> Result<(), Stri
                 }
             }
             Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
-            Err(e) => break Err(format!("Porta persa: {e}")),
+            Err(e) => break Err(tf!("Porta persa: {}", e)),
         }
     };
     sink.shared.send(Cmd::Close);

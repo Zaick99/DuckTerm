@@ -1,5 +1,7 @@
 //! La shell comune di un gruppo: un comando a tutte le macchine, le risposte in un posto solo.
 
+use crate::lang::tr;
+use crate::tf;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -74,11 +76,11 @@ impl Machine {
     /// Cosa dire della macchina oltre al suo testo.
     fn note(&self) -> Option<String> {
         match &self.state {
-            State::Running => Some("… in corso".into()),
-            State::Waiting(w) => Some(format!("… aspetta: {w}")),
+            State::Running => Some(tr("… in corso").into()),
+            State::Waiting(w) => Some(tf!("… aspetta: {}", w)),
             State::Failed(e) => Some(e.clone()),
-            State::Done(Outcome::Nothing) => Some("nessun riscontro".into()),
-            State::Done(_) if self.starts.is_empty() => Some("fatto".into()),
+            State::Done(Outcome::Nothing) => Some(tr("nessun riscontro").into()),
+            State::Done(_) if self.starts.is_empty() => Some(tr("fatto").into()),
             State::Done(_) => None,
         }
     }
@@ -164,13 +166,13 @@ impl Group {
                 let shared = m.s.shared.clone();
                 let full = m.s.screen.lock().mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN);
                 let state = match shared.status() {
-                    Status::Open if full => State::Failed("Occupata da un programma a tutto schermo".into()),
+                    Status::Open if full => State::Failed(tr("Occupata da un programma a tutto schermo").into()),
                     Status::Open => {
                         shared.run(&m.s.screen, command);
                         State::Running
                     }
-                    Status::Connecting => State::Failed("Non ancora connessa".into()),
-                    Status::Closed(_) => State::Failed("Sessione chiusa".into()),
+                    Status::Connecting => State::Failed(tr("Non ancora connessa").into()),
+                    Status::Closed(_) => State::Failed(tr("Sessione chiusa").into()),
                 };
                 Machine { tab: m.tab, name: m.name.clone(), state, text: String::new(), starts: vec![], errors: vec![], shared }
             })
@@ -201,13 +203,13 @@ impl Group {
                 (s, text)
             });
             let Some((step, text)) = step else {
-                m.state = State::Failed("Interrotta da un altro comando".into());
+                m.state = State::Failed(tr("Interrotta da un altro comando").into());
                 continue;
             };
             m.set(text);
             m.state = match step {
                 Step::Done => State::Done(capture::judge(&run.command, &m.text)),
-                _ if closed => State::Failed("La sessione si è chiusa durante il comando".into()),
+                _ if closed => State::Failed(tr("La sessione si è chiusa durante il comando").into()),
                 Step::Waiting(w) => State::Waiting(w),
                 Step::Pager => {
                     m.shared.input(*b" ");
@@ -247,7 +249,7 @@ impl Group {
         if let Some(run) = self.runs.last_mut() {
             for m in run.machines.iter_mut().filter(|m| m.busy()) {
                 m.shared.end_capture();
-                m.state = State::Failed("Non più seguita da qui: il comando può essere ancora in corso".into());
+                m.state = State::Failed(tr("Non più seguita da qui: il comando può essere ancora in corso").into());
             }
         }
     }
@@ -269,7 +271,7 @@ impl Group {
             ui.horizontal(|ui| {
                 // Nella griglia il nome è già nella testata del riquadro.
                 if !k.grid && !narrow {
-                    ui.label(RichText::new(if self.name.is_empty() { "Tutte" } else { &self.name }).size(12.5).strong());
+                    ui.label(RichText::new(if self.name.is_empty() { tr("Tutte") } else { &self.name }).size(12.5).strong());
                 }
                 self.who(ui, p, members, &mut out);
                 let hit = self.runs.last().map_or(0, |r| tally(r)[0]);
@@ -278,9 +280,9 @@ impl Group {
                 let all = [Filter::Useful, Filter::All, Filter::Errors];
                 let mut at = all.iter().position(|f| *f == self.filter).unwrap_or(0);
                 let items = [
-                    (count("Riscontri", hit), "Solo le macchine che hanno trovato qualcosa"),
-                    ("Tutte".into(), "Le risposte di tutte le macchine"),
-                    (count("Errori", bad), "Solo le righe di errore"),
+                    (count(tr("Riscontri"), hit), tr("Solo le macchine che hanno trovato qualcosa")),
+                    (tr("Tutte").into(), tr("Le risposte di tutte le macchine")),
+                    (count(tr("Errori"), bad), tr("Solo le righe di errore")),
                 ];
                 duck::segments(ui, p, &items, &mut at);
                 self.filter = all[at];
@@ -291,10 +293,10 @@ impl Group {
                         self.links(ui, k, members, unopened, &mut out);
                     }
                     if self.busy() {
-                        if duck::small(ui, "Lascia").on_hover_text("Smette di aspettare senza interrompere il comando").clicked() {
+                        if duck::small(ui, tr("Lascia")).on_hover_text(tr("Smette di aspettare senza interrompere il comando")).clicked() {
                             self.abandon();
                         }
-                        if duck::small(ui, "Ctrl+C").on_hover_text("Interrompe il comando sulle macchine non ancora finite").clicked() {
+                        if duck::small(ui, "Ctrl+C").on_hover_text(tr("Interrompe il comando sulle macchine non ancora finite")).clicked() {
                             self.interrupt();
                         }
                     }
@@ -317,9 +319,9 @@ impl Group {
             ui.horizontal(|ui| {
                 let secret = waiting.iter().any(|w| ["passw", "passphrase", "pin"].iter().any(|k| w.to_lowercase().contains(k)));
                 let hint = if !waiting.is_empty() {
-                    format!("Rispondi a chi aspetta ({}): {}", waiting.len(), waiting[0])
+                    tf!("Rispondi a chi aspetta ({}): {}", waiting.len(), waiting[0])
                 } else if busy {
-                    "In corso: quello che scrivi va alle macchine non ancora finite".into()
+                    tr("In corso: quello che scrivi va alle macchine non ancora finite").into()
                 } else {
                     String::new()
                 };
@@ -327,7 +329,7 @@ impl Group {
                 let edit = TextEdit::singleline(&mut self.input).hint_text(RichText::new(hint).font(font.clone())).password(secret).desired_width(f32::INFINITY);
                 let o = edit.frame(Frame::NONE).margin(Margin::ZERO).font(font.clone()).text_color(rgb(k.scheme.fg)).show(ui);
                 let r = o.response.response.clone();
-                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Comando per tutte le macchine"));
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Comando per tutte le macchine")));
                 if k.suggest && !busy {
                     self.suggest(ui, k, &o, &r);
                 }
@@ -373,8 +375,8 @@ impl Group {
             if members.is_empty() && unopened == 0 {
                 ui.add_space(30.0);
                 ui.vertical_centered(|ui| {
-                    ui.label("Nessuna sessione aperta in questo gruppo.");
-                    duck::caption(ui, p, "Apri il gruppo dal menu Gruppi, oppure fai clic destro sulla linguetta di una sessione per aggiungerla.");
+                    ui.label(tr("Nessuna sessione aperta in questo gruppo."));
+                    duck::caption(ui, p, tr("Apri il gruppo dal menu Gruppi, oppure fai clic destro sulla linguetta di una sessione per aggiungerla."));
                 });
             }
             self.console(ui, k, &mut out);
@@ -385,11 +387,11 @@ impl Group {
     /// A quante macchine va il comando; aprendolo si scelgono una per una.
     fn who(&mut self, ui: &mut Ui, p: &Palette, members: &[Member], out: &mut Option<Ask>) {
         let state = |m: &Member| match m.s.shared.status() {
-            _ if m.asking => (p.accent, "aspetta una risposta"),
-            Status::Open => (p.green, "connessa"),
-            Status::Connecting => (p.accent, "in connessione"),
-            Status::Closed(None) => (p.label_3, "scollegata"),
-            Status::Closed(Some(_)) => (p.red, "caduta"),
+            _ if m.asking => (p.accent, tr("aspetta una risposta")),
+            Status::Open => (p.green, tr("connessa")),
+            Status::Connecting => (p.accent, tr("in connessione")),
+            Status::Closed(None) => (p.label_3, tr("scollegata")),
+            Status::Closed(Some(_)) => (p.red, tr("caduta")),
         };
         let on = members.iter().filter(|m| !self.off.contains(&m.tab)).count();
         // Il punto dice il peggio: una caduta si vede senza aprire l'elenco.
@@ -406,12 +408,12 @@ impl Group {
                     ui.horizontal(|ui| {
                         let mut on = !self.off.contains(&m.tab);
                         let (tone, tip) = state(m);
-                        if ui.checkbox(&mut on, &m.name).on_hover_text("Riceve i comandi").changed() && !self.off.remove(&m.tab) {
+                        if ui.checkbox(&mut on, &m.name).on_hover_text(tr("Riceve i comandi")).changed() && !self.off.remove(&m.tab) {
                             self.off.insert(m.tab);
                         }
                         ui.label(RichText::new(tip).size(11.0).color(tone));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if duck::small(ui, "Vai").on_hover_text("Apre la sua console").clicked() {
+                            if duck::small(ui, tr("Vai")).on_hover_text(tr("Apre la sua console")).clicked() {
                                 *out = Some(Ask::Go(m.tab));
                                 ui.close();
                             }
@@ -421,24 +423,24 @@ impl Group {
             });
         });
         duck::mark(ui, r.rect.left_center() + egui::vec2(12.0, 0.0), 6.0, worst);
-        r.on_hover_text("Le macchine che ricevono il comando");
+        r.on_hover_text(tr("Le macchine che ricevono il comando"));
     }
 
     fn links(&self, ui: &mut Ui, k: &Look, members: &[Member], unopened: usize, out: &mut Option<Ask>) {
         let off = members.iter().filter(|m| matches!(m.s.shared.status(), Status::Closed(_))).count();
         let live = members.len() - off;
-        if live > 0 && duck::small(ui, &format!("Disconnetti {live}")).on_hover_text("Chiude i collegamenti; il gruppo e le schede restano").clicked() {
+        if live > 0 && duck::small(ui, &tf!("Disconnetti {}", live)).on_hover_text(tr("Chiude i collegamenti; il gruppo e le schede restano")).clicked() {
             *out = Some(Ask::Disconnect);
         }
         if live + off > 1 {
-            let (l, tip, a) = if k.grid { ("Schede", "Ogni console torna nella sua scheda", Ask::Apart) } else { ("Griglia", "Tutte le console insieme, in questa finestra", Ask::Grid) };
+            let (l, tip, a) = if k.grid { (tr("Schede"), tr("Ogni console torna nella sua scheda"), Ask::Apart) } else { (tr("Griglia"), tr("Tutte le console insieme, in questa finestra"), Ask::Grid) };
             if duck::small(ui, l).on_hover_text(tip).clicked() {
                 *out = Some(a);
             }
         }
         if off + unopened > 0 {
-            let l = if off > 0 { "Ricollega" } else { "Apri" };
-            if duck::small(ui, &format!("{l} {}", off + unopened)).on_hover_text("Collega tutte le macchine del gruppo che non lo sono").clicked() {
+            let l = if off > 0 { tr("Ricollega") } else { tr("Apri") };
+            if duck::small(ui, &format!("{l} {}", off + unopened)).on_hover_text(tr("Collega tutte le macchine del gruppo che non lo sono")).clicked() {
                 *out = Some(Ask::Connect);
             }
         }
@@ -468,7 +470,7 @@ impl Group {
         if let Some(r) = self.runs.last() {
             let at = ui.interact(area.inner_rect, ui.scope_id().with("menu"), egui::Sense::hover());
             duck::context(&at, |ui| {
-                if ui.button("Copia le risposte").clicked() {
+                if ui.button(tr("Copia le risposte")).clicked() {
                     ui.ctx().copy_text(as_text(r));
                 }
             });
@@ -563,7 +565,7 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, f: Fi
     } else if at == n - 2 {
         let [hit, none, bad, run] = tally(r);
         let mut sep = "";
-        for (n, l, c) in [(hit, "con riscontro", rgb(k.scheme.ansi[2])), (none, "senza", dim), (bad, "con errori", rgb(k.scheme.ansi[1])), (run, "in corso", k.p.accent_text)] {
+        for (n, l, c) in [(hit, tr("con riscontro"), rgb(k.scheme.ansi[2])), (none, tr("senza"), dim), (bad, tr("con errori"), rgb(k.scheme.ansi[1])), (run, tr("in corso"), k.p.accent_text)] {
             if n > 0 {
                 put(sep, dim);
                 put(&format!("{n} {l}"), c);
@@ -617,7 +619,7 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, f: Fi
         let w = ui.ctx().fonts_mut(|f| f.glyph_width(font, 'M')) * pad as f32;
         let zone = egui::Rect::from_min_size(line.rect.min, egui::vec2(w, line.rect.height()));
         let name = ui.interact(zone, line.id.with("vai"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        if name.on_hover_text("Vai alla sua console").clicked() {
+        if name.on_hover_text(tr("Vai alla sua console")).clicked() {
             *out = Some(Ask::Go(tab));
         }
     }

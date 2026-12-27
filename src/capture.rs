@@ -220,7 +220,7 @@ impl Capture {
         let skip = out.iter().take_while(|l| l.is_empty()).count();
         let mut s = out.split_off(skip).join("\n");
         if cut {
-            s.insert_str(0, "… (solo le ultime 5000 righe)\n");
+            s.insert_str(0, crate::lang::tr("… (solo le ultime 5000 righe)\n"));
         }
         s
     }

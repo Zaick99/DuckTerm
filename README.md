@@ -36,13 +36,14 @@ For Windows, macOS, Linux and Android.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/panes-dark.png">
-  <img src="assets/readme/panes-light.png" alt="Ten simulated switches in one window, four, three and three, with the common shell of the group below: the filter Errori lists the error lines of all of them, each with the name of its machine, and the prompt stands at the bottom" width="900">
+  <img src="assets/readme/panes-light.png" alt="Ten simulated switches in one window, four, three and three, with the common shell of the group below: the filter Errors lists the error lines of all of them, each with the name of its machine, and the prompt stands at the bottom" width="900">
 </picture>
 
 </div>
 
-> The interface is in Italian. Labels are quoted here exactly as they appear on
-> screen. The pictures are real screenshots, taken on simulated switches.
+> The interface speaks English, Italian, Spanish, French, German and Portuguese. It starts in the
+> language of the system, and **Language**, in the settings, changes it at once. The
+> pictures are real screenshots, taken on simulated switches.
 
 DuckTerm starts from the ideas of [Tabby](https://github.com/Eugeny/tabby),
 rewritten from scratch in Rust with the simplicity of PuTTY: one executable, one
@@ -66,9 +67,9 @@ the first run. The SHA-256 of every file is in `SHA256SUMS.txt`, next to the dow
 
 **It updates itself.** Once a day DuckTerm asks GitHub whether there is a newer version; it sends nothing
 about you or your connections. The new one is downloaded, its SHA-256 checked, and it takes the place of
-the old one when you close the window, or at once with **Aggiorna**. A session is never closed for an
+the old one when you close the window, or at once with **Update**. A session is never closed for an
 update. The `.deb` asks for the administrator password; on Android the button opens the download page.
-**Aggiornamenti automatici**, in the settings, turns it off.
+**Automatic updates**, in the settings, turns it off.
 
 ---
 
@@ -90,16 +91,16 @@ included, and the tabs open a gap: what you see is what you get when you let go.
 | a saved connection | a pane, the bar, another group | it opens there, or changes group |
 
 Holding a tab over another one for half a second opens that one, to drop it inside.
-**Esc** leaves everything as it was. The square in the title enlarges a pane to the whole
+**Esc** leaves everything as it was. A double click on the title of a pane, or its right click, enlarges it to the whole
 window and back. The empty part of the bar moves the window. On a phone, sliding along the bar scrolls it: pull the tab down to move it.
 
 ---
 
 ## Groups
 
-**One command, every machine, only the useful answers.** Give the same **Gruppo** to several
-connections, press **Apri tutte** and type in the common shell. The command runs in the real
-session of each machine, and **Riscontri** shows only the ones that found
+**One command, every machine, only the useful answers.** Give the same **Group** to several
+connections, press **Open all** and type in the common shell. The command runs in the real
+session of each machine, and **Matches** shows only the ones that found
 something: `show mac address-table address 0011.22aa.bbcc` answers with the one switch that
 has it, `find / -name app.conf` with the servers that have the file.
 
@@ -109,18 +110,18 @@ has it, `find / -name app.conf` with the servers that have the file.
 </picture>
 
 - **All the consoles at once.** Opening a group lays its machines out in a grid, ten of them as
-  4 + 3 + 3, with the common shell below; the text shrinks to keep 80 columns. **Schede** gives
-  each console its own tab back, **Griglia** gathers them again.
+  4 + 3 + 3, with the common shell below; the text shrinks to keep 80 columns. **Tabs** gives
+  each console its own tab back, **Grid** gathers them again.
 - **Every line says who wrote it.** The answers are one plain console, with the name of the machine
   in front; a click on the name goes to its session.
-- **Errori** collects the error lines of every machine in one list, Cisco messages of severity
+- **Errors** collects the error lines of every machine in one list, Cisco messages of severity
   0 to 3 included.
 - **It waits for the prompt**, so a long `apt update` shows its state machine by machine, and ends
-  as done or **con errori** when the output says so.
+  as done or **with errors** when the output says so.
 - **Pagers go on by themselves** (`--More--`), and a question such as the `sudo` password is
   answered once for everybody.
 - **Commands that can do damage ask first**: `reload`, `rm -rf`, `write erase` and the like.
-- **Disconnetti** closes the sessions and keeps the tabs; **Ricollega** brings all of them back
+- **Disconnect** closes the sessions and keeps the tabs; **Reconnect** brings all of them back
   with one click. They are new sessions: what was running in the old ones is gone.
 
 ---
@@ -133,7 +134,7 @@ has it, `find / -name app.conf` with the servers that have the file.
 - **Commands complete themselves from what you have already typed**: first on the same machine, then
   in its group, then everywhere. The right arrow, or a click, accepts. Passwords are not
   echoed and so are never recorded; a command that starts with a space is not either.
-- **The fastest shell for this computer** opens by default under **Locale**: `bash` on Linux, `zsh` on macOS,
+- **The fastest shell for this computer** opens by default under **Local**: `bash` on Linux, `zsh` on macOS,
   `cmd` on Windows. The others found on the machine are one menu away.
 - **Files with their icons.** In the shells of this computer the prompt is two lines, the folder in
   small and an orange `❯`, and `ls` draws an icon for every file; `ls` with other options is the
@@ -143,10 +144,10 @@ has it, `find / -name app.conf` with the servers that have the file.
   your servers show theirs too.
 - **The window comes back as you left it**: size, position, maximized or not. On Linux with Wayland the
   position is up to the system.
-- **A drop of water** when a tab opens and when a connection succeeds; the rest is silent, and **Suoni**
+- **A drop of water** when a tab opens and when a connection succeeds; the rest is silent, and **Sounds**
   turns it off. On Linux it needs `pw-play`, `paplay` or `aplay`.
 
-The wheel at the top right opens **Impostazioni**: theme, colours, font, shell, suggestions,
+The wheel at the top right opens **Settings**: theme, colours, font, shell, suggestions,
 groups, copy and paste, and the vault, all in one page.
 
 ---
@@ -160,17 +161,17 @@ groups, copy and paste, and the vault, all in one page.
 
 | | |
 |---|---|
-| **SSH** | password, private key, agent, keyboard-interactive; jump hosts; local, remote and dynamic forwarding; the tab says which key exchange is in use, and **Scambio classico** appears in the bar when it is not post-quantum |
+| **SSH** | password, private key, agent, keyboard-interactive; jump hosts; local, remote and dynamic forwarding; the tab says which key exchange is in use, and **Classic exchange** appears in the bar when it is not post-quantum |
 | **Telnet**, **TCP** | saved user and password, typed once when the device asks; login scripts: wait for a text, send a line |
-| **Seriale** | speed, bits, parity and flow control, saved user and password (not on Android) |
-| **Locale** | a shell of this computer, or any program |
+| **Serial** | speed, bits, parity and flow control, saved user and password (not on Android) |
+| **Local** | a shell of this computer, or any program |
 
-**472 icons** of systems, network brands and applications tell tabs apart at a glance: **Icona** in
+**472 icons** of systems, network brands and applications tell tabs apart at a glance: **Icon** in
 the connection window, or a right click on the tab; groups have
-their own, in **☰ › Gruppi**. **Importa da ~/.ssh/config**, in the
-menu **☰ › Connessioni**, brings in the hosts you already have.
+their own, in **☰ › Groups**. **Import from ~/.ssh/config**, in the
+menu **☰ › Connections**, brings in the hosts you already have.
 
-Any saved connection is also a template: **Copia** fills a new one with its data, and the **+** at the
+Any saved connection is also a template: **Copy** fills a new one with its data, and the **+** at the
 bottom of the list starts from an empty form.
 
 What Tabby has and DuckTerm does not: SFTP, X11 and agent forwarding, Zmodem, plugins,
@@ -192,7 +193,7 @@ HTTP proxies, import of Tabby or PuTTY sessions.
 with a quantum computer. Whoever copies `key.duck` **too** is stopped only by your password and by
 the cost of Argon2id: choose a long one. There is no recovery for a forgotten password.
 
-On the network, SSH proposes `mlkem768x25519-sha256` first; **Altre opzioni** can refuse
+On the network, SSH proposes `mlkem768x25519-sha256` first; **More options** can refuse
 servers without a post-quantum exchange. Telnet and raw TCP are not encrypted at all.
 
 | File | Contents |
@@ -236,6 +237,7 @@ src/group.rs, src/capture.rs   the common shell, and reading an answer up to the
 src/session/                   SSH, Telnet, TCP, serial and local shells
 src/view.rs, src/term.rs       drawing the terminal and its keyboard
 src/session/dress.rs, src/ls.rs the prompt and the file list of the local shells
+src/lang.rs, src/lang.txt       every text of the interface, one block per text, one line per language
 src/tint.rs, src/history.rs    the colours of the text and the commands to suggest
 src/vault.rs                   the encrypted vault
 tests/                         SSH and groups against a real sshd

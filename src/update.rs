@@ -2,6 +2,7 @@
 //! se ne controlla l'impronta e lo si prepara accanto al programma. Il cambio vero è una
 //! rinomina, fatta uscendo o riavviando: una sessione aperta non viene mai interrotta da sola.
 
+use crate::lang::tr;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -93,19 +94,19 @@ fn writable(dir: &Path) -> bool {
 
 fn how() -> How {
     if cfg!(target_os = "android") {
-        return How::ByHand("Su Android si installa dalla pagina di download");
+        return How::ByHand(tr("Su Android si installa dalla pagina di download"));
     }
-    let Some(exe) = exe() else { return How::ByHand("Non si trova il file del programma") };
+    let Some(exe) = exe() else { return How::ByHand(tr("Non si trova il file del programma")) };
     if cfg!(target_os = "macos") {
         let Some(app) = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")) else {
-            return How::ByHand("DuckTerm non è dentro la sua applicazione");
+            return How::ByHand(tr("DuckTerm non è dentro la sua applicazione"));
         };
         if app.starts_with("/Volumes") || app.to_string_lossy().contains("/AppTranslocation/") {
-            return How::ByHand("Sposta DuckTerm nella cartella Applicazioni e riaprilo");
+            return How::ByHand(tr("Sposta DuckTerm nella cartella Applicazioni e riaprilo"));
         }
         return match app.parent().is_some_and(writable) {
             true => How::Bundle(app.into()),
-            false => How::ByHand("Non si può scrivere nella cartella di DuckTerm"),
+            false => How::ByHand(tr("Non si può scrivere nella cartella di DuckTerm")),
         };
     }
     if cfg!(target_os = "linux") && run("dpkg-query", &["-S".as_ref(), exe.as_os_str()]).is_ok() {
@@ -113,7 +114,7 @@ fn how() -> How {
     }
     match exe.parent().is_some_and(writable) {
         true => How::File(exe.clone()),
-        false => How::ByHand("Non si può scrivere nella cartella di DuckTerm"),
+        false => How::ByHand(tr("Non si può scrivere nella cartella di DuckTerm")),
     }
 }
 
@@ -134,7 +135,7 @@ fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<String, String> {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
         let e = String::from_utf8_lossy(&out.stderr);
-        Err(format!("{program}: {}", e.trim().lines().last().unwrap_or("non riuscito")))
+        Err(format!("{program}: {}", e.trim().lines().last().unwrap_or(tr("non riuscito"))))
     }
 }
 
@@ -191,7 +192,7 @@ fn download(a: &ureq::Agent, url: &str, to: &Path, want: &str) -> Result<(), Str
         file.sync_all().map_err(|e| e.to_string())?;
         let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
         if got != want {
-            return Err("l'impronta del file scaricato non corrisponde: non lo installo".into());
+            return Err(tr("l'impronta del file scaricato non corrisponde: non lo installo").into());
         }
         std::fs::rename(&part, to).map_err(|e| e.to_string())
     };
@@ -203,7 +204,7 @@ fn download(a: &ureq::Agent, url: &str, to: &Path, want: &str) -> Result<(), Str
 /// Il nuovo programma deve partire e dire la versione promessa, prima di prendere il posto di questo.
 fn speaks(program: &Path, v: Version) -> Result<(), String> {
     let said = run(&program.to_string_lossy(), &["-V".as_ref()])?;
-    if said.trim() == format!("DuckTerm {v}") { Ok(()) } else { Err("il file scaricato non è la versione attesa".into()) }
+    if said.trim() == format!("DuckTerm {v}") { Ok(()) } else { Err(tr("il file scaricato non è la versione attesa").into()) }
 }
 
 /// Mette la versione nuova accanto a quella in uso, sullo stesso disco: resterà solo da rinominare.
@@ -284,7 +285,7 @@ pub fn restart(how: &How) {
 fn look(from: &Source, how: How, mine: Version, dir: &Path, tell: &dyn Fn(State)) -> Result<State, String> {
     let a = agent(from.https);
     let json: serde_json::Value = serde_json::from_str(&text(&a, &from.latest)?).map_err(|e| e.to_string())?;
-    let v = json["tag_name"].as_str().and_then(Version::parse).ok_or("risposta di GitHub non riconosciuta")?;
+    let v = json["tag_name"].as_str().and_then(Version::parse).ok_or(tr("risposta di GitHub non riconosciuta"))?;
     if v <= mine {
         return Ok(State::Latest);
     }
@@ -295,7 +296,7 @@ fn look(from: &Source, how: How, mine: Version, dir: &Path, tell: &dyn Fn(State)
     };
     tell(State::Downloading(v));
     let base = format!("{}/v{v}", from.files);
-    let want = expected(&text(&a, &format!("{base}/SHA256SUMS.txt"))?, &name).ok_or("manca l'impronta del file")?;
+    let want = expected(&text(&a, &format!("{base}/SHA256SUMS.txt"))?, &name).ok_or(tr("manca l'impronta del file"))?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let got = dir.join(&name);
     download(&a, &format!("{base}/{name}"), &got, &want)?;

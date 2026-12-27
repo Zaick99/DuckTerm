@@ -1,8 +1,12 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use duckterm::lang::{self, tr};
 use duckterm::model::{Kind, Profile};
+use duckterm::tf;
 
-const HELP: &str = "DuckTerm [destinazione]
+fn help() -> &'static str {
+    tr(
+        "DuckTerm [destinazione]
 
   utente@host[:porta]      SSH
   ssh://utente@host:porta  SSH
@@ -11,7 +15,9 @@ const HELP: &str = "DuckTerm [destinazione]
   -l, --local [comando]    shell locale
   -V, --version            versione
 
-Senza argomenti apre la finestra di connessione.";
+Senza argomenti apre la finestra di connessione.",
+    )
+}
 
 fn parse(args: &[String]) -> Result<Option<Profile>, String> {
     let Some(first) = args.first() else { return Ok(None) };
@@ -22,12 +28,12 @@ fn parse(args: &[String]) -> Result<Option<Profile>, String> {
         Some(("ssh", r)) => (Kind::Ssh, r),
         Some(("telnet", r)) => (Kind::Telnet, r),
         Some(("tcp", r)) => (Kind::Raw, r),
-        Some((s, _)) => return Err(format!("Protocollo sconosciuto: {s}")),
-        None if first.starts_with('-') => return Err(format!("Opzione sconosciuta: {first}")),
+        Some((s, _)) => return Err(tf!("Protocollo sconosciuto: {}", s)),
+        None if first.starts_with('-') => return Err(tf!("Opzione sconosciuta: {}", first)),
         None => (Kind::Ssh, first.as_str()),
     };
     let rest = rest.trim_end_matches('/');
-    let mut p = Profile::parse_target(rest).ok_or_else(|| format!("Destinazione non valida: {rest}"))?;
+    let mut p = Profile::parse_target(rest).ok_or_else(|| tf!("Destinazione non valida: {}", rest))?;
     let explicit = rest.rsplit(['@', ']']).next().is_some_and(|t| t.matches(':').count() == 1);
     if !explicit {
         p.port = kind.default_port();
@@ -43,7 +49,8 @@ fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("-h" | "--help") => {
-            println!("{HELP}");
+            lang::set(&duckterm::store::load_settings().language);
+            println!("{}", help());
             return Ok(());
         }
         Some("-V" | "--version") => {
@@ -53,8 +60,9 @@ fn main() -> eframe::Result {
         Some("--ls") => std::process::exit(duckterm::ls::run(&args[1..])),
         _ => {}
     }
+    lang::set(&duckterm::store::load_settings().language);
     let open = parse(&args).unwrap_or_else(|e| {
-        eprintln!("{e}\n\n{HELP}");
+        eprintln!("{e}\n\n{}", help());
         std::process::exit(2);
     });
     duckterm::run(duckterm::app::options(), open)

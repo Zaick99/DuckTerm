@@ -10,6 +10,7 @@ mod glyphs;
 pub mod group;
 mod history;
 pub mod keys;
+pub mod lang;
 mod layout;
 pub mod ls;
 pub mod model;

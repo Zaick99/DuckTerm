@@ -61,6 +61,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- In a narrow pane, the first half of a long prompt no longer ends up in the answers of the common shell.
 - In a narrow pane, a folder path too long for one row was drawn in two sizes.
 
 ## [0.3.9] - 2026-12-27

@@ -23,6 +23,8 @@ pub struct Capture {
     term: Term<VoidListener>,
     parser: Processor<StdSyncHandler>,
     prompt: String,
+    /// La riga piena sopra al prompt: bash, se è lungo, lo spezza con un a capo vero.
+    pub above: String,
     last: Instant,
 }
 
@@ -82,6 +84,19 @@ pub fn cursor_line<T>(t: &Term<T>) -> String {
     s
 }
 
+/// La riga sopra a `cursor_line`, se arriva fino al bordo.
+pub fn full_above<T>(t: &Term<T>) -> String {
+    let mut l = t.grid().cursor.point.line;
+    while l > t.topmost_line() && wraps(t, l - 1) {
+        l -= 1;
+    }
+    let mut s = String::new();
+    if l > t.topmost_line() && t.grid()[l - 1_i32][t.last_column()].c != ' ' {
+        push(t, l - 1_i32, t.columns(), &mut s);
+    }
+    s
+}
+
 fn wraps<T>(t: &Term<T>, l: Line) -> bool {
     t.grid()[l][t.last_column()].flags.contains(Flags::WRAPLINE)
 }
@@ -105,6 +120,7 @@ impl Capture {
             term: Term::new(Config { scrolling_history: HISTORY, ..Default::default() }, &size, VoidListener),
             parser: Processor::new(),
             prompt,
+            above: String::new(),
             last: Instant::now(),
         };
         let p = c.prompt.clone();
@@ -209,6 +225,11 @@ impl Capture {
         }
         if done {
             out.pop();
+            // La prima metà di un prompt spezzato comincia come prima: `utente@host`.
+            let start = |s: &str| s.chars().take(4).collect::<String>();
+            if !self.above.is_empty() && out.last().is_some_and(|l| l.chars().count() >= t.columns() && start(l) == start(&self.above)) {
+                out.pop();
+            }
             // Un prompt di due righe: sopra a `❯` c'è il percorso, preceduto da una riga vuota.
             if self.prompt.trim() == "❯" && out.len() > 1 && out[out.len() - 2].is_empty() {
                 out.pop();
@@ -419,6 +440,16 @@ mod tests {
         let cd = cap("u@h:~$ ", 80, "cd /etc\r\nu@h:/etc$ ");
         assert_eq!((cd.step_after(ms(100)), cd.step_after(ms(1300))), (Step::Running, Step::Done));
         assert_eq!(cd.text(true), "");
+    }
+
+    #[test]
+    fn a_prompt_longer_than_the_window_is_not_an_answer() {
+        let mut t = Term::new(Config::default(), &Size { cols: 12, rows: 6 }, VoidListener);
+        Processor::<StdSyncHandler>::new().advance(&mut t, b"u@h:/var/log\r\n/apt# ");
+        assert_eq!((cursor_line(&t).as_str(), full_above(&t).as_str()), ("/apt# ", "u@h:/var/log"));
+        let mut c = cap(&cursor_line(&t), 12, "ls\r\nterm.log.xyz\r\nu@h:/var/log\r\n/apt# ");
+        c.above = full_above(&t);
+        assert_eq!(c.text(true), "term.log.xyz");
     }
 
     #[test]

@@ -18,7 +18,7 @@ use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle, Processor, StdSync
 use eframe::egui;
 use tokio::sync::oneshot;
 
-use crate::capture::{Capture, cursor_line};
+use crate::capture::{Capture, cursor_line, full_above};
 use crate::files::{Move, Remote};
 use crate::journal::Journal;
 use crate::schemes::Scheme;
@@ -260,8 +260,13 @@ impl Shared {
     }
     /// Invia un comando catturandone la risposta. Va chiamata senza tenere bloccato `screen`.
     pub fn run(&self, screen: &Screen, command: &str) {
-        let prompt = cursor_line(&*screen.lock());
-        *lock(&self.capture) = Some(Capture::new(prompt, self.size().num_cols.into()));
+        let (prompt, above) = {
+            let t = screen.lock();
+            (cursor_line(&t), full_above(&t))
+        };
+        let mut c = Capture::new(prompt, self.size().num_cols.into());
+        c.above = above;
+        *lock(&self.capture) = Some(c);
         self.capturing.store(true, Ordering::Release);
         self.input(format!("{command}\r"));
     }

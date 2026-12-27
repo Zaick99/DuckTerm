@@ -10,7 +10,7 @@ use alacritty_terminal::tty::{self, ChildEvent, EventedPty, EventedReadWrite, Pt
 use polling::{Event, PollMode, Poller};
 
 use crate::model::Profile;
-use crate::term::{Cmd, Proxy, Screen, Shared, Sink, Status};
+use crate::term::{Cmd, Guard, Proxy, Screen, Shared, Sink, Status};
 
 pub fn start(p: &Profile, screen: Screen, mut sink: Sink) {
     let shared = sink.shared.clone();
@@ -73,7 +73,7 @@ fn spawn(
     {
         *crate::term::lock(&proxy.0.pid) = Some(pty.child().id());
     }
-    let pty = Tap { pty, shared: proxy.0.clone() };
+    let pty = Tap { pty, shared: proxy.0.clone(), guard: Guard::default() };
     let l = EventLoop::new(screen, proxy, pty, true, false).map_err(|e| e.to_string())?;
     let tx = l.channel();
     l.spawn();
@@ -84,13 +84,20 @@ fn spawn(
 struct Tap {
     pty: Pty,
     shared: Arc<Shared>,
+    guard: Guard,
 }
 
 impl Read for Tap {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.pty.reader().read(buf)?;
-        self.shared.tap(&buf[..n]);
-        Ok(n)
+        loop {
+            let got = self.pty.reader().read(buf)?;
+            let n = self.guard.pass(&mut buf[..got]);
+            // Zero vorrebbe dire che la shell è finita.
+            if n > 0 || got == 0 {
+                self.shared.tap(&buf[..n]);
+                return Ok(n);
+            }
+        }
     }
 }
 

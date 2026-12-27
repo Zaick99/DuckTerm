@@ -14,6 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   picture, at the top and in the list on the left; the keys are drawn as keys, and small drawings show what a switch does.
 - **The vault and update pages say how things stand**: on disk and in memory, what the vault protects and what it does not,
   which version is ready, how an update is checked and installed.
+- **The name DuckTerm** has the letters of its logo on the unlock and on the information page.
 - **The machines of the common shell** line up in columns, with their state on the left.
 
 ### Added
@@ -25,10 +26,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original goes only once the copy is complete, and only if it has not changed meanwhile.
 - **`clear` erases, `clean` scrolls up.** In every console, the common one included, `clear` leaves nothing behind, not even
   above; `clean` empties the screen and keeps what was there one scroll away. With `all`, from the common shell, on every machine.
+- **The vault can lock by itself** after 5 to 60 minutes without touching DuckTerm: **Settings › Vault**.
 - **Right click on a name printed by `ls`** and choose **Download**: the file, or the folder with all its content, goes to your
   downloads folder. With several names selected it takes them all. Elsewhere the right click pastes as before.
 - **Drop a console onto another one and they become a group**, with its common shell already below. When only one console is
   left, the common shell goes away and that console takes the whole tab.
+
+### Security
+
+- **Changing the password changes the keys too.** Someone holding an old copy of `key.duck` and the old password no longer opens
+  what you save afterwards.
+- **A vault, a history or a list of tabs made by others is refused**, even by someone who can write in the data folder.
+- **Your vault moves to the new format the first time you open it.** DuckTerm 0.3.9 and earlier cannot open it after that.
+- Ctrl+Z after locking the vault no longer brings the password back into its box.
+- A password typed in the common shell while `sudo` stops waiting is thrown away: it used to become a command. It goes only to the
+  machines that are asking for one.
+- A server can no longer write the title of its login window: it could imitate the request for the vault password.
+- The text of consoles saved before the vault existed is encrypted as soon as there is one.
+- Pasting a single line copied with its line break no longer runs it: it waits for Enter.
+- Login scripts stop waiting after three minutes, so a saved secret is not sent hours later to a text that looks like a request.
+- A terminal title or clipboard sequence that never ends no longer fills the memory.
+- The `.deb` is checked again by the administrator's process, on its own copy, before it is installed.
+- On Windows, file names dropped into PowerShell or Git Bash are quoted so that nothing in them runs, and system programs and
+  libraries are taken only from the Windows folder.
+- Session logs and the data folder can be read only by you.
 
 ### Fixed
 

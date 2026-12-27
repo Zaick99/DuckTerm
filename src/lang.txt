@@ -418,12 +418,12 @@ Changer le mot de passe
 Passwort ändern
 Alterar senha
 
-Le copie vecchie di key.duck restano apribili con la password di prima.
-Old copies of key.duck still open with the previous password.
-Las copias antiguas de key.duck siguen abriéndose con la contraseña anterior.
-Les anciennes copies de key.duck s'ouvrent toujours avec l'ancien mot de passe.
-Alte Kopien von key.duck lassen sich weiter mit dem bisherigen Passwort öffnen.
-As cópias antigas de key.duck continuam abrindo com a senha anterior.
+La password di prima non aprirà ciò che salvi da adesso. Le copie già fatte della cassaforte restano apribili con quella.
+The old password will not open what you save from now on. Copies of the vault made earlier can still be opened with it.
+La contraseña anterior no abrirá lo que guardes a partir de ahora. Las copias ya hechas de la caja fuerte se siguen abriendo con ella.
+L'ancien mot de passe n'ouvrira pas ce que vous enregistrez désormais. Les copies du coffre déjà faites s'ouvrent encore avec lui.
+Das alte Passwort öffnet nichts, was du ab jetzt speicherst. Frühere Kopien des Tresors lassen sich damit weiter öffnen.
+A senha anterior não abrirá o que guardar a partir de agora. As cópias do cofre já feitas continuam a abrir com ela.
 
 Cambia
 Change
@@ -3868,3 +3868,45 @@ Copiado, mas o original ficou: {}
 « {} » a changé entre-temps
 „{}“ wurde inzwischen geändert
 «{}» mudou entretanto
+
+La password è stata cambiata da un'altra finestra: chiudi la cassaforte e riaprila
+The password was changed from another window: lock the vault and open it again
+La contraseña se cambió desde otra ventana: cierra la caja fuerte y vuelve a abrirla
+Le mot de passe a été changé depuis une autre fenêtre : fermez le coffre et rouvrez-le
+Das Passwort wurde in einem anderen Fenster geändert: Tresor schließen und erneut öffnen
+A senha foi alterada noutra janela: feche o cofre e volte a abri-lo
+
+Il server scrive:
+The server says:
+El servidor dice:
+Le serveur écrit :
+Der Server schreibt:
+O servidor diz:
+
+Chiudi da sola
+Lock by itself
+Cerrar sola
+Verrouiller d'elle-même
+Von selbst sperren
+Fechar sozinho
+
+Dopo un po' che non tocchi DuckTerm. Le sessioni aperte restano collegate.
+After a while without touching DuckTerm. Open sessions stay connected.
+Tras un rato sin tocar DuckTerm. Las sesiones abiertas siguen conectadas.
+Après un moment sans toucher à DuckTerm. Les sessions ouvertes restent connectées.
+Nach einer Weile ohne Eingabe in DuckTerm. Offene Sitzungen bleiben verbunden.
+Depois de algum tempo sem tocar no DuckTerm. As sessões abertas continuam ligadas.
+
+Mai
+Never
+Nunca
+Jamais
+Nie
+Nunca
+
+{} minuti
+{} minutes
+{} minutos
+{} minutes
+{} Minuten
+{} minutos

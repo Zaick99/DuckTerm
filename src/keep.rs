@@ -92,6 +92,8 @@ enum Job {
     Text(Screen, Log, Option<Arc<Lid>>),
     Tabs(Vec<u8>, usize, Option<Arc<Lid>>),
     Forget(Option<Log>),
+    /// I testi scritti in chiaro prima che ci fosse una cassaforte.
+    Seal(Arc<Lid>),
     Done(Sender<()>),
 }
 
@@ -143,6 +145,13 @@ impl Keeper {
             }
         }
         Some(Self { _alone: alone, lid: Lid::load(store::dir()).map(Arc::new), jobs })
+    }
+
+    /// La cassaforte si è aperta, o è appena nata.
+    pub fn open(&mut self, lid: Lid) {
+        let lid = Arc::new(lid);
+        self.lid = Some(lid.clone());
+        let _ = self.jobs.send(Job::Seal(lid));
     }
 
     /// Aspetta che ciò che si è chiesto sia sul disco.
@@ -208,10 +217,10 @@ impl Keeper {
 
     /// Le schede dell'ultima volta. A cassaforte chiusa si sa solo quante connessioni aspettano.
     pub fn tabs(vault: Option<&Vault>) -> Option<Saved> {
-        let sealed = std::fs::read(store::dir().join("tabs.duck")).ok();
-        match (sealed, vault) {
-            (Some(raw), Some(v)) => serde_json::from_slice(&v.unseal(&raw)?).ok(),
-            _ => serde_json::from_slice(&std::fs::read(store::dir().join("tabs.json")).ok()?).ok(),
+        match vault {
+            // Quelle in chiaro le può aver scritte chiunque.
+            Some(v) => serde_json::from_slice(&v.unseal_tabs(&std::fs::read(store::dir().join("tabs.duck")).ok()?)?).ok(),
+            None => serde_json::from_slice(&std::fs::read(store::dir().join("tabs.json")).ok()?).ok(),
         }
     }
 
@@ -227,7 +236,30 @@ fn fresh() -> String {
 }
 
 fn work(j: Job) {
+    // Con un'altra password adesso c'è un'altra chiave: chiuso con questa non lo aprirebbe nessuno.
+    let stale = match &j {
+        Job::Text(_, _, l) | Job::Tabs(_, _, l) => l.as_ref().is_some_and(|l| !l.fits(store::dir())),
+        _ => false,
+    };
+    if stale {
+        return;
+    }
     match j {
+        Job::Seal(l) => {
+            for (path, ..) in files().into_iter().filter(|f| f.0.extension().is_some_and(|x| x == "txt")) {
+                let to = path.with_extension("duck");
+                let when = std::fs::metadata(&path).and_then(|m| m.modified());
+                if !to.exists() {
+                    if !std::fs::read(&path).is_ok_and(|b| l.seal(&b).is_ok_and(|r| write_atomic(&to, &r).is_ok())) {
+                        continue;
+                    }
+                    if let Ok(t) = when {
+                        let _ = std::fs::OpenOptions::new().write(true).open(&to).and_then(|f| f.set_modified(t));
+                    }
+                }
+                let _ = std::fs::remove_file(path);
+            }
+        }
         Job::Text(screen, log, lid) => {
             let Some(text) = dump(&screen.lock()) else { return };
             let name = |ext| dir().join(format!("{}-{}.{}.{ext}", log.conn, log.id, log.part));
@@ -251,7 +283,7 @@ fn work(j: Job) {
             let (plain, sealed) = (store::dir().join("tabs.json"), store::dir().join("tabs.duck"));
             match lid {
                 Some(l) => {
-                    let Ok(raw) = l.seal(&b) else { return };
+                    let Ok(raw) = l.seal_tabs(&b) else { return };
                     let _ = write_atomic(&sealed, &raw);
                     let _ = write_atomic(&plain, format!("{{\"waiting\":{waiting}}}").as_bytes());
                 }

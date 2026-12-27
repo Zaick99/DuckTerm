@@ -298,7 +298,7 @@ fn group_runs_everywhere_and_sorts_the_answers() {
             g.poll();
             let waiting = g.runs.last().unwrap().machines.iter().filter(|m| matches!(m.state, State::Waiting(_))).count();
             if let Some(a) = answer.filter(|_| waiting == 3 && !answered) {
-                g.reply(a);
+                g.reply(a, false);
                 answered = true;
             }
             assert!(Instant::now() < end, "{cmd}: {}", screen(&all[0]));

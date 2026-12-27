@@ -292,6 +292,8 @@ pub struct Settings {
     pub reopen: bool,
     /// Il testo delle console resta da una volta all'altra, fino a `clear`.
     pub recall: bool,
+    /// Dopo quanti minuti senza toccare niente la cassaforte si chiude. Zero: mai.
+    pub lock_after: u32,
     /// Quanto è largo il cassetto dei file.
     pub drawer: f32,
 }
@@ -318,6 +320,7 @@ impl Default for Settings {
             revive: true,
             reopen: true,
             recall: true,
+            lock_after: 0,
             drawer: 280.0,
         }
     }

@@ -166,11 +166,17 @@ What Tabby has and DuckTerm does not: X11 forwarding, Zmodem, plugins and HTTP p
 |---|---|
 | password → key | Argon2id |
 | vault key | ML-KEM-1024 **and** X25519, a new exchange at every save |
-| contents | XChaCha20-Poly1305, which also reveals any change |
+| contents | XChaCha20-Poly1305, which also reveals any change, with a secret of the vault: a file made by others is refused |
 
 **What post-quantum means here.** Whoever copies `vault.duck` alone cannot open it, today or
 with a quantum computer. Whoever copies `key.duck` **too** is stopped only by your password and by
 the cost of Argon2id: choose a long one. There is no recovery for a forgotten password.
+
+**Changing the password** makes new keys and encrypts everything again: the old password opens only the copies made before.
+**What it cannot tell** is an old copy of all the files put back together: it opens as it was that day. The text of the consoles
+is the one thing sealed without that secret, because it is saved while the vault is locked too.
+
+**Lock by itself**, in **Settings › Vault**, closes it after a while without touching DuckTerm. The open sessions stay connected.
 
 On the network, SSH proposes `mlkem768x25519-sha256` first; **More options** can refuse
 servers without a post-quantum exchange. Telnet and raw TCP are not encrypted at all.

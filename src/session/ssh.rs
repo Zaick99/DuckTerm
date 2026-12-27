@@ -401,15 +401,27 @@ impl Attempt<'_> {
                         // Una sola domanda nascosta è la password: PAM la chiede così.
                         vec![pw]
                     } else {
-                        let title = if name.is_empty() { tf!("Accesso a {}", self.p.host) } else { name };
-                        let fields = prompts.into_iter().map(|q| (q.prompt.trim().to_string(), q.echo)).collect();
-                        shared.ask(title, instructions, fields, tr("Continua"), false).await.ok_or(tr("Accesso annullato"))?
+                        // Il titolo è nostro: un server potrebbe imitare la richiesta della password maestra.
+                        let title = tf!("Accesso a {}", self.p.host);
+                        let said = plain(&format!("{name}\n{instructions}"), 500);
+                        let text = if said.is_empty() { said } else { format!("{}\n{said}", tr("Il server scrive:")) };
+                        let fields = prompts.into_iter().map(|q| (plain(&q.prompt, 120), q.echo)).collect();
+                        shared.ask(title, text, fields, tr("Continua"), false).await.ok_or(tr("Accesso annullato"))?
                     };
                     r = self.h.authenticate_keyboard_interactive_respond(answers).await.map_err(self.err())?;
                 }
             }
         }
     }
+}
+
+/// Un testo del server, senza caratteri di controllo e senza che possa riempire lo schermo.
+fn plain(s: &str, most: usize) -> String {
+    let invisible = |c: char| c.is_control() && c != '\n' || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let lines: Vec<String> = s.lines().map(|l| l.chars().filter(|c| !invisible(*c)).collect::<String>().trim().to_string()).filter(|l| !l.is_empty()).take(12).collect();
+    let all = lines.join("\n");
+    let cut: String = all.chars().take(most).collect();
+    if cut.len() < all.len() { cut + "…" } else { cut }
 }
 
 async fn authenticate(h: &mut Handle<Client>, p: &Profile, sink: &mut Sink) -> Result<(), String> {

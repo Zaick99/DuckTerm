@@ -83,8 +83,8 @@ impl App {
                 duck::caption(ui, p, &tf!("Tornano anche le connessioni rimaste aperte: {}", n));
             }
             ui.add_space(10.0);
-            let field = TextEdit::singleline(&mut self.unlock).password(true).hint_text(tr("Password")).desired_width(260.0).margin(Margin::symmetric(10, 8));
-            let r = ui.add(field);
+            let field = TextEdit::singleline(&mut self.unlock).hint_text(tr("Password")).desired_width(260.0).margin(Margin::symmetric(10, 8));
+            let r = duck::secret(ui, field);
             if grab {
                 r.request_focus();
             }
@@ -172,7 +172,7 @@ impl App {
     /// Un campo solo: filtra mentre si scrive, e Invio apre la prima trovata, o l'host scritto.
     fn ask_bar(&mut self, ui: &mut Ui, grab: bool, deed: &mut Option<Deed>) {
         let field = TextEdit::singleline(&mut self.quick).hint_text(tr("Cerca, o scrivi utente@host")).desired_width(f32::INFINITY).margin(Margin::symmetric(10, 8));
-        let r = ui.add(field);
+        let r = duck::secret(ui, field);
         if grab && !duck::PHONE {
             r.request_focus();
         }

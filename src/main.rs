@@ -65,6 +65,7 @@ fn main() -> eframe::Result {
         eprintln!("{e}\n\n{}", help());
         std::process::exit(2);
     });
+    duckterm::store::private();
     duckterm::run(duckterm::app::options(), open)
 }
 

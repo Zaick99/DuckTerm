@@ -28,7 +28,7 @@ fn putty() -> Vec<Profile> {
     use std::os::windows::process::CommandExt;
     const NO_WINDOW: u32 = 0x0800_0000;
     let key = r"HKCU\Software\SimonTatham\PuTTY\Sessions";
-    let out = std::process::Command::new("reg").args(["query", key, "/s"]).creation_flags(NO_WINDOW).output();
+    let out = std::process::Command::new(crate::files::system(r"System32\reg.exe")).args(["query", key, "/s"]).creation_flags(NO_WINDOW).output();
     out.map(|o| registry(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default().into_iter().filter_map(|(n, k)| session(&n, &k)).collect()
 }
 

@@ -156,6 +156,10 @@ pub struct Group {
     off: HashSet<u64>,
     /// L'ultimo comando dato, da ricordare.
     pub ran: Option<String>,
+    /// La riga sta raccogliendo una password.
+    secret: bool,
+    /// Da quando non si ascolta ciò che si scrive.
+    deaf: Option<Instant>,
 }
 
 pub enum Ask {
@@ -181,6 +185,14 @@ pub struct Look<'a> {
     pub suggest: bool,
     /// Le console del gruppo sono già tutte in questa finestra.
     pub grid: bool,
+}
+
+const QUIET: std::time::Duration = std::time::Duration::from_millis(900);
+
+/// Chiede qualcosa che non si deve vedere.
+fn hides(prompt: &str) -> bool {
+    let w = prompt.to_lowercase();
+    ["passw", "passphrase", "pin"].iter().any(|k| w.contains(k))
 }
 
 impl Group {
@@ -268,9 +280,10 @@ impl Group {
     }
 
     /// Una riga alle sole macchine ancora in corso: la password di sudo, una conferma.
-    pub fn reply(&mut self, text: &str) {
+    /// `secret`: solo a quelle che stanno chiedendo una password.
+    pub fn reply(&mut self, text: &str, secret: bool) {
         let Some(run) = self.runs.last_mut() else { return };
-        for m in run.machines.iter_mut().filter(|m| m.busy()) {
+        for m in run.machines.iter_mut().filter(|m| m.busy() && (!secret || matches!(&m.state, State::Waiting(w) if hides(w)))) {
             m.shared.with_capture(|c| c.touch());
             m.shared.input(format!("{text}\r"));
             m.state = State::Running;
@@ -358,7 +371,29 @@ impl Group {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.spacing_mut().interact_size.y = 0.0;
             ui.horizontal(|ui| {
-                let secret = waiting.iter().any(|w| ["passw", "passphrase", "pin"].iter().any(|k| w.to_lowercase().contains(k)));
+                let secret = waiting.iter().any(|w| hides(w));
+                // Chi aspettava la password non l'aspetta più: ciò che si stava scrivendo non deve
+                // diventare un comando. Finché le dita non si fermano si butta via tutto.
+                if self.secret && !secret {
+                    self.deaf = Some(Instant::now());
+                }
+                self.secret = secret;
+                if secret {
+                    self.deaf = None;
+                }
+                if let Some(since) = &mut self.deaf {
+                    if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { pressed: true, .. } | egui::Event::Paste(_)))) {
+                        *since = Instant::now();
+                    }
+                    ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Key { key: Key::Enter, .. })));
+                    zeroize::Zeroize::zeroize(&mut self.input);
+                    let left = QUIET.saturating_sub(since.elapsed());
+                    if left.is_zero() {
+                        self.deaf = None;
+                    } else {
+                        ui.ctx().request_repaint_after(left);
+                    }
+                }
                 let hint = if !waiting.is_empty() {
                     tf!("Rispondi a chi aspetta ({}): {}", waiting.len(), waiting[0])
                 } else if busy {
@@ -370,6 +405,9 @@ impl Group {
                 let edit = TextEdit::singleline(&mut self.input).hint_text(RichText::new(hint).font(font.clone())).password(secret).desired_width(f32::INFINITY);
                 let o = edit.frame(Frame::NONE).margin(Margin::ZERO).font(font.clone()).text_color(rgb(k.scheme.fg)).show(ui);
                 let r = o.response.response.clone();
+                if secret || self.deaf.is_some() {
+                    duck::forget_undo(ui.ctx(), r.id);
+                }
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Comando per tutte le macchine")));
                 if k.suggest && !busy {
                     self.suggest(ui, k, &o, &r);
@@ -390,7 +428,7 @@ impl Group {
                     // Una risposta può essere vuota (un Invio); un comando no.
                     if busy {
                         let t = zeroize::Zeroizing::new(std::mem::take(&mut self.input));
-                        self.reply(&t);
+                        self.reply(&t, secret);
                     } else if let Some((keep, all)) = wipes(&self.input) {
                         self.input.clear();
                         if !keep {

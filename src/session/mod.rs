@@ -273,9 +273,13 @@ fn line_endings(b: &[u8]) -> Vec<u8> {
 pub(crate) struct Script {
     steps: std::collections::VecDeque<(Vec<u8>, Vec<u8>)>,
     tail: Vec<u8>,
+    /// Un passo che non arriva scade: ore dopo, un file con scritto `Password:` si prenderebbe il segreto.
+    until: std::time::Instant,
 }
 
 impl Script {
+    const WAIT: std::time::Duration = std::time::Duration::from_secs(180);
+
     pub fn new(steps: &[Step]) -> Self {
         let steps = steps
             .iter()
@@ -286,7 +290,7 @@ impl Script {
                 (unescape(&s.expect), send)
             })
             .collect();
-        Self { steps, tail: vec![] }
+        Self { steps, tail: vec![], until: std::time::Instant::now() + Self::WAIT }
     }
 
     /// I passi iniziali senza testo da aspettare partono subito.
@@ -303,12 +307,17 @@ impl Script {
         if self.steps.is_empty() {
             return out;
         }
+        if std::time::Instant::now() > self.until {
+            self.steps.clear();
+            return out;
+        }
         self.tail.extend_from_slice(data);
         while let Some((expect, _)) = self.steps.front() {
             let Some(at) = self.tail.windows(expect.len()).position(|w| w == expect) else { break };
             self.tail.drain(..at + expect.len());
             out.extend(self.steps.pop_front().expect("appena visto").1);
             out.extend(self.start().unwrap_or_default());
+            self.until = std::time::Instant::now() + Self::WAIT;
         }
         let keep = self.steps.front().map_or(0, |s| s.0.len().saturating_sub(1));
         let cut = self.tail.len().saturating_sub(keep);
@@ -468,5 +477,12 @@ mod tests {
     fn script_two_prompts_in_one_packet() {
         let mut s = Script::new(&[step("a", "1"), step("b", "2")]);
         assert_eq!(s.feed(b"xaxb"), b"1\r2\r");
+    }
+
+    #[test]
+    fn a_step_that_never_comes_expires() {
+        let mut s = Script::new(&[Step { expect: "Password:".into(), send: "segreto".into() }]);
+        s.until = std::time::Instant::now() - std::time::Duration::from_millis(1);
+        assert!(s.feed(b"Password:").is_empty() && s.feed(b"Password:").is_empty());
     }
 }

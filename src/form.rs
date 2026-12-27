@@ -428,7 +428,7 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
         });
         if matches!(f.p.auth, Auth::Auto | Auth::Password) {
             line(ui, p, tr("Password"), |ui| {
-                let r = ui.add(edit(&mut f.p.password, tr("chiesta alla connessione")).password(true));
+                let r = duck::secret(ui, edit(&mut f.p.password, tr("chiesta alla connessione")));
                 enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             });
         }
@@ -436,7 +436,7 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
             line(ui, p, tr("Chiave privata: percorso del file, o il testo della chiave"), |ui| {
                 ui.add(TextEdit::multiline(&mut f.p.key).hint_text("~/.ssh/id_ed25519").desired_rows(2).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
             });
-            line(ui, p, tr("Passphrase della chiave"), |ui| drop(ui.add(edit(&mut f.p.key_pass, tr("chiesta se serve")).password(true))));
+            line(ui, p, tr("Passphrase della chiave"), |ui| drop(duck::secret(ui, edit(&mut f.p.key_pass, tr("chiesta se serve")))));
         }
     }
 
@@ -447,7 +447,7 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
                 enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             });
             line(&mut c[1], p, tr("Password"), |ui| {
-                let r = ui.add(edit(&mut f.p.password, tr("scritta quando la chiede")).password(true));
+                let r = duck::secret(ui, edit(&mut f.p.password, tr("scritta quando la chiede")));
                 enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             });
         });

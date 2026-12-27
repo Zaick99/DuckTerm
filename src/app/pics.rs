@@ -19,7 +19,7 @@ macro_rules! arts {
 }
 
 arts! {
-    Look "look", Connections "connections", Groups "groups", Shell "shell", Hints "hints", Edit "edit",
+    Info "info", Look "look", Connections "connections", Groups "groups", Shell "shell", Hints "hints", Edit "edit",
     Vault "vault", VaultOpen "vault_open", VaultNew "vault_new", Updates "updates", System "system",
 }
 
@@ -255,7 +255,7 @@ mod tests {
 
     #[test]
     fn every_art_is_a_picture() {
-        for a in [Art::Look, Art::Connections, Art::Groups, Art::Shell, Art::Hints, Art::Edit, Art::Vault, Art::VaultOpen, Art::VaultNew, Art::Updates, Art::System] {
+        for a in [Art::Info, Art::Look, Art::Connections, Art::Groups, Art::Shell, Art::Hints, Art::Edit, Art::Vault, Art::VaultOpen, Art::VaultNew, Art::Updates, Art::System] {
             assert!(eframe::icon_data::from_png_bytes(a.png()).is_ok());
         }
     }

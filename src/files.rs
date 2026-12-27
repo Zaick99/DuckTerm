@@ -1495,9 +1495,16 @@ pub fn folder_of(pid: u32) -> Option<PathBuf> {
     }
 }
 
+/// Un programma di Windows, col percorso intero: col solo nome si cercherebbe prima accanto a
+/// DuckTerm, che può stare nella cartella dei download.
+pub fn system(name: &str) -> PathBuf {
+    let root = std::env::var_os("SystemRoot").filter(|r| !r.is_empty()).unwrap_or_else(|| r"C:\Windows".into());
+    PathBuf::from(root).join(name)
+}
+
 /// Mostra una cartella nel gestore di file.
 pub fn reveal(dir: &Path) {
-    let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let program = if cfg!(windows) { system("explorer.exe") } else if cfg!(target_os = "macos") { "open".into() } else { "xdg-open".into() };
     if let Ok(mut c) = std::process::Command::new(program).arg(dir).spawn() {
         std::thread::spawn(move || c.wait());
     }

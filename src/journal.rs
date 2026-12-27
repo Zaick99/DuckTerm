@@ -33,7 +33,11 @@ impl Journal {
         let name = name.trim_matches([' ', '.']);
         for n in 1.. {
             let path = dir.join(if n == 1 { format!("{name}.log") } else { format!("{name} ({n}).log") });
-            match File::create_new(&path) {
+            let mut new = File::options();
+            new.write(true).create_new(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+            match new.open(&path) {
                 Ok(f) => return Ok(Self { path, parser: Parser::new(), page: Page { out: BufWriter::new(f), line: vec![], at: 0, full: false } }),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 10_000 => {}
                 Err(e) => return Err(e),

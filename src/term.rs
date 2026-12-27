@@ -303,6 +303,8 @@ impl EventListener for Proxy {
                 s.wake();
             }
             Event::ResetTitle => *lock(&s.title) = None,
+            // Di più non è una riga da copiare: è qualcuno che vuole riempire la memoria.
+            Event::ClipboardStore(_, t) if t.len() > 1024 * 1024 => {}
             Event::ClipboardStore(_, t) => {
                 *lock(&s.clipboard) = Some(t);
                 s.wake();
@@ -392,18 +394,78 @@ pub fn new(ctx: &egui::Context, scrollback: usize, scheme: Arc<Scheme>) -> (Scre
     (Arc::new(FairMutex::new(term)), shared)
 }
 
+/// Una sequenza OSC mai chiusa (un server ostile, un file binario) resterebbe tutta in memoria:
+/// oltre un tetto la si annulla, e si scarta fino alla sua fine.
+#[derive(Default)]
+pub(crate) struct Guard {
+    state: Seq,
+    long: usize,
+}
+
+#[derive(Default, PartialEq, Clone, Copy)]
+enum Seq {
+    #[default]
+    Ground,
+    Esc,
+    Osc,
+}
+
+impl Guard {
+    const MOST: usize = 1024 * 1024;
+
+    /// Quanti byte restano, spostati all'inizio.
+    pub fn pass(&mut self, b: &mut [u8]) -> usize {
+        // Quasi sempre non c'è niente da togliere.
+        if self.state == Seq::Ground && !b.contains(&0x1b) {
+            return b.len();
+        }
+        let mut n = 0;
+        for i in 0..b.len() {
+            let c = b[i];
+            let mut keep = Some(c);
+            self.state = match (self.state, c) {
+                (_, 0x1b) => Seq::Esc,
+                (_, 0x18 | 0x1a) => Seq::Ground,
+                (Seq::Esc, b']') => {
+                    self.long = 0;
+                    Seq::Osc
+                }
+                // Dentro una sequenza i caratteri di controllo non la interrompono.
+                (Seq::Esc, 0..0x20 | 0x7f) => Seq::Esc,
+                (Seq::Osc, 0x07) => Seq::Ground,
+                (Seq::Osc, _) => {
+                    self.long += 1;
+                    // CAN annulla la sequenza; dopo, niente.
+                    keep = (self.long <= Self::MOST).then_some(if self.long == Self::MOST { 0x18 } else { c });
+                    Seq::Osc
+                }
+                _ => Seq::Ground,
+            };
+            if let Some(c) = keep {
+                b[n] = c;
+                n += 1;
+            }
+        }
+        n
+    }
+}
+
 /// Dove le sessioni di rete versano ciò che ricevono.
 pub struct Sink {
     screen: Screen,
     pub shared: Arc<Shared>,
     parser: Processor<StdSyncHandler>,
+    guard: Guard,
 }
 
 impl Sink {
     pub fn new(screen: Screen, shared: Arc<Shared>) -> Self {
-        Self { screen, shared, parser: Processor::new() }
+        Self { screen, shared, parser: Processor::new(), guard: Guard::default() }
     }
     pub fn feed(&mut self, bytes: &[u8]) {
+        let mut own = bytes.to_vec();
+        let n = self.guard.pass(&mut own);
+        let bytes = &own[..n];
         // A pezzi, per restituire il blocco all'interfaccia anche sotto un `cat` enorme.
         for part in bytes.chunks(16 * 1024) {
             self.parser.advance(&mut *self.screen.lock(), part);
@@ -415,5 +477,30 @@ impl Sink {
     pub fn note(&mut self, text: &str) {
         let clean: String = text.chars().filter(|c| !c.is_control()).collect();
         self.feed(format!("\x1b[38;5;214m• {clean}\x1b[0m\r\n").as_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Guard;
+
+    #[test]
+    fn an_endless_sequence_is_cut() {
+        let mut g = Guard::default();
+        let mut all = vec![];
+        let mut go = |g: &mut Guard, b: &[u8]| {
+            let mut b = b.to_vec();
+            let n = g.pass(&mut b);
+            all.extend_from_slice(&b[..n]);
+        };
+        go(&mut g, b"a\x1b]0;titolo\x07b\x1b");
+        go(&mut g, b"]52;c;");
+        for _ in 0..300 {
+            go(&mut g, &[b'x'; 10_000]);
+        }
+        go(&mut g, b"\x1b\\fine\x1b[1mok");
+        assert!(all.starts_with(b"a\x1b]0;titolo\x07b\x1b]52;c;xxx"));
+        assert!(all.ends_with(b"xx\x18\x1b\\fine\x1b[1mok"));
+        assert!(all.len() < Guard::MOST + 60);
     }
 }

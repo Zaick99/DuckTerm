@@ -157,6 +157,8 @@ pub struct App {
     drag: Option<Drag>,
     /// I file di una macchina che si stanno portando altrove.
     cargo: Option<files::Load>,
+    /// L'ultima volta che si è mosso il mouse o premuto un tasto.
+    awake: Instant,
     /// Lasciato su un'altra macchina: dove, cosa, e per dove; si sceglie se spostarlo o copiarlo.
     choice: Option<(egui::Pos2, files::Load, files::Haven)>,
     zones: Zones,
@@ -323,6 +325,7 @@ impl App {
             wins: vec![],
             drag: None,
             cargo: None,
+            awake: Instant::now(),
             choice: None,
             zones: Zones::default(),
             loose_icons: Default::default(),
@@ -863,6 +866,18 @@ impl App {
         }
     }
 
+    /// Chiude la cassaforte se da un po' nessuno tocca niente.
+    fn doze(&mut self, ctx: &Context) {
+        if ctx.input(|i| !i.events.is_empty() || i.pointer.any_down()) {
+            self.awake = Instant::now();
+        }
+        if self.set.lock_after == 0 || !matches!(self.safe, Safe::Open(_)) {
+            return;
+        }
+        let left = Duration::from_secs(u64::from(self.set.lock_after) * 60).saturating_sub(self.awake.elapsed());
+        if left.is_zero() { self.lock() } else { ctx.request_repaint_after(left) }
+    }
+
     fn lock(&mut self) {
         self.save_history();
         self.hist.lock();
@@ -1217,7 +1232,7 @@ impl App {
             match self.updater.state() {
                 State::Ready(v, how, _) => {
                     if duck::small_primary(ui, p, tr("Aggiorna")).on_hover_text(tf!("DuckTerm {} è pronto", v)).clicked() {
-                        self.dialog = Some(Dialog::Update { version: v.to_string(), admin: how == How::Deb });
+                        self.dialog = Some(Dialog::Update { version: v.to_string(), admin: matches!(how, How::Deb(_)) });
                     }
                 }
                 State::ByHand(v, why) => {
@@ -1468,6 +1483,12 @@ impl App {
         let mode = *t.s.screen.lock().mode();
         let bracketed = mode.contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE);
         // Con il bracketed paste la shell mostra il testo senza eseguirlo: non serve chiedere.
+        let mut text = text;
+        let line = text.trim_end_matches(['\n', '\r']).len();
+        if ask && !bracketed && !text[..line].contains(['\n', '\r']) {
+            // Copiando una riga ci si porta dietro l'a capo, che la eseguirebbe prima di averla letta.
+            text.truncate(line);
+        }
         if warn && !bracketed && text.trim_end_matches(['\n', '\r']).contains(['\n', '\r']) {
             self.dialog = Some(Dialog::Paste { tab, text });
         } else if t.s.shared.status() == Status::Open {
@@ -1645,7 +1666,8 @@ impl App {
             let mut enter = false;
             for (i, (label, echo)) in a.fields.iter().enumerate() {
                 duck::caption(ui, p, label);
-                let r = ui.add(TextEdit::singleline(&mut values[i]).password(!echo).desired_width(f32::INFINITY));
+                let edit = TextEdit::singleline(&mut values[i]).desired_width(f32::INFINITY);
+                let r = if *echo { ui.add(edit) } else { duck::secret(ui, edit) };
                 if std::mem::take(fresh) {
                     r.request_focus();
                 }
@@ -1692,11 +1714,11 @@ impl App {
                 }
                 Dialog::ChangePassword { a, b, focus } => {
                     ui.heading(tr("Cambia password"));
-                    ui.label(tr("Le copie vecchie di key.duck restano apribili con la password di prima."));
+                    ui.label(tr("La password di prima non aprirà ciò che salvi da adesso. Le copie già fatte della cassaforte restano apribili con quella."));
                     if let Some(ok) = two_passwords(ui, p, a, b, focus, tr("Cambia")) {
                         keep = false;
                         if ok && matches!(self.safe, Safe::Open(_)) {
-                            let Safe::Open(v) = std::mem::replace(&mut self.safe, Safe::Locked) else { return };
+                            let Safe::Open(mut v) = std::mem::replace(&mut self.safe, Safe::Locked) else { return };
                             let pw = zeroize::Zeroizing::new(std::mem::take(a));
                             self.work(ctx, move || v.change_password(&pw).map(|()| *v));
                         }
@@ -1857,11 +1879,11 @@ impl App {
                             keep = false;
                             // La password si chiede con la finestra ancora aperta: annullando non si perde nulla.
                             let ok = match self.updater.state() {
-                                State::Ready(_, How::Deb, next) => match update::apply(&How::Deb, &next) {
+                                State::Ready(_, how @ How::Deb(_), next) => match update::apply(&how, &next) {
                                     Ok(()) => {
                                         self.updater.failed(String::new());
                                         self.settle_memory();
-                                        update::restart(&How::Deb);
+                                        update::restart(&how);
                                         true
                                     }
                                     Err(e) => {
@@ -1986,13 +2008,13 @@ fn answer(tx: oneshot::Sender<Option<Vec<String>>>, v: Option<Vec<String>>) {
 /// `Some(true)` confermato, `Some(false)` annullato.
 fn two_passwords(ui: &mut Ui, p: &Palette, a: &mut String, b: &mut String, focus: &mut bool, ok: &str) -> Option<bool> {
     duck::caption(ui, p, tr("Password"));
-    let r = ui.add(TextEdit::singleline(a).password(true).desired_width(f32::INFINITY));
+    let r = duck::secret(ui, TextEdit::singleline(a).desired_width(f32::INFINITY));
     if std::mem::take(focus) {
         r.request_focus();
     }
     let next = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
     duck::caption(ui, p, tr("Ripetila"));
-    let r = ui.add(TextEdit::singleline(b).password(true).desired_width(f32::INFINITY));
+    let r = duck::secret(ui, TextEdit::singleline(b).desired_width(f32::INFINITY));
     if next {
         r.request_focus();
     }
@@ -2152,7 +2174,7 @@ impl eframe::App for App {
         }
         if let State::Ready(_, how, next) = self.updater.state() {
             // Il pacchetto di sistema chiede una password: solo se lo si è chiesto.
-            if (self.restart || how != How::Deb) && update::apply(&how, &next).is_ok() && self.restart {
+            if (self.restart || !matches!(how, How::Deb(_))) && update::apply(&how, &next).is_ok() && self.restart {
                 update::restart(&how);
             }
         }
@@ -2164,6 +2186,7 @@ impl eframe::App for App {
         frame.set_traffic_lights_position(&ctx, egui::Rangef::new(0.0, duck::BAR), 12.0);
         let p = duck::window_palette(ui.visuals().dark_mode);
         self.poll_safe(&ctx);
+        self.doze(&ctx);
         self.ask_exit(&ctx);
         self.poll_probes(&ctx);
         self.revive(&ctx);

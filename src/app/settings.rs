@@ -515,7 +515,7 @@ impl App {
             Some(Do::Create) => self.dialog = Some(Dialog::Create { a: String::new(), b: String::new(), then: None, focus: true }),
             Some(Do::Change) => self.dialog = Some(Dialog::ChangePassword { a: String::new(), b: String::new(), focus: true }),
             Some(Do::Update) => match self.updater.state() {
-                State::Ready(v, how, _) => self.dialog = Some(Dialog::Update { version: v.to_string(), admin: how == crate::update::How::Deb }),
+                State::Ready(v, how, _) => self.dialog = Some(Dialog::Update { version: v.to_string(), admin: matches!(how, crate::update::How::Deb(_)) }),
                 _ => ctx.open_url(egui::OpenUrl::new_tab(crate::update::PAGE)),
             },
             Some(Do::Lock) => self.lock(),
@@ -732,7 +732,8 @@ impl App {
                 if duck::PHONE {
                     quit = duck::back(ui, p);
                     ui.label(RichText::new(s.title).size(19.0));
-                    if let Some(a) = self.art(k) {
+                    {
+                        let a = self.art(k);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
                             pics::art(ui, p, a, r);
@@ -774,15 +775,12 @@ impl App {
 
     /// L'illustrazione di una sezione, in testa alla pagina e nell'elenco.
     fn badge(&self, ui: &Ui, p: &Palette, section: usize, r: Rect) {
-        match self.art(section) {
-            Some(a) => pics::art(ui, p, a, r),
-            None => egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, r.expand(r.width() * 0.06)),
-        }
+        pics::art(ui, p, self.art(section), r);
     }
 
-    /// Quale illustrazione; la prima ha il logo. Il lucchetto dice come sta la cassaforte.
-    fn art(&self, section: usize) -> Option<Art> {
-        Some(match section {
+    /// Quale illustrazione. Il lucchetto dice come sta la cassaforte.
+    fn art(&self, section: usize) -> Art {
+        match section {
             LOOK => Art::Look,
             CONNECT => Art::Connections,
             GROUPS => Art::Groups,
@@ -796,8 +794,8 @@ impl App {
             },
             UPDATES => Art::Updates,
             SYSTEM => Art::System,
-            _ => return None,
-        })
+            _ => Art::Info,
+        }
     }
 
     fn rows(&mut self, ui: &mut Ui, s: &mut Sheet, act: &mut Option<Do>) {
@@ -1216,8 +1214,8 @@ impl App {
                 let error = self.unlock_error.clone().unwrap_or_default();
                 sheet.row(ui, tr("Password"), &error, |ui| {
                     let go = duck::primary(ui, p, tr("Sblocca")).clicked();
-                    let r = ui.add(TextEdit::singleline(&mut self.unlock).password(true).hint_text(tr("Password")).desired_width(180.0));
-                    if go || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
+                    let r = duck::secret(ui, TextEdit::singleline(&mut self.unlock).hint_text(tr("Password")).desired_width(180.0));
+                    if (go || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))) && !self.unlock.is_empty() {
                         *act = Some(Do::Unlock);
                     }
                 });
@@ -1230,6 +1228,14 @@ impl App {
                     sheet.row(ui, tr("Connessioni salvate"), "", |ui| drop(ui.label(RichText::new(n.to_string()).monospace().color(p.label_2))));
                 });
                 sheet.card(ui, tr("Blocco"), |ui, sheet| {
+                    sheet.row(ui, tr("Chiudi da sola"), tr("Dopo un po' che non tocchi DuckTerm. Le sessioni aperte restano collegate."), |ui| {
+                        let name = |m: u32| if m == 0 { tr("Mai").to_string() } else { tf!("{} minuti", m) };
+                        ComboBox::from_id_salt("riposo").width(120.0).selected_text(name(self.set.lock_after)).show_ui(ui, |ui| {
+                            for m in [0, 5, 15, 30, 60] {
+                                ui.selectable_value(&mut self.set.lock_after, m, name(m));
+                            }
+                        });
+                    });
                     sheet.put(ui, tr("Chiudi la cassaforte"), tr("L'elenco si chiude e per riaprirlo serve la password. Le sessioni aperte restano collegate."), true, |ui| {
                         if duck::primary(ui, p, tr("Chiudi ora")).clicked() {
                             *act = Some(Do::Lock);

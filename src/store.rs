@@ -34,6 +34,17 @@ pub fn dir() -> &'static PathBuf {
     })
 }
 
+/// La cartella dei dati è solo di chi la usa.
+pub fn private() {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if std::fs::create_dir_all(dir()).is_ok() {
+            let _ = std::fs::set_permissions(dir(), std::fs::Permissions::from_mode(0o700));
+        }
+    }
+}
+
 pub fn load_settings() -> Settings {
     std::fs::read(dir().join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
@@ -94,6 +105,8 @@ pub fn check_host(host: &str, port: u16, fingerprint: &str) -> std::io::Result<H
 
 pub fn trust_host(host: &str, port: u16, fingerprint: &str) -> std::io::Result<()> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // Anche fra due finestre: chi rilegge per secondo trova già l'altro.
+    let _turn = std::fs::File::create(dir().join("known_hosts.lock")).ok().filter(|f| f.lock().is_ok());
     let mut k = load_known()?;
     let s = slot(&k, host, port);
     k.hosts.insert(s, fingerprint.into());

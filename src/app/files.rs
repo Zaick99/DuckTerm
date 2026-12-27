@@ -855,7 +855,8 @@ impl App {
                     Load::Here(f) => f,
                     Load::There(_, f) => f.iter().map(|x| native(x)).collect(),
                 };
-                let text = f.iter().map(|p| quote(&p.to_string_lossy())).collect::<Vec<_>>().join(" ") + " ";
+                let shell = self.tabs.iter().find(|t| t.id == tab).and_then(|t| if let Page::Term(t) = &t.page { Some(program(&t.s.profile.command)) } else { None }).unwrap_or_default();
+                let text = f.iter().map(|p| quote(&p.to_string_lossy(), &shell)).collect::<Vec<_>>().join(" ") + " ";
                 self.paste(tab, text, true);
                 if let Some(i) = self.index(tab) {
                     self.go(i);
@@ -906,15 +907,28 @@ fn tail(s: &str, n: usize) -> String {
     }
 }
 
-/// Un percorso come lo vuole la shell, anche con gli spazi dentro.
-fn quote(s: &str) -> String {
-    let plain = |c: char| c.is_alphanumeric() || "/._-+:@%,=~\\".contains(c);
-    if s.chars().all(plain) && (cfg!(windows) || !s.contains(['\\', '~'])) {
-        s.into()
-    } else if cfg!(windows) {
-        format!("\"{s}\"")
-    } else {
-        format!("'{}'", s.replace('\'', r"'\''"))
+/// Il nome della shell di una scheda: `pwsh`, `cmd`, `bash`.
+fn program(command: &str) -> String {
+    let mut parts = crate::session::local::split(command);
+    if parts.is_empty() {
+        parts = crate::session::local::shells().first().map(|s| crate::session::local::split(&s.1)).unwrap_or_default();
+    }
+    let name = parts.first().map(|p| p.rsplit(['/', '\\']).next().unwrap_or(p).to_lowercase()).unwrap_or_default();
+    name.strip_suffix(".exe").unwrap_or(&name).to_string()
+}
+
+/// Un percorso come lo vuole la shell: una parola sola, dove niente viene eseguito.
+fn quote(s: &str, shell: &str) -> String {
+    let posix = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
+    let safe = |more: &str| s.chars().all(|c| c.is_alphanumeric() || "/._-+:=".contains(c) || more.contains(c));
+    match shell {
+        "powershell" | "pwsh" if safe("\\") => s.into(),
+        // Per PowerShell anche gli apici tipografici chiudono la stringa.
+        "powershell" | "pwsh" => format!("'{}'", s.chars().flat_map(|c| if "'‘’‚‛".contains(c) { vec![c, c] } else { vec![c] }).collect::<String>()),
+        "cmd" if safe("\\") => s.into(),
+        "cmd" => format!("\"{s}\""),
+        _ if safe("@%,") => s.into(),
+        _ => posix(s),
     }
 }
 
@@ -922,11 +936,14 @@ fn quote(s: &str) -> String {
 mod tests {
     #[test]
     fn a_dropped_name_is_one_word() {
-        assert_eq!(super::quote("/tmp/a.txt"), "/tmp/a.txt");
-        #[cfg(unix)]
-        {
-            assert_eq!(super::quote("/tmp/l'altro file"), r"'/tmp/l'\''altro file'");
-            assert_eq!(super::quote("/tmp/$(id)"), "'/tmp/$(id)'");
-        }
+        use super::{program, quote};
+        assert_eq!(quote("/tmp/a.txt", "bash"), "/tmp/a.txt");
+        assert_eq!(quote("/tmp/l'altro file", "zsh"), r"'/tmp/l'\''altro file'");
+        assert_eq!(quote("/tmp/$(id)", ""), "'/tmp/$(id)'");
+        assert_eq!(quote(r"C:\a\$(calc).txt", "pwsh"), r"'C:\a\$(calc).txt'");
+        assert_eq!(quote(r"C:\l'a", "powershell"), r"'C:\l''a'");
+        assert_eq!(quote(r"C:\a b", "cmd"), r#""C:\a b""#);
+        assert_eq!(quote(r"C:\a$(calc)", "bash"), r"'C:\a$(calc)'");
+        assert_eq!(program(r#""C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo"#), "pwsh");
     }
 }

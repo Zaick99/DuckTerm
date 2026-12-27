@@ -240,6 +240,21 @@ pub fn wordmark(ui: &mut Ui, p: &Palette, size: f32) {
     ui.label(job);
 }
 
+/// Un campo che nasconde ciò che si scrive. Non ricorda i passi per l'annulla: svuotato il campo,
+/// Ctrl+Z ci rimetterebbe la password.
+pub fn secret(ui: &mut Ui, edit: egui::TextEdit) -> Response {
+    let r = ui.add(edit.password(true));
+    forget_undo(ui.ctx(), r.id);
+    r
+}
+
+pub fn forget_undo(ctx: &egui::Context, id: egui::Id) {
+    if let Some(mut s) = egui::text_edit::TextEditState::load(ctx, id) {
+        s.clear_undoer();
+        s.store(ctx, id);
+    }
+}
+
 /// Bottone pieno, uno per schermata.
 pub fn primary(ui: &mut Ui, p: &Palette, text: &str) -> Response {
     solid(ui, text, p.accent, p.accent_dark, p.on_accent)

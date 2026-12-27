@@ -41,7 +41,8 @@ pub enum How {
     /// L'applicazione di macOS.
     Bundle(PathBuf),
     /// Il pacchetto Debian: lo cambia dpkg, con la password di amministratore.
-    Deb,
+    /// Con l\'impronta che deve avere il pacchetto.
+    Deb(String),
     /// Non si può da qui, e perché.
     ByHand(&'static str),
 }
@@ -110,7 +111,7 @@ fn how() -> How {
         };
     }
     if cfg!(target_os = "linux") && run("dpkg-query", &["-S".as_ref(), exe.as_os_str()]).is_ok() {
-        return How::Deb;
+        return How::Deb(String::new());
     }
     match exe.parent().is_some_and(writable) {
         true => How::File(exe.clone()),
@@ -122,7 +123,7 @@ fn asset(v: Version, how: &How) -> Option<String> {
     let arch = std::env::consts::ARCH;
     Some(match how {
         How::Bundle(_) => format!("DuckTerm-{v}-macos.dmg"),
-        How::Deb => format!("DuckTerm-{v}-linux-{}.deb", if arch == "aarch64" { "arm64" } else { "amd64" }),
+        How::Deb(_) => format!("DuckTerm-{v}-linux-{}.deb", if arch == "aarch64" { "arm64" } else { "amd64" }),
         How::File(_) if cfg!(windows) => if arch == "aarch64" { "DuckTerm-arm64.exe" } else { "DuckTerm.exe" }.into(),
         How::File(_) => format!("DuckTerm-{v}-linux-{arch}.tar.gz"),
         How::ByHand(_) => return None,
@@ -244,9 +245,11 @@ fn prepare(v: Version, how: &How, got: &Path) -> Result<PathBuf, String> {
             let _ = std::fs::remove_file(got);
             Ok(next)
         }
-        How::Deb | How::ByHand(_) => Ok(got.into()),
+        How::Deb(_) | How::ByHand(_) => Ok(got.into()),
     }
 }
+
+const INSTALL: &str = r#"set -e; umask 077; d=$(mktemp -d); trap 'rm -rf "$d"' EXIT; cp -- "$1" "$d/p.deb"; echo "$2  $d/p.deb" | sha256sum -c --quiet - >&2; dpkg -i "$d/p.deb""#;
 
 /// Mette la versione nuova al posto di questa. Se qualcosa va storto torna quella di prima.
 pub fn apply(how: &How, next: &Path) -> Result<(), String> {
@@ -267,7 +270,9 @@ pub fn apply(how: &How, next: &Path) -> Result<(), String> {
             let _ = std::fs::remove_dir_all(old);
             Ok(())
         }
-        How::Deb => run("pkexec", &["dpkg".as_ref(), "-i".as_ref(), next.as_os_str()]).map(drop),
+        // Il pacchetto sta in una cartella dell'utente, e chiunque giri come lui può scambiarlo: chi
+        // installa ne fa una copia sua e controlla quella.
+        How::Deb(sum) => run("pkexec", &["/bin/sh".as_ref(), "-c".as_ref(), INSTALL.as_ref(), "duckterm".as_ref(), next.as_os_str(), sum.as_ref()]).map(drop),
         How::ByHand(why) => Err((*why).into()),
     }
 }
@@ -301,6 +306,7 @@ fn look(from: &Source, how: How, mine: Version, dir: &Path, tell: &dyn Fn(State)
     let got = dir.join(&name);
     download(&a, &format!("{base}/{name}"), &got, &want)?;
     let next = prepare(v, &how, &got)?;
+    let how = if let How::Deb(_) = how { How::Deb(want) } else { how };
     Ok(State::Ready(v, how, next))
 }
 
@@ -381,6 +387,26 @@ mod tests {
         assert!(expected(&list, "DuckTerm-arm64.exe").is_some());
         assert_eq!(expected(&list, "altro"), None);
         assert_eq!(expected(&list, "Term.exe"), None);
+    }
+
+    /// Lo stesso comando che gira da amministratore, con un `dpkg` finto.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_swapped_package_is_not_installed() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("duck-deb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("dpkg"), format!("#!/bin/sh\ncp \"$2\" {}/fatto\n", dir.display())).unwrap();
+        std::fs::set_permissions(dir.join("dpkg"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let deb = dir.join("a.deb");
+        let sum: String = Sha256::digest(b"buono").iter().map(|b| format!("{b:02x}")).collect();
+        let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+        for (what, ok) in [("cattivo", false), ("buono", true)] {
+            std::fs::write(&deb, what).unwrap();
+            let r = std::process::Command::new("/bin/sh").args(["-c", INSTALL, "duckterm"]).arg(&deb).arg(&sum).env("PATH", &path).output().unwrap();
+            assert_eq!((r.status.success(), dir.join("fatto").exists()), (ok, ok), "{r:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Un giro completo su un server finto: scarica, controlla, prepara e sostituisce.

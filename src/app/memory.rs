@@ -141,7 +141,7 @@ impl App {
         if let Some(k) = &mut self.keep
             && let Safe::Open(v) = &self.safe
         {
-            k.lid = Some(std::sync::Arc::new(v.lid()));
+            k.open(v.lid());
         }
         self.refill();
         let asked = self.waiting.take();
@@ -275,7 +275,8 @@ impl App {
                 ctx.request_repaint_after(left);
             }
         }
-        let Some(k) = &self.keep else { return };
+        // Finché la cassaforte cambia chiave si aspetta: sarebbe chiuso con quella di prima.
+        let Some(k) = self.keep.as_ref().filter(|_| !matches!(self.safe, Safe::Working(_))) else { return };
         let mut soon: Option<Duration> = None;
         let mut wait = |d: Duration| soon = Some(soon.map_or(d, |s| s.min(d)));
         for t in &mut self.tabs {

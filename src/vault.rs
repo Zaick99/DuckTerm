@@ -10,6 +10,14 @@
 //! `vault.duck` da solo non contiene nulla che dipenda dalla password: chi ne copia uno oggi
 //! per attaccarlo domani deve rompere sia ML-KEM-1024 sia X25519. Chi ha *entrambi* i file
 //! deve invece indovinare la password, e lì conta Argon2id.
+//!
+//! Chiudere verso una chiave pubblica può farlo chiunque: nei formati che finiscono in `2` la
+//! chiave dipende anche da un segreto dell'identità, così un file fabbricato da altri non si
+//! apre. Restano senza solo i testi delle console, che si scrivono anche a cassaforte chiusa.
+//!
+//! Cambiare password cambia anche l'identità: chi ha una vecchia `key.duck` e la vecchia
+//! password non apre ciò che si salva dopo. Finché il passaggio non è completo `key.duck`
+//! contiene entrambe; se si interrompe, lo finisce la prossima apertura.
 
 use crate::lang::tr;
 use crate::tf;
@@ -31,10 +39,21 @@ use zeroize::Zeroizing;
 
 use crate::model::Profile;
 
-const KEY_MAGIC: &[u8; 8] = b"DUCKKEY1";
-const VAULT_MAGIC: &[u8; 8] = b"DUCKVLT1";
-const HISTORY_MAGIC: &[u8; 8] = b"DUCKHIS1";
+/// Con una `KEY_OLD` si accettano ancora i formati di prima: succede una volta sola.
+const KEY_OLD: &[u8; 8] = b"DUCKKEY1";
+const KEY_MAGIC: &[u8; 8] = b"DUCKKEY2";
 const CONSOLE_MAGIC: &[u8; 8] = b"DUCKCON1";
+
+/// Un tipo di file: come si chiama, com'è adesso e com'era.
+struct Sort {
+    name: &'static str,
+    magic: &'static [u8; 8],
+    old: &'static [u8; 8],
+}
+const VAULT: Sort = Sort { name: "vault.duck", magic: b"DUCKVLT2", old: b"DUCKVLT1" };
+const HISTORY: Sort = Sort { name: "history.duck", magic: b"DUCKHIS2", old: b"DUCKHIS1" };
+const TABS: Sort = Sort { name: "tabs.duck", magic: b"DUCKTAB2", old: CONSOLE_MAGIC };
+const CONSOLE: Sort = Sort { name: "console", magic: CONSOLE_MAGIC, old: CONSOLE_MAGIC };
 const EK_LEN: usize = 1568;
 const CT_LEN: usize = 1568;
 const SEEDS: usize = 64 + 32;
@@ -109,6 +128,22 @@ impl Identity {
     fn id(&self) -> [u8; 32] {
         whose(self.ek(), &PublicKey::from(&self.x))
     }
+
+    /// Lo sa solo chi ha aperto la cassaforte. Non serve ad aprire niente.
+    fn auth(&self) -> Zeroizing<[u8; 32]> {
+        let mut h = Sha512::new();
+        h.update(b"DuckTerm auth v2");
+        h.update(self.seeds.as_ref());
+        half(h)
+    }
+}
+
+fn half(h: Sha512) -> Zeroizing<[u8; 32]> {
+    let mut full = h.finalize();
+    let mut key = Zeroizing::new([0u8; 32]);
+    key.copy_from_slice(&full[..32]);
+    zeroize::Zeroize::zeroize(full.as_mut_slice());
+    key
 }
 
 /// La sola parte pubblica dell'identità: chi ce l'ha può chiudere qualcosa, non aprirla.
@@ -116,11 +151,13 @@ pub struct Lid {
     ek: Ek,
     x: PublicKey,
     id: [u8; 32],
+    /// Solo dopo che la cassaforte è stata aperta; mai sul disco.
+    auth: Option<Zeroizing<[u8; 32]>>,
 }
 
 impl Lid {
     fn of(i: &Identity) -> Self {
-        Self { ek: i.ek().clone(), x: PublicKey::from(&i.x), id: i.id() }
+        Self { ek: i.ek().clone(), x: PublicKey::from(&i.x), id: i.id(), auth: Some(i.auth()) }
     }
 
     /// Quella dell'ultima cassaforte aperta qui.
@@ -131,13 +168,30 @@ impl Lid {
         let x = PublicKey::from(x);
         // Il file delle connessioni dice di chi è: una chiave d'altri non serve.
         let id = whose(&ek, &x);
-        let vault = std::fs::read(vault_path(dir)).ok()?;
-        (vault.get(8..40)? == id).then_some(Self { ek, x, id })
+        (owner(dir)? == id).then_some(Self { ek, x, id, auth: None })
+    }
+
+    /// È ancora la cassaforte di questa cartella? Un'altra finestra può aver cambiato password.
+    pub fn fits(&self, dir: &Path) -> bool {
+        owner(dir) == Some(self.id)
     }
 
     pub fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, Error> {
-        encrypt_as(CONSOLE_MAGIC, self, plain)
+        encrypt_as(CONSOLE.magic, self, plain)
     }
+
+    /// Le schede ripartono da sole, comandi compresi: le chiude solo chi ha aperto la cassaforte.
+    pub fn seal_tabs(&self, plain: &[u8]) -> Result<Vec<u8>, Error> {
+        encrypt_as(TABS.magic, self, plain)
+    }
+}
+
+/// A quale identità appartiene il file delle connessioni.
+fn owner(dir: &Path) -> Option<[u8; 32]> {
+    use std::io::Read;
+    let mut head = [0u8; 40];
+    std::fs::File::open(vault_path(dir)).ok()?.read_exact(&mut head).ok()?;
+    head[8..].try_into().ok()
 }
 
 fn whose(ek: &Ek, x: &PublicKey) -> [u8; 32] {
@@ -151,6 +205,10 @@ fn whose(ek: &Ek, x: &PublicKey) -> [u8; 32] {
 pub struct Vault {
     dir: PathBuf,
     identity: Identity,
+    /// Quella di prima, finché c'è ancora qualcosa chiuso con lei.
+    old: Option<Identity>,
+    /// `identity` viene da una `KEY_OLD` che non si è potuta aggiornare.
+    lax: bool,
     pub data: Contents,
     /// Il file e il suo contenuto all'ultima lettura o scrittura: se è cambiato, un'altra finestra
     /// ha salvato qualcosa.
@@ -210,17 +268,13 @@ fn derive(password: &str, salt: &[u8], (m, t, p): (u32, u32, u32)) -> Result<Zer
 
 /// Combina i due segreti legandoli a tutto ciò che è pubblico nello scambio, così la chiave
 /// resta al sicuro finché *uno* dei due schemi regge.
-fn combine(ss_kem: &[u8], ss_x: &[u8], ct: &[u8], eph: &[u8], id: &[u8]) -> Zeroizing<[u8; 32]> {
+fn combine(ss_kem: &[u8], ss_x: &[u8], ct: &[u8], eph: &[u8], id: &[u8], auth: Option<&[u8; 32]>) -> Zeroizing<[u8; 32]> {
     let mut h = Sha512::new();
-    h.update(b"DuckTerm hybrid ML-KEM-1024+X25519 v1");
-    for part in [ss_kem, ss_x, ct, eph, id] {
+    h.update(if auth.is_some() { b"DuckTerm hybrid ML-KEM-1024+X25519 v2" } else { b"DuckTerm hybrid ML-KEM-1024+X25519 v1" });
+    for part in [ss_kem, ss_x, ct, eph, id, auth.map_or(&[], |a| a.as_slice())] {
         h.update(part);
     }
-    let mut full = h.finalize();
-    let mut key = Zeroizing::new([0u8; 32]);
-    key.copy_from_slice(&full[..32]);
-    zeroize::Zeroize::zeroize(full.as_mut_slice());
-    key
+    half(h)
 }
 
 fn seal(key: &[u8; 32], nonce: &[u8; 24], aad: &[u8], msg: &[u8]) -> Vec<u8> {
@@ -267,67 +321,86 @@ impl Vault {
         let mut v = Vault {
             dir: dir.into(),
             identity: Identity::from_seeds(Zeroizing::new(random::<SEEDS>()?)),
+            old: None,
+            lax: false,
             data: Contents::default(),
             base: Default::default(),
         };
-        v.write_key(password)?;
+        Lock::new(password)?.write(dir, &v.identity, None)?;
         v.save()?;
         Ok(v)
     }
 
     pub fn unlock(dir: &Path, password: &str) -> Result<Vault, Error> {
         let raw = std::fs::read(key_path(dir)).map_err(|e| Error::Io(format!("key.duck: {e}")))?;
-        const HEAD: usize = 8 + 12 + 16 + 24;
-        if raw.len() != HEAD + SEEDS + TAG || &raw[..8] != KEY_MAGIC {
-            return Err(Error::Damaged("key.duck"));
-        }
-        let n = |at: usize| u32::from_le_bytes(raw[at..at + 4].try_into().expect("4 byte"));
-        let kdf = (n(8), n(12), n(16));
-        if kdf.0 > MAX_MEM_KIB || kdf.1 > MAX_PASSES || kdf.2 > MAX_LANES {
-            return Err(Error::Damaged("key.duck"));
-        }
-        let kek = derive(password, &raw[20..36], kdf)?;
-        let nonce = raw[36..HEAD].try_into().expect("24 byte");
-        let plain = open(&kek, &nonce, &raw[..36], &raw[HEAD..]).ok_or(Error::WrongPassword)?;
-        let mut seeds = Zeroizing::new([0u8; SEEDS]);
-        seeds.copy_from_slice(&plain);
-        let identity = Identity::from_seeds(seeds);
-        let mut seen = 0;
-        let data = match std::fs::read(vault_path(dir)) {
+        let (lock, plain) = Lock::open(&raw, password)?;
+        let who = |at: usize| {
+            let mut seeds = Zeroizing::new([0u8; SEEDS]);
+            seeds.copy_from_slice(&plain[at..at + SEEDS]);
+            Identity::from_seeds(seeds)
+        };
+        let lax = &raw[..8] == KEY_OLD;
+        let old = (plain.len() > SEEDS).then(|| who(SEEDS));
+        let mut v = Vault { dir: dir.into(), identity: who(0), old, lax, data: Contents::default(), base: Default::default() };
+        match std::fs::read(vault_path(dir)) {
             Ok(raw) => {
-                seen = mark(&raw);
-                decrypt(&identity, &raw)?
+                v.data = v.contents(&raw)?;
+                v.base = (mark(&raw), v.data.clone());
             }
             // Creazione interrotta fra i due file: l'identità c'è, le connessioni non ancora.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Contents::default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
-        };
-        Ok(Vault { dir: dir.into(), identity, base: (seen, data.clone()), data })
+        }
+        if v.lax || v.old.is_some() {
+            let _turn = turn(dir);
+            // Un'altra finestra l'ha fatto mentre si aspettava.
+            if std::fs::read(key_path(dir)).is_ok_and(|now| now != raw) {
+                drop(_turn);
+                return Self::unlock(dir, password);
+            }
+            // Senza riuscirci (disco pieno, sola lettura) si lavora lo stesso, e si riprova alla prossima.
+            let _ = if v.lax { v.renew(&lock) } else { v.settle(&lock) };
+        }
+        Ok(v)
     }
 
     pub fn save(&mut self) -> Result<(), Error> {
         // Due finestre che salvano insieme aspettano il loro turno.
-        let turn = std::fs::File::create(self.dir.join("vault.lock"));
-        let _turn = turn.as_ref().is_ok_and(|f| f.lock().is_ok());
-        if let Ok(raw) = std::fs::read(vault_path(&self.dir))
-            && self.base.0 != 0
-            && mark(&raw) != self.base.0
-        {
-            self.data = merge(&self.base.1, &self.data, decrypt(&self.identity, &raw)?);
-        }
+        let _turn = turn(&self.dir);
+        self.write()
+    }
+
+    fn write(&mut self) -> Result<(), Error> {
+        self.catch_up()?;
         let raw = encrypt(&self.identity, &self.data)?;
         write_atomic(&vault_path(&self.dir), &raw)?;
         self.base = (mark(&raw), self.data.clone());
         Ok(())
     }
 
-    /// I comandi ricordati, chiusi con la stessa chiave delle connessioni.
-    pub fn save_history(&self, plain: &[u8]) -> Result<(), Error> {
-        write_atomic(&self.dir.join("history.duck"), &encrypt_as(HISTORY_MAGIC, &Lid::of(&self.identity), plain)?)?;
+    /// Ciò che un'altra finestra ha salvato nel frattempo.
+    fn catch_up(&mut self) -> Result<(), Error> {
+        if let Ok(raw) = std::fs::read(vault_path(&self.dir))
+            && self.base.0 != 0
+            && mark(&raw) != self.base.0
+        {
+            let other = self.contents(&raw).map_err(|e| if e == Error::Mismatch { Error::Io(tr("La password è stata cambiata da un'altra finestra: chiudi la cassaforte e riaprila").into()) } else { e })?;
+            self.data = merge(&self.base.1, &self.data, other);
+        }
         Ok(())
     }
 
-    /// Persa o illeggibile, la storia ricomincia: non deve impedire di aprire la cassaforte.
+    /// I comandi ricordati, chiusi con la stessa chiave delle connessioni.
+    pub fn save_history(&self, plain: &[u8]) -> Result<(), Error> {
+        let l = Lid::of(&self.identity);
+        // La cassaforte ha già un'altra chiave: la storia la scrive chi ha quella.
+        if owner(&self.dir).is_some_and(|o| o != l.id) && self.old.is_none() {
+            return Ok(());
+        }
+        write_atomic(&self.dir.join(HISTORY.name), &encrypt_as(HISTORY.magic, &l, plain)?)?;
+        Ok(())
+    }
+
     /// La parte pubblica, lasciata anche su disco per chi scrive a cassaforte chiusa.
     pub fn lid(&self) -> Lid {
         let l = Lid::of(&self.identity);
@@ -338,50 +411,171 @@ impl Vault {
         l
     }
 
+    /// Il testo di una console.
     pub fn unseal(&self, raw: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
-        decrypt_as(CONSOLE_MAGIC, "console", &self.identity, raw).ok()
+        self.read(&CONSOLE, raw).ok()
     }
 
+    pub fn unseal_tabs(&self, raw: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+        self.read(&TABS, raw).ok()
+    }
+
+    /// Persa o illeggibile, la storia ricomincia: non deve impedire di aprire la cassaforte.
     pub fn load_history(&self) -> Option<Zeroizing<Vec<u8>>> {
-        let raw = std::fs::read(self.dir.join("history.duck")).ok()?;
-        decrypt_as(HISTORY_MAGIC, "history.duck", &self.identity, &raw).ok()
+        let raw = std::fs::read(self.dir.join(HISTORY.name)).ok()?;
+        self.read(&HISTORY, &raw).ok()
     }
 
-    /// Richiude la stessa identità sotto una password nuova: `vault.duck` non cambia.
-    pub fn change_password(&self, password: &str) -> Result<(), Error> {
-        self.write_key(password)
-    }
-
-    fn write_key(&self, password: &str) -> Result<(), Error> {
-        let mut out = Vec::with_capacity(172);
-        out.extend_from_slice(KEY_MAGIC);
-        for n in [KDF.0, KDF.1, KDF.2] {
-            out.extend_from_slice(&n.to_le_bytes());
+    /// Una password nuova e un'identità nuova: la coppia di prima non apre ciò che si salva da ora.
+    pub fn change_password(&mut self, password: &str) -> Result<(), Error> {
+        let _turn = turn(&self.dir);
+        self.catch_up()?;
+        let lock = Lock::new(password)?;
+        if self.old.is_some() {
+            self.settle(&lock)?;
         }
-        out.extend_from_slice(&random::<16>()?);
-        let kek = derive(password, &out[20..36], KDF)?;
+        self.renew(&lock)
+    }
+
+    /// Prima `key.duck` con le due identità, poi tutto il resto, poi via la vecchia: in qualunque
+    /// punto ci si fermi si riapre tutto.
+    fn renew(&mut self, lock: &Lock) -> Result<(), Error> {
+        let new = Identity::from_seeds(Zeroizing::new(random::<SEEDS>()?));
+        lock.write(&self.dir, &new, Some(&self.identity))?;
+        self.old = Some(std::mem::replace(&mut self.identity, new));
+        self.lax = false;
+        // Da qui la password nuova vale già: ciò che manca si completa anche dopo.
+        let _ = self.settle(lock);
+        Ok(())
+    }
+
+    fn settle(&mut self, lock: &Lock) -> Result<(), Error> {
+        self.write()?;
+        let to = self.lid();
+        let again = |path: &Path, sort: &Sort| -> Result<(), Error> {
+            let raw = match std::fs::read(path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                r => r?,
+            };
+            // Di altri, o rotto: non lo apriva nemmeno la chiave di prima.
+            if raw.get(8..40) == Some(&to.id) {
+                return Ok(());
+            }
+            let Ok(plain) = self.read(sort, &raw) else { return Ok(()) };
+            let when = std::fs::metadata(path).and_then(|m| m.modified());
+            write_atomic(path, &encrypt_as(sort.magic, &to, &plain)?)?;
+            // L'età dice quale testo riprendere, e quale è troppo vecchio.
+            if let Ok(t) = when {
+                let _ = std::fs::OpenOptions::new().write(true).open(path).and_then(|f| f.set_modified(t));
+            }
+            Ok(())
+        };
+        again(&self.dir.join(HISTORY.name), &HISTORY)?;
+        again(&self.dir.join(TABS.name), &TABS)?;
+        for f in std::fs::read_dir(self.dir.join("console")).into_iter().flatten().flatten() {
+            if f.path().extension().is_some_and(|x| x == "duck") {
+                again(&f.path(), &CONSOLE)?;
+            }
+        }
+        lock.write(&self.dir, &self.identity, None)?;
+        self.old = None;
+        Ok(())
+    }
+
+    fn contents(&self, raw: &[u8]) -> Result<Contents, Error> {
+        serde_json::from_slice(&self.read(&VAULT, raw)?).map_err(|_| Error::Damaged(VAULT.name))
+    }
+
+    fn read(&self, sort: &Sort, raw: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+        match &self.old {
+            Some(o) if raw.get(8..40) == Some(&o.id()) => decrypt_as(sort, true, o, raw),
+            _ => decrypt_as(sort, self.lax, &self.identity, raw),
+        }
+    }
+}
+
+/// Il turno fra più finestre, finché resta in vita.
+fn turn(dir: &Path) -> Option<std::fs::File> {
+    let f = std::fs::File::create(dir.join("vault.lock")).ok()?;
+    f.lock().ok()?;
+    Some(f)
+}
+
+/// La chiave di `key.duck`, ricavata dalla password.
+struct Lock {
+    /// Parametri e sale.
+    head: [u8; 28],
+    kek: Zeroizing<[u8; 32]>,
+}
+
+impl Lock {
+    fn new(password: &str) -> Result<Self, Error> {
+        let mut head = [0u8; 28];
+        for (at, n) in [KDF.0, KDF.1, KDF.2].into_iter().enumerate() {
+            head[at * 4..at * 4 + 4].copy_from_slice(&n.to_le_bytes());
+        }
+        head[12..].copy_from_slice(&random::<16>()?);
+        Ok(Self { kek: derive(password, &head[12..], KDF)?, head })
+    }
+
+    /// Dà anche i semi: uno, o due se un passaggio è rimasto a metà.
+    fn open(raw: &[u8], password: &str) -> Result<(Self, Zeroizing<Vec<u8>>), Error> {
+        const HEAD: usize = 8 + 28 + 24;
+        let bad = Error::Damaged("key.duck");
+        let fits = match raw.get(..8) {
+            Some(m) if m == KEY_OLD => raw.len() == HEAD + SEEDS + TAG,
+            Some(m) if m == KEY_MAGIC => [SEEDS, 2 * SEEDS].contains(&raw.len().saturating_sub(HEAD + TAG)),
+            _ => false,
+        };
+        if !fits {
+            return Err(bad);
+        }
+        let head: [u8; 28] = raw[8..36].try_into().expect("28 byte");
+        let n = |at: usize| u32::from_le_bytes(head[at..at + 4].try_into().expect("4 byte"));
+        let kdf = (n(0), n(4), n(8));
+        if kdf.0 > MAX_MEM_KIB || kdf.1 > MAX_PASSES || kdf.2 > MAX_LANES {
+            return Err(bad);
+        }
+        let kek = derive(password, &head[12..], kdf)?;
+        let nonce = raw[36..HEAD].try_into().expect("24 byte");
+        let plain = open(&kek, &nonce, &raw[..36], &raw[HEAD..]).ok_or(Error::WrongPassword)?;
+        Ok((Self { head, kek }, plain))
+    }
+
+    fn write(&self, dir: &Path, new: &Identity, old: Option<&Identity>) -> Result<(), Error> {
+        let mut seeds = Zeroizing::new(Vec::with_capacity(2 * SEEDS));
+        seeds.extend_from_slice(new.seeds.as_ref());
+        if let Some(o) = old {
+            seeds.extend_from_slice(o.seeds.as_ref());
+        }
+        let mut out = [KEY_MAGIC.as_slice(), &self.head].concat();
         let nonce = random::<24>()?;
-        let ct = seal(&kek, &nonce, &out, self.identity.seeds.as_ref());
+        let ct = seal(&self.kek, &nonce, &out, &seeds);
         out.extend_from_slice(&nonce);
         out.extend_from_slice(&ct);
-        write_atomic(&key_path(&self.dir), &out)?;
+        write_atomic(&key_path(dir), &out)?;
         Ok(())
     }
 }
 
 fn encrypt(to: &Identity, data: &Contents) -> Result<Vec<u8>, Error> {
     let plain = Zeroizing::new(serde_json::to_vec(data).map_err(|e| Error::Io(e.to_string()))?);
-    encrypt_as(VAULT_MAGIC, &Lid::of(to), &plain)
+    encrypt_as(VAULT.magic, &Lid::of(to), &plain)
 }
 
 /// `magic` è autenticato: un file non può passare per un altro.
 fn encrypt_as(magic: &[u8; 8], to: &Lid, plain: &[u8]) -> Result<Vec<u8>, Error> {
+    let auth = match (signed(magic), &to.auth) {
+        (false, _) => None,
+        (true, Some(a)) => Some(&**a),
+        (true, None) => return Err(Error::Io(tr("Cassaforte chiusa").into())),
+    };
     let m = Zeroizing::new(random::<32>()?);
     let (ct, ss_kem) = to.ek.encapsulate_deterministic(&(*m).into());
     let eph = StaticSecret::from(random::<32>()?);
     let eph_pub = PublicKey::from(&eph);
     let ss_x = eph.diffie_hellman(&to.x);
-    let key = combine(&ss_kem, ss_x.as_bytes(), &ct, eph_pub.as_bytes(), &to.id);
+    let key = combine(&ss_kem, ss_x.as_bytes(), &ct, eph_pub.as_bytes(), &to.id, auth);
 
     let nonce = random::<24>()?;
     let mut out = Vec::with_capacity(8 + 32 + CT_LEN + 32 + 24 + plain.len() + TAG);
@@ -395,26 +589,30 @@ fn encrypt_as(magic: &[u8; 8], to: &Lid, plain: &[u8]) -> Result<Vec<u8>, Error>
     Ok(out)
 }
 
-fn decrypt(me: &Identity, raw: &[u8]) -> Result<Contents, Error> {
-    let plain = decrypt_as(VAULT_MAGIC, "vault.duck", me, raw)?;
-    serde_json::from_slice(&plain).map_err(|_| Error::Damaged("vault.duck"))
+fn signed(magic: &[u8]) -> bool {
+    magic[7] == b'2'
 }
 
-fn decrypt_as(magic: &[u8; 8], name: &'static str, me: &Identity, raw: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
-    let bad = || Error::Damaged(name);
+/// `lax`: anche il formato di prima, che chiunque può fabbricare.
+fn decrypt_as(sort: &Sort, lax: bool, me: &Identity, raw: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let bad = || Error::Damaged(sort.name);
     const HEAD: usize = 8 + 32 + CT_LEN + 32;
-    if raw.len() < HEAD + 24 + TAG || &raw[..8] != magic {
+    if raw.len() < HEAD + 24 + TAG || (&raw[..8] != sort.magic && &raw[..8] != sort.old) {
         return Err(bad());
     }
     let id = me.id();
     if raw[8..40] != id {
         return Err(Error::Mismatch);
     }
+    if &raw[..8] != sort.magic && !lax {
+        return Err(bad());
+    }
+    let auth = signed(&raw[..8]).then(|| me.auth());
     let ct = &raw[40..40 + CT_LEN];
     let eph: [u8; 32] = raw[40 + CT_LEN..HEAD].try_into().expect("32 byte");
     let ss_kem = me.kem.decapsulate_slice(ct).map_err(|_| bad())?;
     let ss_x = me.x.diffie_hellman(&PublicKey::from(eph));
-    let key = combine(&ss_kem, ss_x.as_bytes(), ct, &eph, &id);
+    let key = combine(&ss_kem, ss_x.as_bytes(), ct, &eph, &id, auth.as_deref());
     let nonce = raw[HEAD..HEAD + 24].try_into().expect("24 byte");
     open(&key, &nonce, &raw[..HEAD], &raw[HEAD + 24..]).ok_or_else(bad)
 }
@@ -501,10 +699,10 @@ mod tests {
         for at in [0, 20, 100, 1600, 1620, 1650, good.len() - 1] {
             let mut bad = good.clone();
             bad[at] ^= 1;
-            assert!(decrypt(&v.identity, &bad).is_err(), "byte {at}");
+            assert!(v.contents(&bad).is_err(), "byte {at}");
         }
         for len in [0, 7, 40, 1700] {
-            assert!(decrypt(&v.identity, &good[..len.min(good.len() - 1)]).is_err());
+            assert!(v.contents(&good[..len.min(good.len() - 1)]).is_err());
         }
         // I parametri Argon2 sono autenticati e hanno un tetto.
         let k = d.join("key.duck");
@@ -514,17 +712,104 @@ mod tests {
         assert_eq!(Vault::unlock(&d, "a").err(), Some(Error::Damaged("key.duck")));
     }
 
-    #[test]
-    fn change_password_keeps_the_vault() {
-        let d = dir("pw");
-        let mut v = Vault::create(&d, "vecchia").unwrap();
+    /// La cassaforte com'era prima dei formati `2`.
+    fn as_before(d: &Path, password: &str) -> Lid {
+        let mut v = Vault::create(d, password).unwrap();
         v.data.profiles.push(sample());
-        v.save().unwrap();
-        let before = std::fs::read(d.join("vault.duck")).unwrap();
+        let mut l = v.lid();
+        l.auth = None;
+        let lock = Lock::new(password).unwrap();
+        let mut key = [KEY_OLD.as_slice(), &lock.head].concat();
+        let ct = seal(&lock.kek, &[7; 24], &key, v.identity.seeds.as_ref());
+        key.extend([7; 24]);
+        key.extend(ct);
+        std::fs::write(d.join("key.duck"), key).unwrap();
+        std::fs::write(d.join("vault.duck"), encrypt_as(VAULT.old, &l, &serde_json::to_vec(&v.data).unwrap()).unwrap()).unwrap();
+        std::fs::write(d.join("history.duck"), encrypt_as(HISTORY.old, &l, b"storia").unwrap()).unwrap();
+        std::fs::write(d.join("tabs.duck"), l.seal(b"schede").unwrap()).unwrap();
+        std::fs::create_dir_all(d.join("console")).unwrap();
+        std::fs::write(d.join("console/a-b.0.duck"), l.seal(b"testo").unwrap()).unwrap();
+        l
+    }
+
+    fn whole(v: &Vault) {
+        let read = |n: &str| std::fs::read(v.dir.join(n)).unwrap();
+        assert_eq!(v.data.profiles.len(), 1);
+        assert_eq!(v.load_history().unwrap().as_slice(), b"storia");
+        assert_eq!(v.unseal_tabs(&read("tabs.duck")).unwrap().as_slice(), b"schede");
+        assert_eq!(v.unseal(&read("console/a-b.0.duck")).unwrap().as_slice(), b"testo");
+    }
+
+    #[test]
+    fn an_old_vault_is_read_once_and_renewed() {
+        let d = dir("v1");
+        let before = as_before(&d, "a");
+        whole(&Vault::unlock(&d, "a").unwrap());
+        for (f, m) in [("key.duck", KEY_MAGIC), ("vault.duck", VAULT.magic), ("history.duck", HISTORY.magic), ("tabs.duck", TABS.magic)] {
+            assert_eq!(&std::fs::read(d.join(f)).unwrap()[..8], m, "{f}");
+        }
+        assert_eq!(std::fs::read(d.join("key.duck")).unwrap().len(), 60 + SEEDS + TAG);
+        whole(&Vault::unlock(&d, "a").unwrap());
+        assert!(!before.fits(&d));
+    }
+
+    /// Chi può scrivere nella cartella ha la chiave pubblica: non gli basta.
+    #[test]
+    fn a_forged_file_is_refused() {
+        let d = dir("falso");
+        let v = Vault::create(&d, "a").unwrap();
+        v.lid();
+        let l = Lid::load(&d).unwrap();
+        assert!(l.seal_tabs(b"x").is_err());
+        for magic in [VAULT.old, CONSOLE_MAGIC] {
+            let raw = encrypt_as(magic, &l, b"{\"profiles\":[]}").unwrap();
+            assert!(v.contents(&raw).is_err() && v.unseal_tabs(&raw).is_none());
+            std::fs::write(d.join("vault.duck"), &raw).unwrap();
+            assert_eq!(Vault::unlock(&d, "a").err(), Some(Error::Damaged("vault.duck")));
+            // Con la targhetta nuova e senza il segreto.
+            let mut raw = raw;
+            raw[..8].copy_from_slice(VAULT.magic);
+            assert!(v.contents(&raw).is_err());
+        }
+    }
+
+    #[test]
+    fn the_old_password_does_not_open_what_comes_later() {
+        let d = dir("pw");
+        as_before(&d, "vecchia");
+        let mut v = Vault::unlock(&d, "vecchia").unwrap();
+        let old_key = std::fs::read(d.join("key.duck")).unwrap();
         v.change_password("nuova").unwrap();
-        assert_eq!(before, std::fs::read(d.join("vault.duck")).unwrap());
+        whole(&v);
         assert_eq!(Vault::unlock(&d, "vecchia").err(), Some(Error::WrongPassword));
-        assert_eq!(Vault::unlock(&d, "nuova").unwrap().data.profiles.len(), 1);
+        whole(&Vault::unlock(&d, "nuova").unwrap());
+        std::fs::write(d.join("key.duck"), old_key).unwrap();
+        assert_eq!(Vault::unlock(&d, "vecchia").err(), Some(Error::Mismatch));
+    }
+
+    #[test]
+    fn an_interrupted_change_is_finished_later() {
+        let d = dir("meta");
+        as_before(&d, "a");
+        let mut v = Vault::unlock(&d, "a").unwrap();
+        let keep = |n: &str| (d.join(n), std::fs::read(d.join(n)).unwrap());
+        let before = ["vault.duck", "history.duck", "tabs.duck", "console/a-b.0.duck"].map(keep);
+        let lock = Lock::new("b").unwrap();
+        let new = Identity::from_seeds(Zeroizing::new(random().unwrap()));
+        lock.write(&d, &new, Some(&v.identity)).unwrap();
+        whole(&Vault::unlock(&d, "b").unwrap());
+        // E anche se si era fermata più avanti, con qualche file ancora di prima.
+        for (p, raw) in &before[1..] {
+            std::fs::write(p, raw).unwrap();
+        }
+        let mine = Vault::unlock(&d, "b").unwrap();
+        lock.write(&d, &mine.identity, Some(&v.identity)).unwrap();
+        whole(&Vault::unlock(&d, "b").unwrap());
+        // Una finestra rimasta indietro non ci scrive sopra.
+        let now = std::fs::read(d.join("vault.duck")).unwrap();
+        v.data.profiles.clear();
+        assert!(v.save().is_err() && v.change_password("c").is_err());
+        assert_eq!(std::fs::read(d.join("vault.duck")).unwrap(), now);
     }
 
     #[test]

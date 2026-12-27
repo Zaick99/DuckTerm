@@ -9,6 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **DuckTerm no longer opens a shell by itself.** The tabs you left open come back; with none, you land on the page where you
   choose a shell, a group or a connection.
 - **A click beside the page opened with `+`** closes it like Esc, back to the tab you were on.
+- **The search box of that page stays at the top** while the list scrolls under it.
 
 ## [0.3.9] - 2026-12-27
 

@@ -118,18 +118,23 @@ impl App {
             }
         }
         let (mut deed, mut fresh) = (None, false);
+        // La ricerca sta ferma in cima; scorre solo quello che c'è sotto.
+        let open = !self.locked();
+        if open {
+            let area = ui.available_rect_before_wrap();
+            let area = area.shrink2(vec2(side(area.width()), 0.0)).with_min_y(area.top() + 14.0);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| self.ask_bar(ui, grab, &mut deed));
+            ui.add_space(4.0);
+        }
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             let side = side(ui.available_width());
             let area = ui.available_rect_before_wrap();
-            let area = Rect::from_min_max(area.min + vec2(side, 14.0), area.max - vec2(side, 0.0));
+            let area = Rect::from_min_max(area.min + vec2(side, if open { 0.0 } else { 14.0 }), area.max - vec2(side, 0.0));
             ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                 if self.locked() {
                     ui.add_space(26.0);
                     self.lock_face(ui, p, grab);
                     ui.add_space(12.0);
-                }
-                if !self.locked() {
-                    self.ask_bar(ui, grab, &mut deed);
                 }
                 // Dal telefono si va altrove: la sua shell sta in fondo.
                 if duck::PHONE && !self.locked() {

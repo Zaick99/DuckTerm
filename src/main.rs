@@ -59,6 +59,8 @@ fn main() -> eframe::Result {
             println!("DuckTerm {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
+        Some("--mcp") => std::process::exit(duckterm::agents::mcp()),
+        Some("--agent") => std::process::exit(duckterm::agents::cli(&args[1..])),
         Some("--ls") => std::process::exit(duckterm::ls::run(&args[1..])),
         _ => {}
     }

@@ -96,6 +96,85 @@ pub struct Step {
     pub send: String,
 }
 
+/// Da dove si passa per arrivare al server.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Way {
+    #[default]
+    Direct,
+    Jump,
+    /// Un programma che parla col server dai suoi flussi, come `ProxyCommand`.
+    Command,
+    Socks,
+    Http,
+}
+
+impl Way {
+    pub const ALL: &[Way] = &[Way::Direct, Way::Jump, Way::Command, Way::Socks, Way::Http];
+    pub fn label(self) -> &'static str {
+        match self {
+            Way::Direct => tr("Diretta"),
+            Way::Jump => tr("Host di salto"),
+            Way::Command => tr("Comando proxy"),
+            Way::Socks => tr("Proxy SOCKS5"),
+            Way::Http => tr("Proxy HTTP"),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Proxy {
+    /// `%h` e `%p` diventano l'host e la porta.
+    pub command: String,
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub password: String,
+}
+
+/// Gli algoritmi ammessi, col nome che hanno nel protocollo. Una voce vuota: li sceglie DuckTerm.
+#[derive(Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Algs {
+    pub cipher: Vec<String>,
+    pub kex: Vec<String>,
+    pub mac: Vec<String>,
+    pub key: Vec<String>,
+    pub zip: Vec<String>,
+}
+
+/// Cosa può fare un agente nel gruppo in cui sta la sua scheda.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Reach {
+    /// Lo si chiede la prima volta che ci prova.
+    #[default]
+    Ask,
+    /// Guarda gli schermi, senza scriverci.
+    Read,
+    Full,
+    Never,
+}
+
+impl Reach {
+    pub const ALL: &[Reach] = &[Reach::Ask, Reach::Read, Reach::Full, Reach::Never];
+    pub fn label(self) -> &'static str {
+        match self {
+            Reach::Ask => tr("Chiedi ogni volta"),
+            Reach::Read => tr("Solo lettura"),
+            Reach::Full => tr("Possono eseguire"),
+            Reach::Never => tr("Mai"),
+        }
+    }
+}
+
+/// Le impostazioni di un gruppo: valgono per le sue connessioni, dove queste non ne hanno una loro.
+#[derive(Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Team {
+    pub base: Profile,
+    pub agents: Reach,
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
@@ -133,6 +212,30 @@ pub struct Profile {
     pub command: String,
     pub cwd: String,
     pub steps: Vec<Step>,
+    /// Righe da scrivere appena la shell è pronta, dopo i passi.
+    pub script: String,
+    pub way: Way,
+    pub proxy: Proxy,
+    pub algs: Algs,
+    pub x11: bool,
+    /// Senza il testo di benvenuto del server.
+    pub quiet: bool,
+    /// Schermo pulito appena dentro.
+    pub clear: bool,
+    /// Più schede sulla stessa macchina passano da un solo collegamento.
+    pub reuse: bool,
+    /// Ricollegandosi torna nella cartella di prima.
+    pub stay: bool,
+    /// Dopo quanti segnali di vita senza risposta la connessione è caduta.
+    pub keepalive_max: u32,
+    /// Quanti secondi aspettare che il server sia pronto.
+    pub patience: u32,
+    /// Il nome del terminale detto al server; vuoto: `xterm-256color`.
+    pub term: String,
+    /// Variabili d'ambiente, una per riga: `NOME=valore`.
+    pub env: String,
+    /// Non prende niente dal gruppo.
+    pub alone: bool,
     /// Spenta: resta salvata, ma il suo gruppo si apre senza di lei.
     pub off: bool,
     /// La shell locale si apre col prompt e con `ls` di DuckTerm. Si decide aprendola.
@@ -170,6 +273,20 @@ impl Default for Profile {
             command: String::new(),
             cwd: String::new(),
             steps: vec![],
+            script: String::new(),
+            way: Way::Direct,
+            proxy: Proxy::default(),
+            algs: Algs::default(),
+            x11: false,
+            quiet: false,
+            clear: false,
+            reuse: false,
+            stay: false,
+            keepalive_max: 3,
+            patience: 15,
+            term: String::new(),
+            env: String::new(),
+            alone: false,
             off: false,
             dressed: false,
         }
@@ -206,6 +323,45 @@ impl Profile {
         }
     }
 
+    /// La strada scelta. Le connessioni salvate prima di `way` hanno solo il salto.
+    pub fn way(&self) -> Way {
+        if self.way == Way::Direct && !self.jump.trim().is_empty() { Way::Jump } else { self.way }
+    }
+
+    /// Prende dal gruppo ciò che qui è rimasto com'era in partenza. Credenziali, strada e
+    /// scelta degli algoritmi si prendono intere: mescolarle darebbe un accesso che nessuno ha scritto.
+    pub fn under(mut self, g: &Profile) -> Profile {
+        if self.alone {
+            return self;
+        }
+        let d = Profile::default();
+        macro_rules! take {
+            ($($f:ident),*) => { $(if self.$f == d.$f { self.$f.clone_from(&g.$f); })* };
+        }
+        take!(user, keepalive, keepalive_max, patience, script, steps, term, env);
+        if self.kind == Kind::Ssh {
+            take!(algs, x11, agent, quiet, clear, reuse, stay);
+            if (self.auth, self.password.is_empty(), self.key.is_empty()) == (d.auth, true, true) {
+                take!(auth, password, key, key_pass);
+            }
+            if self.way() == Way::Direct {
+                take!(way, jump, proxy);
+            }
+            if !(self.pq_only || self.legacy) {
+                take!(pq_only, legacy);
+            }
+            for f in &g.forwards {
+                // Due porte uguali non si aprono: vale quella della connessione.
+                if !self.forwards.iter().any(|x| (x.kind == ForwardKind::Remote, x.port) == (f.kind == ForwardKind::Remote, f.port)) {
+                    self.forwards.push(f.clone());
+                }
+            }
+        } else if self.password.is_empty() {
+            take!(password);
+        }
+        self
+    }
+
     /// Cosa manca per aprire la connessione, se manca qualcosa.
     pub fn problem(&self) -> Option<&'static str> {
         match self.kind {
@@ -215,6 +371,12 @@ impl Profile {
             _ if self.host.trim().is_empty() => Some(tr("Scrivi il nome o l'indirizzo dell'host")),
             _ if self.host.trim().contains(char::is_whitespace) => Some(tr("Il nome dell'host non può contenere spazi")),
             _ if self.port == 0 => Some(tr("La porta non può essere 0")),
+            Kind::Ssh => match self.way() {
+                Way::Jump if self.jump.trim().is_empty() => Some(tr("Scegli l'host di salto")),
+                Way::Command if self.proxy.command.trim().is_empty() => Some(tr("Scrivi il comando proxy")),
+                Way::Socks | Way::Http if self.proxy.host.trim().is_empty() || self.proxy.port == 0 => Some(tr("Scrivi l'indirizzo e la porta del proxy")),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -317,6 +479,8 @@ pub struct Settings {
     pub lock_after: u32,
     /// Quanto è largo il cassetto dei file.
     pub drawer: f32,
+    /// Ogni connessione comincia con lo schermo pulito.
+    pub clear: bool,
 }
 
 impl Default for Settings {
@@ -343,6 +507,7 @@ impl Default for Settings {
             recall: true,
             lock_after: 0,
             drawer: 280.0,
+            clear: false,
         }
     }
 }
@@ -407,6 +572,28 @@ mod tests {
         assert_eq!(Profile::parse_target("fe80::1").unwrap().host, "fe80::1");
         assert!(Profile::parse_target("srv:abc").is_none());
         assert!(Profile::parse_target("").is_none());
+    }
+
+    #[test]
+    fn a_connection_takes_from_its_group_only_what_it_has_not() {
+        let g = Profile {
+            user: "root".into(),
+            password: "g".into(),
+            keepalive: 5,
+            jump: "ponte".into(),
+            forwards: vec![Forward { port: 1, ..Forward::default() }, Forward { port: 2, ..Forward::default() }],
+            clear: true,
+            ..Profile::default()
+        };
+        let p = Profile { host: "h".into(), forwards: vec![Forward { port: 2, target: "mio".into(), ..Forward::default() }], ..Profile::default() };
+        let q = p.clone().under(&g);
+        assert_eq!((q.user.as_str(), q.password.as_str(), q.keepalive, q.jump.as_str(), q.clear), ("root", "g", 5, "ponte", true));
+        assert_eq!(q.forwards.iter().map(|f| (f.port, f.target.as_str())).collect::<Vec<_>>(), [(2, "mio"), (1, "127.0.0.1")]);
+        // Una chiave sua non si accompagna alla password del gruppo, né un proxy suo al salto del gruppo.
+        let q = Profile { user: "io".into(), key: "k".into(), way: Way::Socks, ..p.clone() }.under(&g);
+        assert_eq!((q.user.as_str(), q.password.as_str(), q.way(), q.jump.as_str()), ("io", "", Way::Socks, ""));
+        let alone = Profile { alone: true, ..p };
+        assert!(alone.clone().under(&g) == alone);
     }
 
     #[test]

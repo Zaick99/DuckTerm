@@ -6,7 +6,7 @@
 use crate::lang::tr;
 use crate::tf;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ use crate::capture::{Capture, cursor_line, full_above};
 use crate::files::{Move, Remote};
 use crate::journal::Journal;
 use crate::schemes::Scheme;
+use crate::session::tunnel::Tunnels;
 
 /// Mai più di ~250 fotogrammi al secondo: sotto i 4 ms si scalda la CPU senza che si veda.
 const FRAME: Duration = Duration::from_millis(4);
@@ -77,6 +78,16 @@ pub struct Shared {
     capture: Mutex<Option<Capture>>,
     /// I file della macchina, finché è collegata in SSH.
     remote: Mutex<Option<Arc<Remote>>>,
+    /// I tunnel del collegamento, finché è aperto.
+    tunnels: Mutex<Option<Arc<Tunnels>>>,
+    /// La cartella della shell dall'altra parte, l'ultima volta che la si è saputa.
+    far: Mutex<Option<String>>,
+    /// Il gettone di chi ci gira dentro, se è una shell di questo computer.
+    token: Mutex<Option<String>>,
+    /// Quante volte ci si è scritto.
+    typed: AtomicU64,
+    /// Quante domande aspettano una risposta.
+    asked: AtomicUsize,
     moves: Mutex<Vec<Arc<Move>>>,
     /// Il processo della shell locale.
     pub pid: Mutex<Option<u32>>,
@@ -144,6 +155,7 @@ impl Shared {
     }
     pub fn input(&self, bytes: impl Into<Vec<u8>>) {
         self.touched.store(true, Ordering::Relaxed);
+        self.typed.fetch_add(1, Ordering::Relaxed);
         self.send(Cmd::Input(bytes.into()));
     }
     pub fn set_writer(&self, w: impl Fn(Cmd) + Send + Sync + 'static) {
@@ -181,6 +193,47 @@ impl Shared {
     pub fn set_remote(&self, r: Option<Arc<Remote>>) {
         *lock(&self.remote) = r;
         self.notify();
+    }
+    pub fn tunnels(&self) -> Option<Arc<Tunnels>> {
+        lock(&self.tunnels).clone()
+    }
+    pub(crate) fn set_tunnels(&self, t: Option<Arc<Tunnels>>) {
+        *lock(&self.tunnels) = t;
+        self.notify();
+    }
+    pub(crate) fn context(&self) -> egui::Context {
+        self.ctx.clone()
+    }
+    pub fn token(&self) -> Option<String> {
+        lock(&self.token).clone()
+    }
+    pub(crate) fn set_token(&self, t: String) {
+        *lock(&self.token) = Some(t);
+    }
+    /// Prende la sessione per un comando; falso se ce n'è già uno.
+    pub fn claim(&self) -> bool {
+        !self.capturing.swap(true, Ordering::AcqRel)
+    }
+    pub fn typed(&self) -> u64 {
+        self.typed.load(Ordering::Relaxed)
+    }
+    pub(crate) fn set_far(&self, d: String) {
+        *lock(&self.far) = Some(d);
+        self.notify();
+    }
+    pub fn far(&self) -> Option<String> {
+        lock(&self.far).clone()
+    }
+    /// Finisce dopo `t` in cui non si stava aspettando chi usa l'app.
+    pub(crate) async fn idle_for(&self, t: Duration) {
+        const STEP: Duration = Duration::from_millis(100);
+        let mut left = t;
+        while !left.is_zero() {
+            tokio::time::sleep(STEP).await;
+            if self.asked.load(Ordering::Relaxed) == 0 {
+                left = left.saturating_sub(STEP);
+            }
+        }
     }
     /// La cartella in cui sta la shell locale.
     pub fn folder(&self) -> Option<std::path::PathBuf> {
@@ -307,6 +360,14 @@ impl Shared {
         let wrong = lock(&self.wrong).take();
         lock(&self.asks).push_back(Ask { title: title.into(), text: text.into(), danger, fields, ok, wrong, reply });
         self.notify();
+        struct Out<'a>(&'a AtomicUsize);
+        impl Drop for Out<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::Relaxed);
+            }
+        }
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        let _out = Out(&self.asked);
         answer.await.ok().flatten()
     }
 }
@@ -404,6 +465,11 @@ pub fn new(ctx: &egui::Context, scrollback: usize, scheme: Arc<Scheme>) -> (Scre
         capturing: AtomicBool::new(false),
         capture: Mutex::new(None),
         remote: Mutex::new(None),
+        tunnels: Mutex::new(None),
+        far: Mutex::new(None),
+        token: Mutex::new(None),
+        typed: AtomicU64::new(0),
+        asked: AtomicUsize::new(0),
         moves: Mutex::default(),
         pid: Mutex::default(),
         said: Mutex::default(),
@@ -480,13 +546,23 @@ pub struct Sink {
     pub shared: Arc<Shared>,
     parser: Processor<StdSyncHandler>,
     guard: Guard,
+    last: Instant,
 }
 
 impl Sink {
     pub fn new(screen: Screen, shared: Arc<Shared>) -> Self {
-        Self { screen, shared, parser: Processor::new(), guard: Guard::default() }
+        Self { screen, shared, parser: Processor::new(), guard: Guard::default(), last: Instant::now() }
+    }
+    /// Da quanto non arriva niente.
+    pub(crate) fn quiet(&self) -> Duration {
+        self.last.elapsed()
+    }
+    /// La riga su cui sta il cursore.
+    pub(crate) fn line(&self) -> String {
+        cursor_line(&*self.screen.lock())
     }
     pub fn feed(&mut self, bytes: &[u8]) {
+        self.last = Instant::now();
         let mut own = bytes.to_vec();
         let n = self.guard.pass(&mut own);
         let bytes = &own[..n];

@@ -64,6 +64,13 @@ fn spawn(
     for (k, v) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor"), ("TERM_PROGRAM", "DuckTerm")] {
         opt.env.insert(k.into(), v.into());
     }
+    for (k, v) in p.env.lines().filter_map(|l| l.split_once('=')) {
+        opt.env.insert(k.trim().into(), v.trim().into());
+    }
+    if let Some((at, token)) = crate::agents::seat() {
+        opt.env.insert(crate::agents::VAR.into(), at);
+        proxy.0.set_token(token);
+    }
     // Aperto da un'icona, macOS non dice in che lingua si scrive: senza, i caratteri non ASCII si rompono.
     if cfg!(target_os = "macos") && ["LC_ALL", "LC_CTYPE", "LANG"].iter().all(|k| std::env::var_os(k).is_none()) {
         opt.env.insert("LC_CTYPE".into(), "UTF-8".into());

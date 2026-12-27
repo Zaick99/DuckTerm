@@ -5,25 +5,22 @@
 use crate::lang::tr;
 use crate::tf;
 use std::borrow::Cow;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use russh::client::{self, AuthResult, ChannelOpenHandle, Handle, KeyboardInteractiveAuthResponse as Kbd};
 use russh::keys::{Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate, agent::AgentIdentity, agent::client::AgentClient};
 use russh::{Channel, ChannelMsg, ChannelOpenFailure, ChannelWriteHalf, Disconnect, MethodKind, MethodSet, Preferred};
 use russh::{cipher, kex, mac};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, copy_bidirectional};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncRead, AsyncWrite, copy_bidirectional};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use super::{Stop, stopped, Script, closed_early, dial};
+use super::tunnel::{Remotes, Tunnels};
+use super::{Hush, Script, Stop, Typist, closed_early, dial, road, stopped, x11};
 use crate::files::Remote;
-use crate::model::{Auth, Forward, ForwardKind, Profile};
+use crate::model::{Algs, Auth, Profile};
 use crate::store::{self, HostCheck};
-use crate::term::{Cmd, Kex, Shared, Sink, Status};
-
-type Remotes = Arc<Mutex<HashMap<u32, (String, u16)>>>;
+use crate::term::{Cmd, Kex, Shared, Sink, Status, lock};
 
 const PQ: &[kex::Name] = &[
     kex::MLKEM768X25519_SHA256,
@@ -50,26 +47,87 @@ const EXT: &[kex::Name] = &[
     kex::EXTENSION_OPENSSH_STRICT_KEX_AS_SERVER,
 ];
 
+const MORE: &[kex::Name] = &[kex::DH_G15_SHA512, kex::DH_G17_SHA512, kex::DH_G18_SHA512];
+const CBC: &[cipher::Name] = &[cipher::AES_256_CBC, cipher::AES_192_CBC, cipher::AES_128_CBC, cipher::TRIPLE_DES_CBC];
+const CIPHERS: &[cipher::Name] =
+    &[cipher::CHACHA20_POLY1305, cipher::AES_256_GCM, cipher::AES_128_GCM, cipher::AES_256_CTR, cipher::AES_192_CTR, cipher::AES_128_CTR];
+const MACS: &[mac::Name] = &[mac::HMAC_SHA512_ETM, mac::HMAC_SHA256_ETM, mac::HMAC_SHA512, mac::HMAC_SHA256];
+const SHA1: &[mac::Name] = &[mac::HMAC_SHA1_ETM, mac::HMAC_SHA1];
+/// Quella prima dell'autenticazione per ultima: è superficie d'attacco.
+const ZIP: &[russh::compression::Name] = &[russh::compression::ZLIB_LEGACY, russh::compression::ZLIB];
+
+/// Le chiavi degli host, dalla preferita; le ultime si propongono solo se scelte.
+fn host_keys() -> Vec<Algorithm> {
+    let mut k = Preferred::DEFAULT.key.to_vec();
+    k.retain(|a| *a != Algorithm::Rsa { hash: None });
+    k.extend([Algorithm::SkEd25519, Algorithm::SkEcdsaSha2NistP256, Algorithm::Rsa { hash: None }, Algorithm::Dsa]);
+    k
+}
+const RARE: usize = 4;
+
+fn names<T: AsRef<str>>(l: &[T]) -> Vec<String> {
+    l.iter().map(|n| n.as_ref().into()).collect()
+}
+
+/// Tutto ciò che si può scegliere, nell'ordine in cui si propone.
+pub fn known() -> Algs {
+    Algs {
+        cipher: names(&[CIPHERS, CBC].concat()),
+        kex: names(&[PQ, CLASSIC, MORE, OLD].concat()),
+        mac: names(&[MACS, SHA1].concat()),
+        key: host_keys().iter().map(ToString::to_string).collect(),
+        zip: names(&[ZIP, &[russh::compression::NONE]].concat()),
+    }
+}
+
+/// Ciò che questa connessione propone davvero.
+pub fn offered(p: &Profile) -> Algs {
+    let d = preferred(p);
+    Algs {
+        cipher: names(&d.cipher),
+        kex: names(&d.kex).into_iter().filter(|n| !EXT.iter().any(|e| e.as_ref() == n)).collect(),
+        mac: names(&d.mac),
+        key: d.key.iter().map(ToString::to_string).collect(),
+        zip: names(&d.compression),
+    }
+}
+
+/// Le scelte, nel nostro ordine; se non ce n'è di valide, quelle solite.
+fn pick<T: Clone>(all: &[T], usual: Vec<T>, chosen: &[String], name: impl Fn(&T) -> String) -> Vec<T> {
+    let v: Vec<T> = all.iter().filter(|x| chosen.contains(&name(x))).cloned().collect();
+    if v.is_empty() { usual } else { v }
+}
+
 fn preferred(p: &Profile) -> Preferred {
-    let mut k = PQ.to_vec();
+    let name = |n: &dyn AsRef<str>| n.as_ref().to_string();
+    let old = p.legacy && !p.pq_only;
+    let (mut k, mut c, mut m) = (PQ.to_vec(), CIPHERS.to_vec(), MACS.to_vec());
+    let mut keys = host_keys();
+    keys.truncate(keys.len() - RARE);
     if !p.pq_only {
         k.extend(CLASSIC);
-        if p.legacy {
-            k.extend(OLD);
-        }
     }
-    k.extend(EXT);
-    let mut d = Preferred { kex: Cow::Owned(k), ..Preferred::DEFAULT };
-    // Zlib prima dell'autenticazione è superficie d'attacco e su reti moderne rallenta.
-    d.compression = Cow::Borrowed(&[russh::compression::NONE]);
+    if old {
+        k.extend(OLD);
+    }
     if p.legacy {
-        d.cipher.to_mut().extend([cipher::AES_256_CBC, cipher::AES_192_CBC, cipher::AES_128_CBC, cipher::TRIPLE_DES_CBC]);
-        d.mac.to_mut().extend([mac::HMAC_SHA1_ETM, mac::HMAC_SHA1]);
-    } else {
+        c.extend(CBC);
+        m.extend(SHA1);
         // `ssh-rsa` firma con SHA-1: solo per gli apparati vecchi.
-        d.key.to_mut().retain(|a| *a != Algorithm::Rsa { hash: None });
+        keys.push(Algorithm::Rsa { hash: None });
     }
-    d
+    // Chi pretende il post-quantum lo ottiene anche se ha scelto altro.
+    let every = if p.pq_only { PQ.to_vec() } else { [PQ, CLASSIC, MORE, OLD].concat() };
+    let mut k = pick(&every, k, &p.algs.kex, |n| name(n));
+    k.extend(EXT);
+    Preferred {
+        kex: Cow::Owned(k),
+        cipher: Cow::Owned(pick(&[CIPHERS, CBC].concat(), c, &p.algs.cipher, |n| name(n))),
+        mac: Cow::Owned(pick(&[MACS, SHA1].concat(), m, &p.algs.mac, |n| name(n))),
+        key: Cow::Owned(pick(&host_keys(), keys, &p.algs.key, ToString::to_string)),
+        compression: Cow::Owned(pick(&[ZIP, &[russh::compression::NONE]].concat(), vec![russh::compression::NONE], &p.algs.zip, |n| name(n))),
+        ..Preferred::DEFAULT
+    }
 }
 
 pub(crate) struct Client {
@@ -81,6 +139,10 @@ pub(crate) struct Client {
     remotes: Remotes,
     /// Il server può usare le chiavi dell'agente, finché dura la sessione.
     agent: bool,
+    /// Lo schermo su cui il server può aprire finestre.
+    x11: Option<x11::Screen>,
+    /// Il benvenuto del server, da mostrare appena si può.
+    banner: Arc<Mutex<String>>,
 }
 
 impl client::Handler for Client {
@@ -114,6 +176,26 @@ impl client::Handler for Client {
         }
         store::trust_host(&self.host, self.port, &print)?;
         Ok(true)
+    }
+
+    async fn auth_banner(&mut self, text: &str, _: &mut client::Session) -> Result<(), Self::Error> {
+        let mut b = lock(&self.banner);
+        if b.len() < 16 * 1024 {
+            b.push_str(text);
+        }
+        Ok(())
+    }
+
+    async fn server_channel_open_x11(&mut self, channel: Channel<client::Msg>, _: &str, _: u32, reply: ChannelOpenHandle, _: &mut client::Session) -> Result<(), Self::Error> {
+        let Some(x) = self.x11.clone() else {
+            reply.reject(ChannelOpenFailure::AdministrativelyProhibited).await;
+            return Ok(());
+        };
+        tokio::spawn(async move {
+            reply.accept().await;
+            let _ = x.serve(channel.into_stream()).await;
+        });
+        Ok(())
     }
 
     async fn kex_done(&mut self, _: Option<&[u8]>, n: &russh::Names, _: &mut client::Session) -> Result<(), Self::Error> {
@@ -155,17 +237,17 @@ impl client::Handler for Client {
         reply: ChannelOpenHandle,
         _: &mut client::Session,
     ) -> Result<(), Self::Error> {
-        let to = self.remotes.lock().unwrap_or_else(|e| e.into_inner()).get(&port).cloned();
+        let to = lock(&self.remotes).get(&port).cloned();
         // Nessun inoltro richiesto su questa porta: il server non decide da sé dove collegarsi.
-        let Some((host, port)) = to else {
+        let Some(t) = to else {
             reply.reject(ChannelOpenFailure::AdministrativelyProhibited).await;
             return Ok(());
         };
         tokio::spawn(async move {
-            match dial(&host, port).await {
-                Ok(mut s) => {
+            match dial(&t.f.target, t.f.target_port).await {
+                Ok(s) => {
                     reply.accept().await;
-                    let _ = copy_bidirectional(&mut s, &mut channel.into_stream()).await;
+                    t.carry(s, channel.into_stream()).await;
                 }
                 Err(_) => reply.reject(ChannelOpenFailure::ConnectFailed).await,
             }
@@ -200,46 +282,142 @@ fn explain(e: russh::Error, p: &Profile) -> String {
     }
 }
 
-pub async fn run(p: Profile, chain: Vec<Profile>, sink: &mut Sink, mut rx: UnboundedReceiver<Cmd>, mut stop: Stop) -> Result<(), String> {
-    let hops: Vec<Profile> = chain.into_iter().chain([p.clone()]).collect();
-    let shared = sink.shared.clone();
-    let remotes = Remotes::default();
-    let (note_tx, mut notes) = tokio::sync::mpsc::unbounded_channel::<String>();
+/// Un collegamento, con tutto ciò che ci passa. Più schede possono averlo in comune.
+struct Line {
+    /// I salti vanno tenuti vivi: chiuderne uno chiude tutto ciò che ci passa.
+    _hops: Vec<Handle<Client>>,
+    h: Arc<Handle<Client>>,
+    tunnels: Arc<Tunnels>,
+    kex: Option<Kex>,
+    x11: Option<x11::Screen>,
+    shells: Arc<crate::files::Shells>,
+}
 
-    // Le maniglie dei salti vanno tenute vive: chiuderne una chiude tutto ciò che ci passa.
-    let mut handles: Vec<Handle<Client>> = tokio::select! {
-        h = connect(&hops, sink, &remotes) => h?,
-        _ = closed_early(&mut rx) => return Ok(()),
-    };
-    let handle = handles.pop().expect("almeno la destinazione");
-    let ch = handle.channel_open_session().await.map_err(|e| explain(e, &p))?;
-    let s = shared.size();
-    ch.request_pty(false, "xterm-256color", s.num_cols.into(), s.num_lines.into(), 0, 0, &[]).await.map_err(|e| explain(e, &p))?;
-    if p.agent {
-        ch.agent_forward(false).await.map_err(|e| explain(e, &p))?;
+/// Un collegamento aperto e i dati con cui lo si è aperto.
+type Known = (Profile, Vec<Profile>, Weak<Line>);
+static LINES: Mutex<Vec<Known>> = Mutex::new(vec![]);
+
+/// Ciò che decide a quale macchina si entra, e come.
+fn door(p: &Profile) -> Profile {
+    let d = Profile::default();
+    Profile {
+        name: d.name,
+        group: d.group,
+        icon: d.icon,
+        steps: d.steps,
+        script: d.script,
+        forwards: d.forwards,
+        cwd: d.cwd,
+        env: d.env,
+        term: d.term,
+        quiet: d.quiet,
+        clear: d.clear,
+        stay: d.stay,
+        alone: d.alone,
+        ..p.clone()
     }
-    ch.request_shell(false).await.map_err(|e| explain(e, &p))?;
-    shared.set_status(Status::Open);
+}
 
-    let handle = Arc::new(handle);
-    let remote = Arc::new(Remote::new(handle.clone(), crate::store::machine(&p.user, &p.host, p.port)));
-    shared.set_remote(Some(remote.clone()));
-    let mut tasks = tokio::task::JoinSet::new();
-    tasks.spawn(async move { remote.sweep().await });
-    for f in p.forwards.iter().cloned() {
-        match f.kind {
-            ForwardKind::Remote => {
-                // Registrata prima della richiesta: il server può usarla appena risponde.
-                let key = u32::from(f.port);
-                remotes.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (f.target.clone(), f.target_port));
-                match handle.tcpip_forward(f.bind.clone(), key).await {
-                    Ok(_) => sink.note(&tf!("Inoltro remoto: {}:{} → {}:{}", f.bind, f.port, f.target, f.target_port)),
-                    Err(_) => sink.note(&tf!("Il server ha rifiutato l'inoltro remoto della porta {}", f.port)),
-                }
+fn find_line(p: &Profile, chain: &[Profile]) -> Option<Arc<Line>> {
+    let mut l = lock(&LINES);
+    l.retain(|x| x.2.strong_count() > 0);
+    l.iter().find(|x| x.0 == *p && x.1 == chain).and_then(|x| x.2.upgrade()).filter(|x| !x.h.is_closed())
+}
+
+/// Una shell che parte dalla cartella dell'ultima volta.
+fn shell_in(dir: &str) -> Option<String> {
+    let fit = dir.starts_with('/') && !dir.chars().any(char::is_control);
+    fit.then(|| format!("cd '{}' 2>/dev/null; exec \"$SHELL\" -l", dir.replace('\'', "'\\''")))
+}
+
+pub async fn run(p: Profile, chain: Vec<Profile>, sink: &mut Sink, mut rx: UnboundedReceiver<Cmd>, mut stop: Stop) -> Result<(), String> {
+    let shared = sink.shared.clone();
+    let (note_tx, mut notes) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let key = door(&p);
+
+    let mut found = None;
+    if p.reuse
+        && let Some(l) = find_line(&key, &chain)
+        // Un server può limitare le sessioni di un collegamento: allora se ne apre un altro.
+        && let Ok(ch) = l.h.channel_open_session().await
+    {
+        sink.note(&tf!("Dal collegamento già aperto con {}", p.host));
+        if let Some(k) = &l.kex {
+            shared.set_kex(k.clone());
+        }
+        found = Some((l, ch));
+    }
+    let (line, ch) = match found {
+        Some(x) => x,
+        None => {
+            let hops: Vec<Profile> = chain.iter().cloned().chain([p.clone()]).collect();
+            let remotes = Remotes::default();
+            let screen = if p.x11 { x11::Screen::find() } else { None };
+            let mut handles: Vec<Handle<Client>> = tokio::select! {
+                h = connect(&hops, sink, &remotes, &screen) => h?,
+                _ = closed_early(&mut rx) => return Ok(()),
+            };
+            let h = Arc::new(handles.pop().expect("almeno la destinazione"));
+            let ch = h.channel_open_session().await.map_err(|e| explain(e, &p))?;
+            let tunnels = Tunnels::new(h.clone(), remotes, shared.context());
+            let l = Arc::new(Line { _hops: handles, h, tunnels, kex: shared.kex(), x11: screen, shells: Arc::default() });
+            if p.reuse {
+                lock(&LINES).push((key, chain, Arc::downgrade(&l)));
             }
-            _ => drop(tasks.spawn(listen(f, handle.clone(), note_tx.clone()))),
+            for f in p.forwards.iter().cloned() {
+                let tx = note_tx.clone();
+                l.tunnels.open(f, move |t| drop(tx.send(t)));
+            }
+            (l, ch)
+        }
+    };
+    let e = |e| explain(e, &p);
+    let s = shared.size();
+    let term = Some(p.term.trim()).filter(|t| !t.is_empty()).unwrap_or("xterm-256color");
+    ch.request_pty(false, term, s.num_cols.into(), s.num_lines.into(), 0, 0, &[]).await.map_err(e)?;
+    if p.agent {
+        ch.agent_forward(false).await.map_err(e)?;
+    }
+    if p.x11 {
+        match &line.x11 {
+            Some(x) => ch.request_x11(false, false, x.protocol(), x.cookie(), x.screen).await.map_err(e)?,
+            None => sink.note(tr("X11: su questo computer non c'è uno schermo X acceso")),
         }
     }
+    for (k, v) in p.env.lines().filter_map(|l| l.split_once('=')) {
+        ch.set_env(false, k.trim(), v.trim()).await.map_err(e)?;
+    }
+    let shell = line.shells.enter();
+    match shell_in(&p.cwd).filter(|_| p.stay) {
+        Some(c) => ch.exec(false, c).await.map_err(e)?,
+        None => ch.request_shell(false).await.map_err(e)?,
+    }
+    if p.clear {
+        // Ciò che c'era scorre in alto, e lì si ritrova.
+        sink.feed(b"\x1b[2J\x1b[H");
+    }
+    shared.set_status(Status::Open);
+    shared.set_tunnels(Some(line.tunnels.clone()));
+
+    let remote = Arc::new(Remote::new(line.h.clone(), crate::store::machine(&p.user, &p.host, p.port), shell));
+    shared.set_remote(Some(remote.clone()));
+    let mut tasks = tokio::task::JoinSet::new();
+    let (r, x, stay) = (remote, shared.clone(), p.stay);
+    tasks.spawn(async move {
+        r.sweep().await;
+        // Dove si trova la shell si chiede ogni tanto, e solo se intanto ci si è scritto.
+        let mut seen = 0;
+        while stay {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let now = x.typed();
+            if now != seen
+                && let Some((d, _)) = r.places().await
+            {
+                seen = now;
+                x.set_far(d);
+            }
+        }
+    });
 
     let mut script = Script::new(&p.steps);
     if let Some(b) = script.start() {
@@ -251,11 +429,16 @@ pub async fn run(p: Profile, chain: Vec<Profile>, sink: &mut Sink, mut rx: Unbou
     let mut writer = tokio::task::JoinSet::new();
     writer.spawn(write(rx, wr));
     let mut code = None;
+    let mut hush = p.quiet.then(Hush::new);
+    let mut typist = Typist::new(&p.script);
     let end = loop {
         tokio::select! {
             m = rd.wait() => match m {
                 Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) => {
-                    sink.feed(&data);
+                    match &mut hush {
+                        Some(h) => h.hold(&data),
+                        None => sink.feed(&data),
+                    }
                     let r = script.feed(&data);
                     if !r.is_empty() { shared.input(r); }
                 }
@@ -266,13 +449,32 @@ pub async fn run(p: Profile, chain: Vec<Profile>, sink: &mut Sink, mut rx: Unbou
                 _ => {}
             },
             Some(n) = notes.recv() => sink.note(&n),
+            _ = tokio::time::sleep(Duration::from_millis(60)), if hush.is_some() || (typist.busy() && script.done()) => {
+                if let Some(h) = &hush {
+                    if let Some(b) = h.release() {
+                        sink.feed(&b);
+                        hush = None;
+                    }
+                } else if let Some(l) = typist.next(sink) {
+                    shared.input(l);
+                }
+            }
             _ = writer.join_next() => break Ok(()),
             _ = stopped(&mut stop) => break Ok(()),
         }
     };
     writer.abort_all();
     tasks.abort_all();
-    let _ = tokio::time::timeout(Duration::from_secs(2), handle.disconnect(Disconnect::ByApplication, "", "")).await;
+    if let Some(h) = hush {
+        sink.feed(&h.all());
+    }
+    shared.set_tunnels(None);
+    shared.set_remote(None);
+    // L'ultima scheda chiude il collegamento.
+    if let Some(l) = Arc::into_inner(line) {
+        l.tunnels.close();
+        let _ = tokio::time::timeout(Duration::from_secs(2), l.h.disconnect(Disconnect::ByApplication, "", "")).await;
+    }
     end
 }
 
@@ -290,7 +492,7 @@ async fn write(mut rx: UnboundedReceiver<Cmd>, wr: ChannelWriteHalf<client::Msg>
     let _ = wr.close().await;
 }
 
-async fn connect(hops: &[Profile], sink: &mut Sink, remotes: &Remotes) -> Result<Vec<Handle<Client>>, String> {
+async fn connect(hops: &[Profile], sink: &mut Sink, remotes: &Remotes, screen: &Option<x11::Screen>) -> Result<Vec<Handle<Client>>, String> {
     let mut handles: Vec<Handle<Client>> = vec![];
     for (i, p) in hops.iter().enumerate() {
         let via = if i > 0 { tf!(" passando da {}", hops[i - 1].host) } else { String::new() };
@@ -299,28 +501,40 @@ async fn connect(hops: &[Profile], sink: &mut Sink, remotes: &Remotes) -> Result
         config.client_id = russh::SshId::Standard(concat!("SSH-2.0-DuckTerm_", env!("CARGO_PKG_VERSION")).into());
         config.preferred = preferred(p);
         config.keepalive_interval = (p.keepalive > 0).then(|| Duration::from_secs(p.keepalive.into()));
+        config.keepalive_max = p.keepalive_max.max(1) as usize;
         config.nodelay = true;
         let config = Arc::new(config);
+        let last = i + 1 == hops.len();
+        let banner = Arc::new(Mutex::new(String::new()));
         let client = Client {
             host: p.host.trim().into(),
             port: p.port,
             shared: sink.shared.clone(),
-            target: i + 1 == hops.len(),
-            agent: p.agent && i + 1 == hops.len(),
-            remotes: if i + 1 == hops.len() { remotes.clone() } else { Remotes::default() },
+            target: last,
+            agent: p.agent && last,
+            remotes: if last { remotes.clone() } else { Remotes::default() },
+            x11: screen.clone().filter(|_| last),
+            banner: banner.clone(),
         };
-        let mut h = match handles.last() {
-            None => handshake(config, dial(&p.host, p.port).await?, client).await,
+        let wire = match handles.last() {
+            None => road::take(p).await?,
             Some(prev) => {
                 let ch = prev
                     .channel_open_direct_tcpip(p.host.trim(), p.port.into(), "127.0.0.1", 0)
                     .await
                     .map_err(|e| tf!("{} non raggiunge {}:{}: {}", hops[i - 1].host, p.host, p.port, e))?;
-                handshake(config, ch.into_stream(), client).await
+                Box::new(ch.into_stream())
             }
-        }
-        .map_err(|e| explain(e, p))?;
-        let r = authenticate(&mut h, p, sink).await;
+        };
+        let shared = sink.shared.clone();
+        let mut h = tokio::select! {
+            h = handshake(config, wire, client) => h.map_err(|e| explain(e, p))?,
+            _ = shared.idle_for(Duration::from_secs(p.patience.clamp(1, 600).into())) => {
+                return Err(tf!("{}:{} non risponde ({} s)", p.host, p.port, p.patience.max(1)));
+            }
+        };
+        let r = authenticate(&mut h, p, sink, &banner).await;
+        greet(sink, p, &banner);
         r.inspect_err(|_| sink.shared.refuse())?;
         handles.push(h);
     }
@@ -424,7 +638,18 @@ fn plain(s: &str, most: usize) -> String {
     if cut.len() < all.len() { cut + "…" } else { cut }
 }
 
-async fn authenticate(h: &mut Handle<Client>, p: &Profile, sink: &mut Sink) -> Result<(), String> {
+/// Mostra ciò che il server ha detto finora, a meno che non lo si voglia sapere.
+fn greet(sink: &mut Sink, p: &Profile, banner: &Mutex<String>) {
+    let text = std::mem::take(&mut *lock(banner));
+    if p.quiet || text.trim().is_empty() {
+        return;
+    }
+    let clean = |l: &str| l.chars().filter(|c| !c.is_control() || *c == '\t').collect::<String>();
+    let lines: Vec<String> = text.trim_end().lines().map(clean).collect();
+    sink.feed(format!("\x1b[2m{}\x1b[0m\r\n", lines.join("\r\n")).as_bytes());
+}
+
+async fn authenticate(h: &mut Handle<Client>, p: &Profile, sink: &mut Sink, banner: &Mutex<String>) -> Result<(), String> {
     let shared = sink.shared.clone();
     let user = if p.user.trim().is_empty() {
         let f = vec![(tr("Utente").to_string(), true)];
@@ -439,6 +664,8 @@ async fn authenticate(h: &mut Handle<Client>, p: &Profile, sink: &mut Sink) -> R
     if a.note(none) {
         return Ok(());
     }
+    // Prima di chiedere la password: di solito è un avviso di cui tenere conto.
+    greet(sink, p, banner);
 
     let auto = p.auth == Auth::Auto;
     if (auto || p.auth == Auth::Agent) && a.can(MethodKind::PublicKey) && a.agent().await? {
@@ -545,7 +772,7 @@ fn home() -> Option<std::path::PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(Into::into)
 }
 
-fn expand(s: &str) -> std::path::PathBuf {
+pub(crate) fn expand(s: &str) -> std::path::PathBuf {
     match (s.strip_prefix("~/").or_else(|| s.strip_prefix("~\\")), home()) {
         (Some(r), Some(h)) => h.join(r),
         _ => s.into(),
@@ -576,72 +803,39 @@ async fn agent() -> Option<AnyAgent> {
     }
 }
 
-async fn listen(f: Forward, h: Arc<Handle<Client>>, notes: tokio::sync::mpsc::UnboundedSender<String>) {
-    let l = match TcpListener::bind((f.bind.as_str(), f.port)).await {
-        Ok(l) => l,
-        Err(e) => {
-            let _ = notes.send(tf!("Porta {}:{} non disponibile: {}", f.bind, f.port, e));
-            return;
-        }
-    };
-    let what = match f.kind {
-        ForwardKind::Dynamic => tr("proxy SOCKS5").into(),
-        _ => format!("{}:{}", f.target, f.target_port),
-    };
-    let _ = notes.send(tf!("Inoltro: {}:{} → {}", f.bind, f.port, what));
-    while let Ok((mut s, from)) = l.accept().await {
-        let (h, f) = (h.clone(), f.clone());
-        tokio::spawn(async move {
-            let _ = s.set_nodelay(true);
-            let (host, port) = match f.kind {
-                ForwardKind::Dynamic => match socks(&mut s).await {
-                    Ok(t) => t,
-                    Err(_) => return,
-                },
-                _ => (f.target, f.target_port),
-            };
-            let ch = h.channel_open_direct_tcpip(host, port.into(), from.ip().to_string(), from.port().into()).await;
-            if f.kind == ForwardKind::Dynamic {
-                let code = if ch.is_ok() { 0 } else { 5 };
-                if s.write_all(&[5, code, 0, 1, 0, 0, 0, 0, 0, 0]).await.is_err() {
-                    return;
-                }
-            }
-            if let Ok(ch) = ch {
-                let _ = copy_bidirectional(&mut s, &mut ch.into_stream()).await;
-            }
-        });
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// SOCKS5 (RFC 1928), solo CONNECT senza autenticazione. I nomi li risolve il server SSH.
-async fn socks(s: &mut TcpStream) -> std::io::Result<(String, u16)> {
-    let bad = || std::io::Error::from(std::io::ErrorKind::InvalidData);
-    if s.read_u8().await? != 5 {
-        return Err(bad());
-    }
-    let mut methods = vec![0; s.read_u8().await?.into()];
-    s.read_exact(&mut methods).await?;
-    if !methods.contains(&0) {
-        s.write_all(&[5, 0xff]).await?;
-        return Err(bad());
-    }
-    s.write_all(&[5, 0]).await?;
-    let mut head = [0; 4];
-    s.read_exact(&mut head).await?;
-    if head[..2] != [5, 1] {
-        s.write_all(&[5, 7, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
-        return Err(bad());
-    }
-    let host = match head[3] {
-        1 => std::net::Ipv4Addr::from(s.read_u32().await?).to_string(),
-        4 => std::net::Ipv6Addr::from(s.read_u128().await?).to_string(),
-        3 => {
-            let mut name = vec![0; s.read_u8().await?.into()];
-            s.read_exact(&mut name).await?;
-            String::from_utf8(name).map_err(|_| bad())?
+    #[test]
+    fn algorithms_follow_the_choice() {
+        let p = Profile::default();
+        let usual = offered(&p);
+        assert!(usual.kex[0].starts_with("mlkem768x25519") && !usual.mac.iter().any(|m| m.contains("sha1")));
+        assert!(!usual.key.contains(&"ssh-rsa".to_string()) && usual.zip == ["none"]);
+        let mut q = p.clone();
+        q.algs.cipher = vec!["aes128-cbc".into(), "aes256-gcm@openssh.com".into(), "inventato".into()];
+        q.algs.key = vec!["ssh-dss".into(), "rsa-sha2-256".into()];
+        q.algs.zip = vec!["zlib@openssh.com".into(), "none".into()];
+        let o = offered(&q);
+        assert_eq!(o.cipher, ["aes256-gcm@openssh.com", "aes128-cbc"]);
+        assert_eq!(o.key, ["rsa-sha2-256", "ssh-dss"]);
+        assert_eq!(o.zip, ["zlib@openssh.com", "none"]);
+        // Una scelta che non ha senso non lascia senza algoritmi, né aggira il post-quantum.
+        q.algs.cipher = vec!["inventato".into()];
+        q.algs.kex = vec!["diffie-hellman-group1-sha1".into()];
+        q.pq_only = true;
+        assert_eq!(offered(&q).cipher, usual.cipher);
+        assert!(offered(&q).kex.iter().all(|k| k.contains("mlkem") || k.contains("sntrup")));
+        let all = known();
+        for (a, b) in [(&all.cipher, &usual.cipher), (&all.kex, &usual.kex), (&all.mac, &usual.mac), (&all.key, &usual.key)] {
+            assert!(b.iter().all(|n| a.contains(n)), "{a:?} {b:?}");
         }
-        _ => return Err(bad()),
-    };
-    Ok((host, s.read_u16().await?))
+    }
+
+    #[test]
+    fn a_folder_name_stays_a_name() {
+        assert_eq!(shell_in("/a b/l'x").unwrap(), r#"cd '/a b/l'\''x' 2>/dev/null; exec "$SHELL" -l"#);
+        assert!(shell_in("C:\\x").is_none() && shell_in("/a\nid").is_none());
+    }
 }

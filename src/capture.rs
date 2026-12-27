@@ -97,6 +97,24 @@ pub fn full_above<T>(t: &Term<T>) -> String {
     s
 }
 
+/// Le ultime `n` righe scritte, con quelle a capo automatico riunite.
+pub fn last_lines<T>(t: &Term<T>, n: usize) -> String {
+    let (mut out, mut line) = (vec![], String::new());
+    let mut l = t.topmost_line().max(t.bottommost_line() - (n + t.screen_lines()));
+    while l <= t.bottommost_line() {
+        push(t, l, t.columns(), &mut line);
+        if !wraps(t, l) || l == t.bottommost_line() {
+            out.push(line.trim_end().to_string());
+            line.clear();
+        }
+        l += 1;
+    }
+    while out.last().is_some_and(String::is_empty) {
+        out.pop();
+    }
+    out.split_off(out.len().saturating_sub(n)).join("\n")
+}
+
 fn wraps<T>(t: &Term<T>, l: Line) -> bool {
     t.grid()[l][t.last_column()].flags.contains(Flags::WRAPLINE)
 }

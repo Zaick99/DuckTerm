@@ -836,6 +836,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "dsa"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c8573b60d07b5b5cecadc1f978c9b71d5504151e703cbb0439ee4ad301338f3"
+dependencies = [
+ "crypto-bigint",
+ "crypto-common",
+ "crypto-primes",
+ "der",
+ "digest",
+ "rfc6979",
+ "sha2",
+ "signature",
+ "zeroize",
+]
+
+[[package]]
 name = "duckterm"
 version = "0.3.12"
 dependencies = [
@@ -3427,6 +3444,7 @@ dependencies = [
  "ed25519-dalek",
  "elliptic-curve",
  "enum_dispatch",
+ "flate2",
  "futures",
  "getrandom 0.4.4",
  "ghash",
@@ -4150,6 +4168,7 @@ dependencies = [
  "bcrypt-pbkdf",
  "ctutils",
  "curve25519-dalek",
+ "dsa",
  "ed25519-dalek",
  "hex",
  "hmac",
@@ -4302,6 +4321,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-link 0.101.0",

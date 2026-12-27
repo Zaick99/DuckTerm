@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-if [ "${1:-}" = sim ]; then t=aarch64-apple-ios-sim; p=iPhoneSimulator; else t=aarch64-apple-ios; p=iPhoneOS; fi
+if [ "${1:-}" = sim ]; then p=iPhoneSimulator; [ "$(uname -m)" = x86_64 ] && t=x86_64-apple-ios || t=aarch64-apple-ios-sim; else t=aarch64-apple-ios; p=iPhoneOS; fi
 export IPHONEOS_DEPLOYMENT_TARGET=15.0
 cargo build --release --locked --bin DuckTerm --target "$t"
 app=target/ios/Payload/DuckTerm.app

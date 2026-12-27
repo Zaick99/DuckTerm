@@ -79,10 +79,15 @@ jobs:
         with: { name: shot-macos, path: shots }
 
   ios:
-    runs-on: macos-latest
+    # Whichever Mac is free first.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: rustup update stable --no-self-update && rustup default stable && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - run: rustup update stable --no-self-update && rustup default stable && rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: packaging/ios/build.sh
       - run: packaging/ios/build.sh sim
@@ -105,6 +110,6 @@ jobs:
           base64 -b 4000 -i small.jpg | sed 's/^/jpg:/'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
-        with: { name: shot-ios, path: shots }
+        with: { name: 'shot-ios-${{ matrix.os }}', path: shots }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: ios, path: dist }
+        with: { name: 'ios-${{ matrix.os }}', path: dist }

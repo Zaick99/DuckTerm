@@ -11,6 +11,7 @@ use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{self, Align, CentralPanel, Color32, FontId, Frame, Key, Layout, Margin, Panel, RichText, ScrollArea, TextEdit, Ui};
 
 use crate::capture::{self, Outcome, Step};
+use crate::compare::{self, Compared};
 use crate::duck::{self, Palette};
 use crate::history::History;
 use crate::schemes::Scheme;
@@ -119,6 +120,8 @@ pub struct Run {
     pub machines: Vec<Machine>,
     started: Instant,
     took: Option<Duration>,
+    /// Le risposte a confronto, quando ci sono tutte, e di quali macchine sono.
+    set: Option<(Compared, Vec<usize>)>,
 }
 
 impl Run {
@@ -130,6 +133,67 @@ impl Run {
     fn cols(&self, wide: usize) -> usize {
         wide.saturating_sub(self.pad() + 3).max(16)
     }
+
+    /// Cosa mostra davvero: a confronto ci si mette quando hanno finito tutte.
+    fn filter(&self, f: Filter) -> Filter {
+        if f == Filter::Compare && self.set.is_none() { Filter::All } else { f }
+    }
+
+    fn compare(&mut self) {
+        let done: Vec<usize> = (0..self.machines.len()).filter(|i| matches!(self.machines[*i].state, State::Done(_))).collect();
+        if done.len() > 1 {
+            let list: Vec<(&str, &str)> = done.iter().map(|i| (self.machines[*i].name.as_str(), self.machines[*i].text.as_str())).collect();
+            self.set = Some((compare::compare(&list), done));
+        }
+    }
+
+    /// Chi non ha finito non si confronta: se ne dice il perché, in fondo.
+    fn failed(&self) -> impl Iterator<Item = (usize, &Machine)> {
+        self.machines.iter().enumerate().filter(|(_, m)| !matches!(m.state, State::Done(_)))
+    }
+
+    /// Quante righe occupa.
+    fn tall(&self, f: Filter, wide: usize) -> usize {
+        match (&self.set, self.filter(f)) {
+            (Some((c, _)), Filter::Compare) => c.rows.iter().map(|r| lines(r.long + mark(r.kind).len(), self.set_cols(wide))).sum::<usize>() + self.failed().count(),
+            (_, f) => self.machines.iter().map(|m| m.tall(f, self.cols(wide))).sum(),
+        }
+    }
+
+    /// Chi parla in un blocco: la macchina, o quante.
+    fn speaker(&self, b: usize) -> String {
+        match &self.set {
+            Some((c, done)) => match c.blocks[b].who[..] {
+                [one] => self.machines[done[one]].name.chars().take(NAME).collect(),
+                ref all => tf!("{} uguali", all.len()),
+            },
+            None => String::new(),
+        }
+    }
+
+    fn set_pad(&self) -> usize {
+        let blocks = self.set.as_ref().map_or(0, |s| s.0.blocks.len());
+        (0..blocks).map(|b| self.speaker(b).chars().count()).chain(self.failed().map(|(_, m)| m.name.chars().count())).max().unwrap_or(0).min(NAME)
+    }
+
+    fn set_cols(&self, wide: usize) -> usize {
+        wide.saturating_sub(self.set_pad() + 3).max(16)
+    }
+}
+
+/// Quante righe servono a un testo lungo così.
+fn lines(long: usize, cols: usize) -> usize {
+    long.div_ceil(cols).max(1)
+}
+
+/// Il segno davanti a ciò che cambia.
+fn mark(k: compare::Kind) -> &'static str {
+    match k {
+        compare::Kind::Less => "- ",
+        compare::Kind::More => "+ ",
+        compare::Kind::Under => "  ",
+        compare::Kind::Names | compare::Kind::Text => "",
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -139,6 +203,8 @@ enum Filter {
     All,
     /// Le sole righe di errore, di tutte le macchine, una dopo l'altra.
     Errors,
+    /// Le risposte uguali una volta sola; delle altre, solo ciò che cambia.
+    Compare,
 }
 
 #[derive(Default)]
@@ -230,7 +296,7 @@ impl Group {
             .collect();
         self.down = true;
         self.ran = Some(command.into());
-        self.runs.push(Run { command: command.into(), machines, started: Instant::now(), took: None });
+        self.runs.push(Run { command: command.into(), machines, started: Instant::now(), took: None, set: None });
         if self.runs.len() > KEEP {
             self.runs.remove(0);
             self.rolled = self.rolled.saturating_sub(1);
@@ -276,6 +342,7 @@ impl Group {
         }
         if run.took.is_none() && !run.machines.iter().any(Machine::busy) {
             run.took = Some(run.started.elapsed());
+            run.compare();
         }
     }
 
@@ -331,12 +398,14 @@ impl Group {
                 let hit = self.runs.last().map_or(0, |r| tally(r)[0]);
                 let bad = self.runs.last().map_or(0, |r| r.machines.iter().filter(|m| !m.errors.is_empty() || matches!(m.state, State::Failed(_))).count());
                 let count = |l: &str, n: usize| if n > 0 { format!("{l} {n}") } else { l.into() };
-                let all = [Filter::Useful, Filter::All, Filter::Errors];
+                let odd = self.runs.last().and_then(|r| r.set.as_ref()).map_or(0, |s| s.0.odd());
+                let all = [Filter::Useful, Filter::All, Filter::Errors, Filter::Compare];
                 let mut at = all.iter().position(|f| *f == self.filter).unwrap_or(0);
                 let items = [
                     (count(tr("Riscontri"), hit), tr("Solo le macchine che hanno trovato qualcosa")),
                     (tr("Tutte").into(), tr("Le risposte di tutte le macchine")),
                     (count(tr("Errori"), bad), tr("Solo le righe di errore")),
+                    (count(tr("Confronta"), odd), tr("Le risposte uguali una volta sola, e delle altre solo ciò che cambia")),
                 ];
                 duck::segments(ui, p, &items, &mut at);
                 self.filter = all[at];
@@ -562,7 +631,7 @@ impl Group {
         // Anche la barra di scorrimento vuole il suo posto.
         let wide = ((ui.available_width() - 12.0) / w) as usize;
         let f = self.filter;
-        let sizes: Vec<usize> = self.runs.iter().map(|r| 3 + r.machines.iter().map(|m| m.tall(f, r.cols(wide))).sum::<usize>()).collect();
+        let sizes: Vec<usize> = self.runs.iter().map(|r| 3 + r.tall(f, wide)).collect();
         ui.spacing_mut().item_spacing.y = 0.0;
         // Le poche righe di una console quasi vuota stanno in basso, attaccate al prompt; sopra, il
         // vuoto, e ancora più su ciò che `clean` ha fatto scorrere.
@@ -593,7 +662,7 @@ impl Group {
             let at = ui.interact(area.inner_rect, ui.scope_id().with("menu"), egui::Sense::hover());
             duck::context(&at, |ui| {
                 if ui.button(tr("Copia le risposte")).clicked() {
-                    ui.ctx().copy_text(as_text(r));
+                    ui.ctx().copy_text(if f == Filter::Compare && r.set.is_some() { set_text(r) } else { as_text(r) });
                 }
             });
         }
@@ -701,14 +770,31 @@ const NAME: usize = 18;
 /// La riga `at` delle `n` di un'esecuzione: comando, risposte, riassunto, una riga vuota.
 #[allow(clippy::too_many_arguments)]
 fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide: usize, f: Filter, out: &mut Option<Ask>) {
+    let f = r.filter(f);
     let mut job = LayoutJob::default();
     job.wrap.max_width = f32::INFINITY;
     let mut put = |t: &str, c: Color32| job.append(t, 0.0, TextFormat { font_id: font.clone(), color: c, ..Default::default() });
     let (fg, bg) = (rgb(k.scheme.fg), rgb(k.scheme.bg));
     let dim = bg.lerp_to_gamma(fg, 0.55);
-    let mut owner = None;
+    let (mut owner, mut names) = (None, None);
     if at == 0 {
         put(&format!("❯ {}", r.command), k.p.accent_text);
+    } else if at == n - 2 && f == Filter::Compare {
+        let (c, bad) = (&r.set.as_ref().expect("lo dice il filtro").0, r.failed().count());
+        let (all, odd) = (c.blocks.iter().map(|b| b.who.len()).sum::<usize>(), c.odd());
+        let first = if all - odd > 1 { tf!("{} uguali", all - odd) } else { tr("tutte diverse").into() };
+        put(&first, if all > odd { rgb(k.scheme.ansi[2]) } else { dim });
+        if odd > 0 && all - odd > 1 {
+            put(" · ", dim);
+            put(&if odd == 1 { tr("1 diversa").into() } else { tf!("{} diverse", odd) }, k.p.accent_text);
+        }
+        if bad > 0 {
+            put(" · ", dim);
+            put(&format!("{bad} {}", tr("con errori")), rgb(k.scheme.ansi[1]));
+        }
+        if let Some(t) = r.took {
+            put(&format!(" · {:.1} s", t.as_secs_f32()), dim);
+        }
     } else if at == n - 2 {
         let [hit, none, bad, run] = tally(r);
         let mut sep = "";
@@ -721,6 +807,46 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
         }
         if let Some(t) = r.took {
             put(&format!("{sep}{:.1} s", t.as_secs_f32()), dim);
+        }
+    } else if at < n - 2 && f == Filter::Compare {
+        let (c, done) = r.set.as_ref().expect("lo dice il filtro");
+        let (pad, cols, mut left) = (r.set_pad(), r.set_cols(wide), at - 1);
+        let mut found = None;
+        for (i, x) in c.rows.iter().enumerate() {
+            let n = lines(x.long + mark(x.kind).len(), cols);
+            if left < n {
+                found = Some((i, x));
+                break;
+            }
+            left -= n;
+        }
+        if let Some((i, x)) = found {
+            let b = &c.blocks[x.block];
+            // Il nome sta solo dove comincia il blocco: è lì che cambia chi parla.
+            let head = left == 0 && (i == 0 || c.rows[i - 1].block != x.block);
+            let who = if head { r.speaker(x.block) } else { String::new() };
+            put(&format!("{who:pad$}"), if b.apart { k.p.accent_text } else { rgb(k.scheme.ansi[6]) });
+            put(" │ ", dim);
+            let text: String = mark(x.kind).chars().chain(x.text.chars()).skip(left * cols).take(cols).collect();
+            let nothing = x.kind == compare::Kind::Text && x.text.is_empty() && c.rows.iter().filter(|y| y.block == x.block && y.kind == x.kind).count() == 1;
+            match x.kind {
+                _ if nothing => put(tr("nessun riscontro"), dim),
+                compare::Kind::Names | compare::Kind::Under => put(&text, dim),
+                compare::Kind::Text => put(&text, fg),
+                compare::Kind::Less => put(&text, rgb(k.scheme.ansi[1])),
+                compare::Kind::More => put(&text, rgb(k.scheme.ansi[2])),
+            }
+            match b.who[..] {
+                [one] if head => owner = Some((r.machines[done[one]].tab, pad)),
+                ref all if head => names = Some((all.iter().map(|w| r.machines[done[*w]].name.as_str()).collect::<Vec<_>>().join("\n"), pad)),
+                _ => {}
+            }
+        } else if let Some((_, m)) = r.failed().nth(left) {
+            put(&format!("{:pad$}", m.name.chars().take(NAME).collect::<String>()), k.p.accent_text);
+            put(" │ ", dim);
+            let note: String = m.note().unwrap_or_default().chars().take(cols).collect();
+            put(&note, rgb(k.scheme.ansi[1]));
+            owner = Some((m.tab, pad));
         }
     } else if at < n - 2 {
         let (pad, cols) = (r.pad(), r.cols(wide));
@@ -775,9 +901,12 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
         }
     }
     let line = ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend).selectable(true));
+    let zone = |ui: &Ui, pad: usize| egui::Rect::from_min_size(line.rect.min, egui::vec2(ui.ctx().fonts_mut(|f| f.glyph_width(font, 'M')) * pad as f32, line.rect.height()));
+    if let Some((all, pad)) = names {
+        ui.interact(zone(ui, pad), line.id.with("chi"), egui::Sense::hover()).on_hover_text(all);
+    }
     if let Some((tab, pad)) = owner {
-        let w = ui.ctx().fonts_mut(|f| f.glyph_width(font, 'M')) * pad as f32;
-        let zone = egui::Rect::from_min_size(line.rect.min, egui::vec2(w, line.rect.height()));
+        let zone = zone(ui, pad);
         let name = ui.interact(zone, line.id.with("vai"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         if name.on_hover_text(tr("Vai alla sua console")).clicked() {
             *out = Some(Ask::Go(tab));
@@ -796,6 +925,19 @@ pub fn as_text(r: &Run) -> String {
         if note {
             s += &format!("{} │ {}\n", m.name, m.note().unwrap_or_default());
         }
+    }
+    s
+}
+
+/// Il confronto per gli appunti.
+fn set_text(r: &Run) -> String {
+    let mut s = format!("❯ {}\n", r.command);
+    let Some((c, _)) = &r.set else { return s };
+    for x in &c.rows {
+        s += &format!("{} │ {}{}\n", r.speaker(x.block), mark(x.kind), x.text);
+    }
+    for (_, m) in r.failed() {
+        s += &format!("{} │ {}\n", m.name, m.note().unwrap_or_default());
     }
     s
 }

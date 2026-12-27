@@ -3910,3 +3910,45 @@ Nunca
 {} minutes
 {} Minuten
 {} minutos
+
+Confronta
+Compare
+Comparar
+Comparer
+Vergleichen
+Comparar
+
+Le risposte uguali una volta sola, e delle altre solo ciò che cambia
+Equal answers once, and of the others only what changes
+Las respuestas iguales una sola vez, y de las demás solo lo que cambia
+Les réponses identiques une seule fois, et des autres seulement ce qui change
+Gleiche Antworten nur einmal, von den anderen nur, was abweicht
+As respostas iguais uma só vez, e das outras só o que muda
+
+{} uguali
+{} equal
+{} iguales
+{} identiques
+{} gleich
+{} iguais
+
+tutte diverse
+all different
+todas distintas
+toutes différentes
+alle verschieden
+todas diferentes
+
+1 diversa
+1 different
+1 distinta
+1 différente
+1 anders
+1 diferente
+
+{} diverse
+{} different
+{} distintas
+{} différentes
+{} anders
+{} diferentes

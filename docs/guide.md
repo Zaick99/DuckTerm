@@ -207,7 +207,7 @@ They are in `%APPDATA%\duck\DuckTerm`, `~/.config/duck/DuckTerm` or
 **It updates itself.** Once a day DuckTerm asks GitHub whether there is a newer version; it sends nothing
 about you or your connections. The new one is downloaded, its SHA-256 checked, and it takes the place of
 the old one when you close the window, or at once with **Update**. A session is never closed for an
-update. The `.deb` asks for the administrator password; on Android the button opens the download page.
+update. The `.deb` asks for the administrator password; on phones the button opens the download page.
 **Automatic updates**, in the settings, turns it off.
 
 **Signed by hand.** With a public key in `assets/signers.pub`, one per line, DuckTerm installs a version only if its

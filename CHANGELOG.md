@@ -2,7 +2,7 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.3.12] - 2026-12-27
 
 **An installer for Windows, a window of its own for the Mac download, and a first version for iPhone and iPad.**
 

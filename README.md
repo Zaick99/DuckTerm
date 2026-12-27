@@ -1,13 +1,13 @@
 <div align="center">
 
-<img src="assets/readme/hero.svg" width="100%" alt="DuckTerm, a fast SSH client and terminal for Windows, macOS, Linux and Android">
+<img src="assets/readme/hero.svg" width="100%" alt="DuckTerm, a fast SSH client and terminal for Windows, macOS, Linux, Android and iOS">
 
-# DuckTerm: SSH client and terminal for Windows, macOS, Linux and Android
+# DuckTerm: SSH client and terminal for Windows, macOS, Linux, Android and iOS
 
 **A free, open source SSH, Telnet, SFTP and serial terminal written in Rust.**<br>
 As simple as PuTTY, with tabs, split panes, one command on many servers and a post-quantum vault.
 
-<a href="https://github.com/Zaick99/DuckTerm/releases/latest"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.3.11"></a>
+<a href="https://github.com/Zaick99/DuckTerm/releases/latest"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.3.12"></a>
 <a href="LICENSE"><img src="assets/readme/badge-license.svg" height="28" alt="MIT license"></a>
 
 <a href="#download"><img src="assets/readme/badge-download.svg" height="28" alt="Download"></a>
@@ -21,11 +21,11 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 <img src="assets/readme/card-vault.svg" width="49%" alt="Post-quantum vault: connections and passwords sealed with ML-KEM-1024 and X25519 behind one password">
 <img src="assets/readme/card-files.svg" width="49%" alt="Files both ways: paste a file to upload it over SFTP, pull a name out of ls to download it">
 <img src="assets/readme/card-restore.svg" width="49%" alt="Right where you left it: tabs come back connected with their text, dropped SSH sessions reconnect by themselves">
-<img src="assets/readme/card-fast.svg" width="49%" alt="Small and fast: one native Rust executable, no web engine, over 500 tab icons, automatic updates">
+<img src="assets/readme/card-fast.svg" width="49%" alt="Small and fast: one native Rust executable, no web engine, over 700 tab icons, automatic updates">
 
 <img src="assets/readme/pond.svg" width="100%" alt="">
 
-## One terminal, four systems
+## One terminal, five systems
 
 <img src="assets/readme/linux.png" width="828" alt="DuckTerm on Linux: ten switches in one window and, below, one shell that commands them all and lists only the errors, with the name of each machine">
 
@@ -52,13 +52,14 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 
 | System | File from the [latest release](https://github.com/Zaick99/DuckTerm/releases/latest) |
 |---|---|
-| **Windows** 10, 11 | `DuckTerm.exe`, or `DuckTerm-arm64.exe`; portable, nothing to install |
+| **Windows** 10, 11 | `DuckTerm-Setup.exe` installs it, with no administrator password; `DuckTerm.exe` is portable. `-arm64` for ARM |
 | **macOS** 11+ | `.dmg`, Apple silicon and Intel |
 | **Linux** | `.deb` for Debian and Ubuntu, `.tar.gz` for the others; x86_64 and ARM64 |
 | **Android** 8+ | `.apk` |
+| **iPhone, iPad** iOS 15+ | `.ipa`, unsigned: install it with AltStore or Sideloadly and your own Apple ID |
 
 There is no commercial certificate, so Windows and macOS warn on the first run. Check the file against `SHA256SUMS.txt`.
-It updates itself, except on Android: there, for now, a new version installs only after removing the old one, **which deletes its vault**.
+It updates itself, except on phones. On Android, for now, a new version installs only after removing the old one, **which deletes its vault**.
 
 ## What it does
 

@@ -5,6 +5,7 @@ mod android;
 pub mod app;
 pub mod capture;
 mod compare;
+mod digest;
 mod duck;
 pub mod files;
 mod sight;

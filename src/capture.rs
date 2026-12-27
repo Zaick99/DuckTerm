@@ -257,6 +257,13 @@ pub enum Outcome {
 /// Una risposta contiene qualcosa, o solo l'intestazione di una tabella vuota?
 pub fn judge(command: &str, text: &str) -> Outcome {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    // Chi installa o riavvia non trova niente: o riesce, anche in silenzio, o no.
+    if crate::digest::acts(command) {
+        let warns = |l: &str| ["w:", "warning", "avviso"].iter().any(|k| l.to_lowercase().starts_with(k));
+        return if lines.iter().any(|l| is_error(l) && !warns(l)) { Outcome::Error } else { Outcome::Hit };
+    }
+    let reader = reads(command);
+    let is_error = |l: &str| is_error(l) && reader.is_none_or(|c| l.contains(c) && l.contains(": ") && !l.starts_with(|d: char| d.is_ascii_digit()) || l.starts_with("% "));
     let error = lines.iter().any(|l| is_error(l));
     let useful: Vec<&&str> = lines.iter().filter(|l| !is_error(l) && !is_none(l)).collect();
     let rule = |l: &str| l.chars().all(|c| "-=+| ".contains(c));
@@ -273,7 +280,7 @@ pub fn judge(command: &str, text: &str) -> Outcome {
     // Un gestore di pacchetti scrive molto anche quando fallisce: lì il testo non è un successo.
     // Un singolo «permesso negato» in mezzo a una ricerca riuscita, invece, non la annulla.
     let last = lines.len().saturating_sub(3);
-    if address(command).is_none() && lines.iter().enumerate().any(|(i, l)| fatal(l, i >= last)) {
+    if reader.is_none() && address(command).is_none() && lines.iter().enumerate().any(|(i, l)| fatal(l, i >= last)) {
         return Outcome::Error;
     }
     match (hit, error) {
@@ -281,6 +288,12 @@ pub fn judge(command: &str, text: &str) -> Outcome {
         (false, true) => Outcome::Error,
         (false, false) => Outcome::Nothing,
     }
+}
+
+/// Chi mostra un file o un registro: gli errori scritti lì dentro non sono suoi.
+fn reads(command: &str) -> Option<&str> {
+    let first = command.split_whitespace().find(|w| !["sudo", "doas"].contains(w))?;
+    ["grep", "zgrep", "journalctl", "dmesg", "tail", "head", "cat", "zcat"].contains(&first).then_some(first)
 }
 
 fn fatal(l: &str, at_end: bool) -> bool {
@@ -294,11 +307,13 @@ fn fatal(l: &str, at_end: bool) -> bool {
 
 pub fn is_error(l: &str) -> bool {
     let t = l.trim().to_lowercase();
-    let start = ["% ", "%error", "error:", "error ", "e: ", "err:", "fatal:", "fatal error", "errore:", "failed", "syntax error"];
+    let start = ["% ", "%error", "error:", "error ", "e: ", "err:", "fatal:", "fatal error", "errore:", "failed", "syntax error",
+        "dpkg: error", "errors were encountered", "npm err!", "sub-process "];
     let inside = [
         "command not found", "comando non trovato", "permission denied", "permesso negato", "no such file or directory", "file o directory non esistente",
         "invalid input detected", "unknown command", "incomplete command", "ambiguous command", "operation not permitted", ": not found",
-        "connection refused", "is not recognized as", "non è riconosciuto come",
+        "connection refused", "no space left on device", "could not get lock", "unable to locate package", "failed because", "could not resolve", "temporary failure",
+        "no route to host", "read-only file system", "cannot allocate memory", "unmet dependencies", "port is already allocated", "address already in use", "is not recognized as", "non è riconosciuto come",
     ];
     (start.iter().any(|s| t.starts_with(s)) || inside.iter().any(|s| t.contains(s))) && !is_none(l)
 }
@@ -408,6 +423,19 @@ mod tests {
         assert_eq!(judge("grep -r error /var/log", "error: a\nriga\nriga\nriga"), Outcome::Hit);
         assert_eq!(judge("apt update", "Hit:1 http://archive.ubuntu.com noble InRelease\nAll packages are up to date."), Outcome::Hit);
         assert_eq!(judge("show arp 10.0.0.1", "Internet 10.0.0.12 - 0011.2233.4455"), Outcome::Nothing);
+    }
+
+    #[test]
+    fn commands_that_act() {
+        assert_eq!(judge("systemctl restart nginx", ""), Outcome::Hit);
+        let job = "Job for nginx.service failed because the control process exited with error code.\nSee \"systemctl status nginx.service\" for details.";
+        assert_eq!(judge("systemctl restart nginx", job), Outcome::Error);
+        assert_eq!(judge("apt upgrade -y", "Unpacking x\ndpkg: error processing archive x.deb\n cannot copy extracted data: No space left on device"), Outcome::Error);
+        assert_eq!(judge("apt update", "W: Failed to fetch http://x Could not resolve 'x'\nAll packages are up to date."), Outcome::Hit);
+        // Un errore scritto in un registro non è un errore di chi lo legge.
+        assert_eq!(judge("grep refused /var/log/x", "12:00 app: connection refused"), Outcome::Hit);
+        assert_eq!(judge("journalctl -n 1", "Dec 27 web app[1]: fatal: connection refused"), Outcome::Hit);
+        assert_eq!(judge("cat /x", "cat: /x: No such file or directory"), Outcome::Error);
     }
 
     #[test]

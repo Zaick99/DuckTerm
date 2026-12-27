@@ -4050,3 +4050,94 @@ Desaparece de la máquina remota. No hay papelera.
 Il disparaît de la machine distante. Il n'y a pas de corbeille.
 Sie verschwindet vom entfernten Rechner. Es gibt keinen Papierkorb.
 Desaparece da máquina remota. Não há lixeira.
+
+giù
+down
+caída
+en panne
+unten
+em baixo
+
+{} senza IP: {}
+{} without an IP: {}
+{} sin IP: {}
+{} sans IP : {}
+{} ohne IP: {}
+{} sem IP: {}
+
+{} senza IP
+{} without an IP
+{} sin IP
+{} sans IP
+{} ohne IP
+{} sem IP
+
+{} senza collegamento
+{} without a link
+{} sin enlace
+{} sans lien
+{} ohne Verbindung
+{} sem ligação
+
+{} non usate
+{} not in use
+{} sin usar
+{} inutilisés
+{} unbenutzt
+{} não usadas
+
+{} di sistema
+{} of the system
+{} del sistema
+{} du système
+{} vom System
+{} do sistema
+
+{} senza alimentazione
+{} without power
+{} sin alimentación
+{} sans alimentation
+{} ohne Strom
+{} sem alimentação
+
+{} non in esecuzione
+{} not running
+{} sin ejecutarse
+{} à l'arrêt
+{} laufen nicht
+{} parados
+
+tutto il log, {} righe
+the whole log, {} lines
+todo el registro, {} líneas
+tout le journal, {} lignes
+das ganze Protokoll, {} Zeilen
+todo o registo, {} linhas
+
+1 riuscita
+1 succeeded
+1 correcta
+1 réussie
+1 erfolgreich
+1 com êxito
+
+{} riuscite
+{} succeeded
+{} correctas
+{} réussies
+{} erfolgreich
+{} com êxito
+
+Apre il log
+Opens the log
+Abre el registro
+Ouvre le journal
+Öffnet das Protokoll
+Abre o registo
+
+Chiude il log
+Closes the log
+Cierra el registro
+Ferme le journal
+Schließt das Protokoll
+Fecha o registo

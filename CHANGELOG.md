@@ -2,6 +2,34 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.11] - 2026-12-27
+
+**The common shell says at a glance where a command worked, where it did not, and why.**
+
+### Changed
+
+- **Every command of a group shows its outcome.** The command turns green with a tick when it worked everywhere, red with a cross
+  when at least one machine had a problem; the line below counts the machines that succeeded and those with errors.
+- **Commands that do something take one line per machine**: `apt`, `dnf`, `systemctl`, `docker`, `git pull`, `write memory` and
+  many more show how they ended, such as `12 upgraded, 0 newly installed`. A click on the tick opens the log.
+- **An error is one red line with the message that explains it.** The arrow opens the part of the log around it, with the errors
+  highlighted, and from there the whole log.
+- **More errors are recognised**: a full disk, a locked package manager, a name that does not resolve, a service that does not
+  start, a read-only file system. An error written inside a file or a log you are reading no longer counts as one.
+
+### Added
+
+- **The usual commands, made easier to read.** Ports, addresses and services get a green or red dot, and what is not in use is
+  folded into one line that opens with a click:
+  - **Linux and Proxmox**: `ip a`, `ifconfig`, `df`, `lsblk`, `ss`, `ping`, `systemctl status`, `docker ps`, `qm list`, `pct list`,
+    `pvesm status`, `kubectl get`, `zpool list`, `virsh list`, `nmcli device`. Windows: `ipconfig`.
+  - **Cisco, Aruba, HP**: interfaces, VLANs, MAC table, LLDP and CDP neighbours, PoE, port channels, routes, BGP, OSPF, version.
+  - **UniFi**: `swctrl port show` and `swctrl mac show`.
+- The arrow beside the name shows the original answer, and **All** shows everything as it came. A format DuckTerm does not know
+  is never touched.
+
+DuckTerm reads the text of the answer, not the exit code: a command that fails without saying so counts as succeeded.
+
 ## [0.3.10] - 2026-12-27
 
 **Files for every shell, from machine to machine, answers compared side by side, and a stronger vault.**

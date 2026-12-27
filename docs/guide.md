@@ -74,6 +74,11 @@ has it, `find / -name app.conf` with the servers that have the file.
   or pulling out consoles until one is left removes the common shell, and that console takes the whole tab.
 - **Every line says who wrote it.** The answers are one plain console, with the name of the machine
   in front; a click on the name goes to its session.
+- **Green or red, at a glance.** A command that worked everywhere turns green, one that failed somewhere turns red, and the
+  machines are counted below. `apt upgrade` and the like take one line per machine; the arrow beside the name opens the log, at the
+  error if there is one. DuckTerm reads the text, not the exit code.
+- **Tables and addresses, tidied up.** `ip a`, `df`, `docker ps`, `show interfaces status`, `show vlan`, `swctrl port show` and many
+  more get a dot for their state, and what is not in use is folded into one line. **All** shows the answer as it came.
 - **Add just for now**, in the right click on the tab of a group, lends it a connection of another group
   until you close it; what is saved does not change. Dropping a tab on it does the same.
 - **A connection turned off**, with its switch in **Settings › Connections**, stays out of the group without

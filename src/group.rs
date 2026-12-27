@@ -12,6 +12,7 @@ use eframe::egui::{self, Align, CentralPanel, Color32, FontId, Frame, Key, Layou
 
 use crate::capture::{self, Outcome, Step};
 use crate::compare::{self, Compared};
+use crate::digest::{self, Digest, Ink};
 use crate::duck::{self, Palette};
 use crate::history::History;
 use crate::schemes::Scheme;
@@ -52,7 +53,61 @@ pub struct Machine {
     long: Vec<u32>,
     errors: Vec<usize>,
     shared: Arc<Shared>,
+    /// Il comando esegue qualcosa: conta l'esito.
+    act: bool,
+    digest: Option<Digest>,
+    /// Le righe da mostrare, in breve o aperte.
+    rows: Vec<Row>,
+    open: Open,
+    /// Le righe che il riassunto mette da parte sono in vista.
+    more: bool,
+    /// Da quando si sta aprendo, o chiudendo (`true`).
+    turn: Option<(Instant, bool)>,
 }
+
+#[derive(Clone, Copy, PartialEq, Default)]
+enum Open {
+    #[default]
+    Shut,
+    /// Le righe attorno all'errore.
+    Part,
+    Whole,
+}
+
+enum Body {
+    /// Una riga della risposta.
+    Src(usize),
+    Made(digest::Row),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Back {
+    Plain,
+    /// Il log aperto sotto la riga breve, e le sue righe di errore.
+    Log,
+    Hit,
+}
+
+struct Row {
+    body: Body,
+    long: u32,
+    back: Back,
+    tap: Option<Tap>,
+}
+
+/// Cosa si è toccato di una macchina.
+#[derive(Clone, Copy, PartialEq)]
+enum Tap {
+    Open,
+    More,
+    All,
+}
+
+/// Quanto dura l'apertura del log.
+const TURN: Duration = Duration::from_millis(160);
+/// Quante righe si vedono prima e dopo un errore, e in tutto.
+const AROUND: usize = 2;
+const PART: usize = 24;
 
 impl Machine {
     pub fn busy(&self) -> bool {
@@ -80,6 +135,128 @@ impl Machine {
         self.text[self.starts[i]..to].trim_end_matches(['\n', '\r'])
     }
 
+    fn row(&self, i: usize, back: Back) -> Row {
+        Row { body: Body::Src(i), long: self.long[i], back, tap: None }
+    }
+
+    fn made(row: digest::Row, tap: Option<Tap>) -> Row {
+        let long = row.iter().map(|s| s.1.chars().count()).sum::<usize>() as u32;
+        Row { body: Body::Made(row), long, back: Back::Plain, tap }
+    }
+
+    /// Appena finita: si cerca come dirla in breve.
+    fn finish(&mut self, command: &str) {
+        if matches!(self.state, State::Done(Outcome::Hit)) && !self.act {
+            self.digest = digest::digest(command, &self.text);
+        }
+    }
+
+    /// La riga che dice com'è andata, o perché no.
+    fn main(&self) -> Option<usize> {
+        let lines: Vec<&str> = (0..self.starts.len()).map(|i| self.line(i)).collect();
+        match self.state {
+            State::Done(Outcome::Error) => digest::reason(&lines, &self.errors).or_else(|| digest::result(&lines)),
+            _ => digest::result(&lines),
+        }
+    }
+
+    /// C'è altro da vedere oltre alla riga breve.
+    fn opens(&self) -> bool {
+        match self.state {
+            State::Done(Outcome::Error) => self.starts.len() > 1,
+            State::Done(Outcome::Hit) => self.act && self.starts.len() > 1 || self.digest.as_ref().is_some_and(|d| !d.whole),
+            _ => false,
+        }
+    }
+
+    fn arrange(&mut self) {
+        let mut rows = vec![];
+        let all = 0..self.starts.len();
+        let ink = if matches!(self.state, State::Done(Outcome::Error)) { Ink::Bad } else { Ink::Text };
+        match &self.state {
+            State::Done(Outcome::Nothing) => {}
+            State::Done(Outcome::Error) => rows.extend(self.main().map(|i| Self::made(vec![(ink, self.line(i).trim().to_string())], None))),
+            State::Done(_) | State::Running | State::Waiting(_) if self.act => rows.extend(self.main().map(|i| Self::made(vec![(ink, self.line(i).trim().to_string())], None))),
+            State::Done(_) if self.digest.is_some() => {
+                let d = self.digest.as_ref().expect("appena visto");
+                rows.extend(d.rows.iter().map(|r| Self::made(r.clone(), None)));
+                if let Some((label, rest)) = &d.more {
+                    rows.push(Self::made(vec![(Ink::Warn, format!("  {label}"))], Some(Tap::More)));
+                    if self.more {
+                        rows.extend(rest.iter().map(|r| Row { back: Back::Log, ..Self::made(r.clone(), None) }));
+                    }
+                }
+            }
+            _ => rows.extend(all.clone().map(|i| self.row(i, Back::Plain))),
+        }
+        let back = |i: usize| if self.errors.contains(&i) { Back::Hit } else { Back::Log };
+        let bad = matches!(self.state, State::Done(Outcome::Error));
+        match self.open {
+            Open::Shut => {}
+            Open::Part if bad => {
+                let near = |i: &usize| self.errors.iter().chain(self.main().iter()).any(|e| e.abs_diff(*i) <= AROUND);
+                let part: Vec<usize> = all.clone().filter(near).take(PART).collect();
+                for (n, i) in part.iter().enumerate() {
+                    if n > 0 && part[n - 1] + 1 != *i {
+                        rows.push(Row { back: Back::Log, ..Self::made(vec![(Ink::Dim, "⋯".into())], None) });
+                    }
+                    rows.push(self.row(*i, back(*i)));
+                }
+                if part.len() < all.len() {
+                    rows.push(Row { back: Back::Log, ..Self::made(vec![(Ink::Warn, tf!("tutto il log, {} righe", all.len()))], Some(Tap::All)) });
+                }
+            }
+            _ => rows.extend(all.map(|i| self.row(i, if bad { back(i) } else { Back::Log }))),
+        }
+        self.rows = rows;
+    }
+
+    fn tap(&mut self, t: Tap) {
+        match t {
+            Tap::More => self.more = !self.more,
+            Tap::All => self.open = Open::Whole,
+            Tap::Open if self.open == Open::Shut => {
+                self.open = Open::Part;
+                self.turn = Some((Instant::now(), false));
+            }
+            // Le righe svaniscono prima di togliersi.
+            Tap::Open => {
+                self.turn = Some((Instant::now(), true));
+                return;
+            }
+        }
+        self.arrange();
+    }
+
+    /// Finita l'animazione di chiusura, toglie le righe.
+    fn settle(&mut self) -> bool {
+        match self.turn {
+            Some((since, shut)) if since.elapsed() >= TURN => {
+                self.turn = None;
+                if shut {
+                    self.open = Open::Shut;
+                    self.arrange();
+                }
+                shut
+            }
+            _ => false,
+        }
+    }
+
+    /// Si mostrano le righe preparate, non il testo com'è.
+    fn brief(&self, f: Filter) -> bool {
+        match f {
+            Filter::Useful => true,
+            Filter::Errors => matches!(self.state, State::Done(Outcome::Error)),
+            _ => false,
+        }
+    }
+
+    /// La riga di testo che sta al posto `i` con questo filtro.
+    fn at(&self, f: Filter, i: usize) -> usize {
+        if f == Filter::Errors { self.errors[i] } else { i }
+    }
+
     /// Cosa dire della macchina oltre al suo testo.
     fn note(&self) -> Option<String> {
         match &self.state {
@@ -92,16 +269,16 @@ impl Machine {
         }
     }
 
-    /// Quante righe occupa a schermo la riga `i`, larga `cols`.
-    fn folds(&self, i: usize, cols: usize) -> usize {
-        (self.long[i] as usize).div_ceil(cols).max(1)
+    /// Quante righe occupa a schermo quella al posto `i`, larga `cols`.
+    fn folds(&self, f: Filter, i: usize, cols: usize) -> usize {
+        let long = if self.brief(f) { self.rows[i].long } else { self.long[self.at(f, i)] };
+        (long as usize).div_ceil(cols).max(1)
     }
 
     /// Le righe che mostra con questo filtro, andando a capo a `cols`.
     fn tall(&self, f: Filter, cols: usize) -> usize {
         let (lines, note) = self.shown(f);
-        let of = |i: usize| self.folds(if f == Filter::Errors { self.errors[i] } else { i }, cols);
-        (0..lines).map(of).sum::<usize>() + usize::from(note)
+        (0..lines).map(|i| self.folds(f, i, cols)).sum::<usize>() + usize::from(note)
     }
 
     /// Quante righe di testo e quante di nota mostra con questo filtro.
@@ -109,6 +286,7 @@ impl Machine {
         let nothing = matches!(self.state, State::Done(Outcome::Nothing));
         match f {
             Filter::Useful if nothing => (0, false),
+            _ if self.brief(f) => (self.rows.len(), self.note().is_some()),
             Filter::All if nothing => (0, true),
             Filter::Errors => (self.errors.len(), matches!(self.state, State::Failed(_))),
             _ => (self.starts.len(), self.note().is_some()),
@@ -132,7 +310,7 @@ impl Run {
 
     /// I caratteri che restano al testo, tolto il nome della macchina.
     fn cols(&self, wide: usize) -> usize {
-        wide.saturating_sub(self.pad() + 3).max(16)
+        wide.saturating_sub(self.pad() + 5).max(16)
     }
 
     /// Cosa mostra davvero: a confronto ci si mette quando hanno finito tutte.
@@ -214,6 +392,9 @@ pub struct Group {
     pub runs: Vec<Run>,
     /// Quanti, dal primo, `clean` ha fatto scorrere in alto.
     rolled: usize,
+    /// Dov'è la console, e dove deve restare dopo aver aperto un log.
+    offset: f32,
+    hold: Option<f32>,
     /// Si è appena dato un comando: si torna in fondo, dove arriva la risposta.
     down: bool,
     input: String,
@@ -279,6 +460,7 @@ impl Group {
     }
 
     pub fn run(&mut self, command: &str, members: &[Member]) {
+        let act = digest::acts(command);
         let machines = members
             .iter()
             .filter(|m| !self.off.contains(&m.tab))
@@ -294,7 +476,7 @@ impl Group {
                     Status::Connecting => State::Failed(tr("Non ancora connessa").into()),
                     Status::Closed(_) => State::Failed(tr("Sessione chiusa").into()),
                 };
-                Machine { tab: m.tab, name: m.name.clone(), state, text: String::new(), starts: vec![], long: vec![], errors: vec![], shared }
+                Machine { tab: m.tab, name: m.name.clone(), state, text: String::new(), starts: vec![], long: vec![], errors: vec![], shared, act, digest: None, rows: vec![], open: Open::Shut, more: false, turn: None }
             })
             .collect();
         self.down = true;
@@ -342,7 +524,9 @@ impl Group {
             };
             if !m.busy() {
                 m.shared.end_capture();
+                m.finish(&run.command);
             }
+            m.arrange();
         }
         if run.took.is_none() && !run.machines.iter().any(Machine::busy) {
             run.took = Some(run.started.elapsed());
@@ -642,6 +826,38 @@ impl Group {
         }
     }
 
+    /// Quante righe occupa ogni comando; quelle scorse via, il vuoto, le altre.
+    fn measure(&self, page: &Page) -> (Vec<usize>, usize, usize, usize) {
+        let sizes: Vec<usize> = self.runs.iter().map(|r| 3 + r.tall(self.filter, page.wide)).collect();
+        let rolled = self.rolled.min(sizes.len());
+        let old = sizes[..rolled].iter().sum::<usize>();
+        let rows = sizes[rolled..].iter().sum::<usize>().saturating_sub(1);
+        (sizes, old, ((page.high / page.h) as usize).saturating_sub(rows), rows)
+    }
+
+    /// A che riga comincia una macchina.
+    fn place(&self, page: &Page, i: usize, j: usize) -> usize {
+        let (sizes, _, above, _) = self.measure(page);
+        let r = &self.runs[i];
+        let f = r.filter(self.filter);
+        let before = r.machines[..j].iter().map(|m| m.tall(f, r.cols(page.wide))).sum::<usize>();
+        sizes[..i].iter().sum::<usize>() + if i >= self.rolled { above } else { 0 } + 1 + before
+    }
+
+    /// Cambia ciò che una macchina mostra tenendola ferma sotto il puntatore, finché ciò che si apre ci sta.
+    fn change(&mut self, page: &Page, i: usize, j: usize, edit: impl FnOnce(&mut Machine) -> bool) {
+        let tall = |g: &Self| g.runs[i].machines[j].tall(g.runs[i].filter(g.filter), g.runs[i].cols(page.wide));
+        let (was, y) = (tall(self), self.place(page, i, j) as f32 * page.h - self.offset);
+        if !edit(&mut self.runs[i].machines[j]) {
+            return;
+        }
+        let now = tall(self);
+        if now != was {
+            let y = if now > was { y.min(page.high - now as f32 * page.h).max(0.0) } else { y };
+            self.hold = Some((self.place(page, i, j) as f32 * page.h - y).max(0.0));
+        }
+    }
+
     /// Una console sola: ogni riga dice prima da quale macchina arriva.
     fn console(&mut self, ui: &mut Ui, k: &Look, out: &mut Option<Ask>) {
         let font = FontId::monospace(k.size);
@@ -649,18 +865,26 @@ impl Group {
         // Anche la barra di scorrimento vuole il suo posto.
         let wide = ((ui.available_width() - 12.0) / w) as usize;
         let f = self.filter;
-        let sizes: Vec<usize> = self.runs.iter().map(|r| 3 + r.tall(f, wide)).collect();
         ui.spacing_mut().item_spacing.y = 0.0;
+        let page = Page { h, wide, high: ui.available_height() };
+        for (i, j) in self.runs.iter().enumerate().flat_map(|(i, r)| (0..r.machines.len()).map(move |j| (i, j))).collect::<Vec<_>>() {
+            if self.runs[i].machines[j].turn.is_some() {
+                self.change(&page, i, j, |m| m.settle());
+                ui.ctx().request_repaint();
+            }
+        }
         // Le poche righe di una console quasi vuota stanno in basso, attaccate al prompt; sopra, il
         // vuoto, e ancora più su ciò che `clean` ha fatto scorrere.
-        let rolled = self.rolled.min(sizes.len());
-        let old = sizes[..rolled].iter().sum::<usize>();
-        let rows = sizes[rolled..].iter().sum::<usize>().saturating_sub(1);
-        let above = ((ui.available_height() / h) as usize).saturating_sub(rows);
-        let mut area = ScrollArea::vertical().auto_shrink(false).stick_to_bottom(true);
+        let rolled = self.rolled.min(self.runs.len());
+        let (sizes, old, above, rows) = self.measure(&page);
+        let hold = self.hold.take();
+        let mut area = ScrollArea::vertical().auto_shrink(false).stick_to_bottom(hold.is_none());
         if std::mem::take(&mut self.down) {
             area = area.vertical_scroll_offset(((old + above + rows) as f32 * h - ui.available_height()).max(0.0));
+        } else if let Some(at) = hold {
+            area = area.vertical_scroll_offset(at);
         }
+        let mut tap = None;
         let area = area.show_rows(ui, h, old + above + rows, |ui, seen| {
             let mut first = 0;
             for (i, (r, n)) in self.runs.iter().zip(&sizes).enumerate() {
@@ -668,7 +892,9 @@ impl Group {
                     first += space(ui, old, above, &seen, h);
                 }
                 for at in seen.start.max(first)..seen.end.min(first + n) {
-                    row(ui, k, &font, r, at - first, *n, wide, f, out);
+                    if let Some((j, t)) = row(ui, k, &font, r, at - first, *n, wide, f, out) {
+                        tap = Some((i, j, t));
+                    }
                 }
                 first += n;
             }
@@ -676,6 +902,14 @@ impl Group {
                 space(ui, old, above, &seen, h);
             }
         });
+        self.offset = area.state.clamped_offset().y;
+        if let Some((i, j, t)) = tap {
+            self.change(&page, i, j, |m| {
+                m.tap(t);
+                true
+            });
+            ui.ctx().request_repaint();
+        }
         if let Some(r) = self.runs.last() {
             let at = ui.interact(area.inner_rect, ui.scope_id().with("menu"), egui::Sense::hover());
             duck::context(&at, |ui| {
@@ -720,6 +954,13 @@ impl Group {
         }
         self.input = self.history.get(self.recall).cloned().unwrap_or_default();
     }
+}
+
+/// Quanto è grande la console: una riga, i caratteri in larghezza, l'altezza.
+struct Page {
+    h: f32,
+    wide: usize,
+    high: f32,
 }
 
 /// `clear` cancella, `clean` fa solo scorrere in alto. Da soli riguardano questa console, con `all`
@@ -796,45 +1037,67 @@ fn short(name: &str) -> String {
 }
 
 /// La riga `at` delle `n` di un'esecuzione: comando, risposte, riassunto, una riga vuota.
+/// Torna la macchina toccata, e cosa.
 #[allow(clippy::too_many_arguments)]
-fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide: usize, f: Filter, out: &mut Option<Ask>) {
+fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide: usize, f: Filter, out: &mut Option<Ask>) -> Option<(usize, Tap)> {
     let f = r.filter(f);
     let mut job = LayoutJob::default();
     job.wrap.max_width = f32::INFINITY;
-    let mut put = |t: &str, c: Color32| job.append(t, 0.0, TextFormat { font_id: font.clone(), color: c, ..Default::default() });
+    let mut chip = |t: &str, c: Color32, background: Color32| job.append(t, 0.0, TextFormat { font_id: font.clone(), color: c, background, ..Default::default() });
+    macro_rules! put {
+        ($t:expr, $c:expr) => {
+            chip($t, $c, Color32::TRANSPARENT)
+        };
+    }
     let (fg, bg) = (rgb(k.scheme.fg), rgb(k.scheme.bg));
     let dim = bg.lerp_to_gamma(fg, 0.55);
-    let (mut owner, mut names) = (None, None);
+    let (green, red) = (rgb(k.scheme.ansi[2]), rgb(k.scheme.ansi[1]));
+    let (mut owner, mut names, mut sign, mut tap, mut back) = (None, None, None, None, Back::Plain);
+    let (mut who, mut fade) = (usize::MAX, 1.0);
     if at == 0 {
-        put(&format!("❯ {}", r.command), k.p.accent_text);
+        // Verde se è andata bene ovunque, rosso se da qualche parte no.
+        let [hit, _, bad, run] = tally(r);
+        let c = if run > 0 || hit + bad == 0 { k.p.accent_text } else if bad > 0 { red } else { green };
+        if c != k.p.accent_text {
+            sign = Some((usize::MAX, if bad > 0 { Sign::Cross } else { Sign::Tick }, c));
+        }
+        put!(if sign.is_some() { "  " } else { "❯ " }, c);
+        put!(&r.command, c);
     } else if at == n - 2 && f == Filter::Compare {
         let (c, bad) = (&r.set.as_ref().expect("lo dice il filtro").0, r.failed().count());
         let (all, odd) = (c.blocks.iter().map(|b| b.who.len()).sum::<usize>(), c.odd());
         let first = if all - odd > 1 { tf!("{} uguali", all - odd) } else { tr("tutte diverse").into() };
-        put(&first, if all > odd { rgb(k.scheme.ansi[2]) } else { dim });
+        put!(&first, if all > odd { rgb(k.scheme.ansi[2]) } else { dim });
         if odd > 0 && all - odd > 1 {
-            put(" · ", dim);
-            put(&if odd == 1 { tr("1 diversa").into() } else { tf!("{} diverse", odd) }, k.p.accent_text);
+            put!(" · ", dim);
+            put!(&if odd == 1 { tr("1 diversa").into() } else { tf!("{} diverse", odd) }, k.p.accent_text);
         }
         if bad > 0 {
-            put(" · ", dim);
-            put(&format!("{bad} {}", tr("con errori")), rgb(k.scheme.ansi[1]));
+            put!(" · ", dim);
+            put!(&format!("{bad} {}", tr("con errori")), rgb(k.scheme.ansi[1]));
         }
         if let Some(t) = r.took {
-            put(&format!(" · {:.1} s", t.as_secs_f32()), dim);
+            put!(&format!(" · {:.1} s", t.as_secs_f32()), dim);
         }
     } else if at == n - 2 {
         let [hit, none, bad, run] = tally(r);
+        // Dove qualcuna non ha trovato niente era una ricerca; altrimenti il comando è riuscito.
+        let good = if none > 0 { format!("{hit} {}", tr("con riscontro")) } else if hit == 1 { tr("1 riuscita").into() } else { tf!("{} riuscite", hit) };
         let mut sep = "";
-        for (n, l, c) in [(hit, tr("con riscontro"), rgb(k.scheme.ansi[2])), (none, tr("senza"), dim), (bad, tr("con errori"), rgb(k.scheme.ansi[1])), (run, tr("in corso"), k.p.accent_text)] {
+        for (n, l, c, full) in [
+            (hit, good, green, true),
+            (none, format!("{none} {}", tr("senza")), dim, false),
+            (bad, format!("{bad} {}", tr("con errori")), red, true),
+            (run, format!("{run} {}", tr("in corso")), k.p.accent_text, false),
+        ] {
             if n > 0 {
-                put(sep, dim);
-                put(&format!("{n} {l}"), c);
+                put!(if full && !sep.is_empty() { " " } else { sep }, dim);
+                if full { chip(&format!(" {l} "), c, bg.lerp_to_gamma(c, 0.16)) } else { put!(&l, c) }
                 sep = " · ";
             }
         }
         if let Some(t) = r.took {
-            put(&format!("{sep}{:.1} s", t.as_secs_f32()), dim);
+            put!(&format!("{sep}{:.1} s", t.as_secs_f32()), dim);
         }
     } else if at < n - 2 && f == Filter::Compare {
         let (c, done) = r.set.as_ref().expect("lo dice il filtro");
@@ -853,16 +1116,16 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
             // Il nome sta solo dove comincia il blocco: è lì che cambia chi parla.
             let head = left == 0 && (i == 0 || c.rows[i - 1].block != x.block);
             let who = if head { r.speaker(x.block) } else { String::new() };
-            put(&format!("{who:pad$}"), if b.apart { k.p.accent_text } else { rgb(k.scheme.ansi[6]) });
-            put(" │ ", dim);
+            put!(&format!("{who:pad$}"), if b.apart { k.p.accent_text } else { rgb(k.scheme.ansi[6]) });
+            put!(" │ ", dim);
             let text: String = mark(x.kind).chars().chain(x.text.chars()).skip(left * cols).take(cols).collect();
             let nothing = x.kind == compare::Kind::Text && x.text.is_empty() && c.rows.iter().filter(|y| y.block == x.block && y.kind == x.kind).count() == 1;
             match x.kind {
-                _ if nothing => put(tr("nessun riscontro"), dim),
-                compare::Kind::Names | compare::Kind::Under => put(&text, dim),
-                compare::Kind::Text => put(&text, fg),
-                compare::Kind::Less => put(&text, rgb(k.scheme.ansi[1])),
-                compare::Kind::More => put(&text, rgb(k.scheme.ansi[2])),
+                _ if nothing => put!(tr("nessun riscontro"), dim),
+                compare::Kind::Names | compare::Kind::Under => put!(&text, dim),
+                compare::Kind::Text => put!(&text, fg),
+                compare::Kind::Less => put!(&text, rgb(k.scheme.ansi[1])),
+                compare::Kind::More => put!(&text, rgb(k.scheme.ansi[2])),
             }
             match b.who[..] {
                 [one] if head => owner = Some((r.machines[done[one]].tab, pad)),
@@ -870,10 +1133,10 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
                 _ => {}
             }
         } else if let Some((_, m)) = r.failed().nth(left) {
-            put(&format!("{:pad$}", m.name.chars().take(NAME).collect::<String>()), k.p.accent_text);
-            put(" │ ", dim);
+            put!(&format!("{:pad$}", m.name.chars().take(NAME).collect::<String>()), k.p.accent_text);
+            put!(" │ ", dim);
             let note: String = m.note().unwrap_or_default().chars().take(cols).collect();
-            put(&note, rgb(k.scheme.ansi[1]));
+            put!(&note, rgb(k.scheme.ansi[1]));
             owner = Some((m.tab, pad));
         }
     } else if at < n - 2 {
@@ -887,67 +1150,190 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
                 continue;
             }
             let name = short(&m.name);
-            // La riga vera, e quale dei suoi pezzi: il nome sta solo sul primo.
+            // La riga vera, e quale dei suoi pezzi.
             let mut line = 0;
             while line < lines {
-                let n = m.folds(if f == Filter::Errors { m.errors[line] } else { line }, cols);
+                let n = m.folds(f, line, cols);
                 if left < n {
                     break;
                 }
                 left -= n;
                 line += 1;
             }
-            let name = if left == 0 { name } else { String::new() };
-            put(&name, own(k.scheme, i));
-            put(&format!("{:1$} │ ", "", pad - name.width()), dim);
+            // Il nome sta solo dove la macchina comincia a parlare.
+            let first = left == 0 && line == 0;
+            let bad = matches!(m.state, State::Done(Outcome::Error) | State::Failed(_));
+            if first {
+                let opens = m.opens() && m.brief(f);
+                sign = match m.state {
+                    _ if opens && (bad || m.digest.is_some() || m.open != Open::Shut) => Some((i, Sign::Arrow, if bad { red } else if m.act { green } else { dim })),
+                    State::Done(Outcome::Hit) => Some((i, Sign::Tick, green)),
+                    _ if bad => Some((i, Sign::Cross, red)),
+                    _ => None,
+                };
+                if opens {
+                    tap = Some(Tap::Open);
+                }
+            }
+            let name = if first { name } else { String::new() };
+            put!("  ", dim);
+            put!(&name, if bad { red } else { own(k.scheme, i) });
+            put!(&format!("{:1$} │ ", "", pad - name.width()), dim);
             debug_assert!(line < lines || note);
-            if line < lines {
-                let l = m.line(if f == Filter::Errors { m.errors[line] } else { line });
+            let part = left * cols..(left + 1) * cols;
+            let mut tinted = |l: &str, base: Color32, tint: bool, from: usize| {
                 let chars: Vec<char> = l.chars().collect();
-                let part = left * cols..((left + 1) * cols).min(chars.len());
+                let part = part.start.max(from) - from..part.end.max(from).min(from + chars.len()) - from;
                 let mut spans = vec![];
-                if k.tint {
+                if tint {
                     tint::scan(&chars, &mut spans);
                 }
-                let mut from = 0;
+                let mut at = 0;
                 for (s, tone) in spans {
-                    put(&within(&chars, &part, from..s.start), fg);
-                    put(&within(&chars, &part, s.clone()), rgb(tone.of(k.scheme)));
-                    from = s.end;
+                    put!(&within(&chars, &part, at..s.start), base);
+                    put!(&within(&chars, &part, s.clone()), rgb(tone.of(k.scheme)));
+                    at = s.end;
                 }
-                put(&within(&chars, &part, from..chars.len()), fg);
+                put!(&within(&chars, &part, at..chars.len()), base);
+            };
+            if line < lines {
+                let r = m.brief(f).then(|| &m.rows[line]);
+                if let Some(r) = r {
+                    back = r.back;
+                    if r.tap.is_some() {
+                        tap = r.tap;
+                    }
+                }
+                // Il log aperto appare e svanisce.
+                let faint = match (m.turn, back) {
+                    (_, Back::Plain) | (None, _) => 1.0,
+                    (Some((since, shut)), _) => {
+                        let t = crate::motion::out(since.elapsed().as_secs_f32() / TURN.as_secs_f32());
+                        if shut { 1.0 - t } else { t }
+                    }
+                };
+                fade = faint;
+                match r.map(|r| &r.body) {
+                    Some(Body::Made(spans)) => {
+                        let mut from = 0;
+                        for (ink, t) in spans {
+                            let c = match ink {
+                                Ink::Text => fg,
+                                Ink::Dim => dim,
+                                Ink::Good => green,
+                                Ink::Bad => red,
+                                Ink::Warn => k.p.accent_text,
+                            };
+                            tinted(t, c.gamma_multiply(faint), *ink == Ink::Text && k.tint && faint == 1.0, from);
+                            from += t.chars().count();
+                        }
+                    }
+                    _ => {
+                        let i = match r.map(|r| &r.body) {
+                            Some(Body::Src(i)) => *i,
+                            _ => m.at(f, line),
+                        };
+                        // Nel log aperto si vede l'errore: il resto sta indietro.
+                        let c = match back {
+                            Back::Hit => red,
+                            Back::Log if bad => dim,
+                            _ => fg,
+                        };
+                        tinted(m.line(i), c.gamma_multiply(faint), k.tint && c == fg && faint == 1.0, 0);
+                    }
+                }
             } else {
                 let c = match m.state {
-                    State::Failed(_) => rgb(k.scheme.ansi[1]),
+                    State::Failed(_) => red,
                     State::Running | State::Waiting(_) => k.p.accent_text,
                     State::Done(_) => dim,
                 };
-                put(&m.note().unwrap_or_default(), c);
+                put!(&m.note().unwrap_or_default(), c);
             }
+            who = i;
             owner = Some((m.tab, pad));
             break;
         }
     }
-    let line = ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend).selectable(true));
-    let zone = |ui: &Ui, pad: usize| egui::Rect::from_min_size(line.rect.min, egui::vec2(ui.ctx().fonts_mut(|f| f.glyph_width(font, 'M')) * pad as f32, line.rect.height()));
+    if job.is_empty() {
+        // Una riga senza testo sarebbe più bassa delle altre.
+        job.append(" ", 0.0, TextFormat { font_id: font.clone(), ..Default::default() });
+    }
+    // Lo sfondo va sotto al testo, da bordo a bordo.
+    let under = ui.painter().add(egui::Shape::Noop);
+    let (top, across) = (ui.cursor().min, ui.available_width());
+    let label = matches!(tap, Some(Tap::More | Tap::All));
+    let line = ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend).selectable(!label));
+    if back != Back::Plain {
+        let (c, a) = if back == Back::Hit { (red, 0.20) } else if sign.is_none() && matches!(r.machines.get(who).map(|m| &m.state), Some(State::Done(Outcome::Error))) { (red, 0.08) } else { (fg, 0.05) };
+        let area = egui::Rect::from_min_max(top, egui::pos2(top.x + across, line.rect.bottom() + 1.0));
+        ui.painter().set(under, egui::Shape::rect_filled(area, 0.0, bg.lerp_to_gamma(c, a * fade)));
+    }
+    let cell = ui.ctx().fonts_mut(|f| f.glyph_width(font, 'M'));
+    let zone = |from: usize, n: usize| egui::Rect::from_min_size(line.rect.min + egui::vec2(cell * from as f32, 0.0), egui::vec2(cell * n as f32, line.rect.height()));
+    let mut touched = None;
+    let mut hot = false;
+    if let Some(t) = tap {
+        let area = if label { line.rect } else { zone(0, 2) };
+        let q = ui.interact(area, line.id.with("apri"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        hot = q.hovered();
+        let m = &r.machines[who];
+        q.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}: {}", m.name, tr("Apre il log"))));
+        let q = if label { q } else { q.on_hover_text(if m.open == Open::Shut { tr("Apre il log") } else { tr("Chiude il log") }) };
+        if q.clicked() {
+            touched = Some((who, t));
+        }
+        if t == Tap::More {
+            let turn = ui.ctx().animate_bool_with_time(egui::Id::unique(("altre", m.tab, r.started)), m.more, 0.16);
+            duck::arrow(ui, zone(r.pad() + 5, 1).center(), turn, k.p.accent_text);
+        }
+    }
+    if let Some((i, sign, c)) = sign {
+        let at = zone(0, 1).center();
+        let size = (cell * 0.5).min(5.0);
+        let pen = egui::Stroke::new(1.5_f32, c);
+        match sign {
+            Sign::Tick if !hot => {
+                ui.painter().line([(-0.9, 0.0), (-0.3, 0.7), (0.9, -0.7)].map(|(x, y)| at + egui::vec2(x, y) * size).to_vec(), pen);
+            }
+            Sign::Cross => {
+                let d = egui::vec2(size, size) * 0.7;
+                ui.painter().line_segment([at - d, at + d], pen);
+                ui.painter().line_segment([at + egui::vec2(-d.x, d.y), at + egui::vec2(d.x, -d.y)], pen);
+            }
+            _ => {
+                let m = &r.machines[i];
+                let on = m.open != Open::Shut && !m.turn.is_some_and(|t| t.1);
+                let turn = ui.ctx().animate_bool_with_time(egui::Id::unique(("freccia", m.tab, r.started)), on, 0.16);
+                duck::arrow(ui, at, turn, if hot { fg } else { c });
+            }
+        }
+    }
     if let Some((all, pad)) = names {
-        ui.interact(zone(ui, pad), line.id.with("chi"), egui::Sense::hover()).on_hover_text(all);
+        ui.interact(zone(0, pad), line.id.with("chi"), egui::Sense::hover()).on_hover_text(all);
     }
     if let Some((tab, pad)) = owner {
-        let zone = zone(ui, pad);
-        let name = ui.interact(zone, line.id.with("vai"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let name = ui.interact(zone(if who == usize::MAX { 0 } else { 2 }, pad), line.id.with("vai"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         if name.on_hover_text(tr("Vai alla sua console")).clicked() {
             *out = Some(Ask::Go(tab));
         }
     }
+    touched
+}
+
+#[derive(Clone, Copy)]
+enum Sign {
+    Tick,
+    Cross,
+    Arrow,
 }
 
 /// Per gli appunti: nome della macchina e sua risposta.
 pub fn as_text(r: &Run) -> String {
     let mut s = format!("❯ {}\n", r.command);
     for m in &r.machines {
-        let (lines, note) = m.shown(Filter::Useful);
-        for i in 0..lines {
+        let note = m.note().is_some() && !matches!(m.state, State::Done(Outcome::Nothing));
+        for i in 0..if matches!(m.state, State::Done(Outcome::Nothing)) { 0 } else { m.starts.len() } {
             s += &format!("{} │ {}\n", m.name, m.line(i));
         }
         if note {

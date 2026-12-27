@@ -19,6 +19,7 @@ use crate::session::Session;
 use crate::term::{Shared, Status};
 use crate::tint;
 use crate::view::View;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// Un'esecuzione vecchia si può sempre ripetere; tenerle tutte no.
 const KEEP: usize = 30;
@@ -126,7 +127,7 @@ pub struct Run {
 
 impl Run {
     fn pad(&self) -> usize {
-        self.machines.iter().map(|m| m.name.chars().count()).max().unwrap_or(0).min(NAME)
+        self.machines.iter().map(|m| short(&m.name).width()).max().unwrap_or(0)
     }
 
     /// I caratteri che restano al testo, tolto il nome della macchina.
@@ -778,6 +779,16 @@ fn within(chars: &[char], part: &std::ops::Range<usize>, r: std::ops::Range<usiz
 
 const NAME: usize = 18;
 
+/// Il nome tagliato in colonne: ideogrammi ed emoji ne occupano due.
+fn short(name: &str) -> String {
+    let mut wide = 0;
+    let fits = |c: &char| {
+        wide += c.width().unwrap_or(0);
+        wide <= NAME
+    };
+    name.chars().take_while(fits).collect()
+}
+
 /// La riga `at` delle `n` di un'esecuzione: comando, risposte, riassunto, una riga vuota.
 #[allow(clippy::too_many_arguments)]
 fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide: usize, f: Filter, out: &mut Option<Ask>) {
@@ -869,7 +880,7 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
                 left -= all;
                 continue;
             }
-            let name: String = m.name.chars().take(NAME).collect();
+            let name = short(&m.name);
             // La riga vera, e quale dei suoi pezzi: il nome sta solo sul primo.
             let mut line = 0;
             while line < lines {
@@ -881,8 +892,8 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
                 line += 1;
             }
             let name = if left == 0 { name } else { String::new() };
-            put(&format!("{name:pad$}"), own(k.scheme, i));
-            put(" │ ", dim);
+            put(&name, own(k.scheme, i));
+            put(&format!("{:1$} │ ", "", pad - name.width()), dim);
             debug_assert!(line < lines || note);
             if line < lines {
                 let l = m.line(if f == Filter::Errors { m.errors[line] } else { line });
@@ -955,7 +966,15 @@ fn set_text(r: &Run) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::wipes;
+    use super::{NAME, short, wipes};
+    use unicode_width::UnicodeWidthStr;
+
+    #[test]
+    fn names_are_cut_by_columns() {
+        assert_eq!(short("web1"), "web1");
+        assert!(short("web2 è 日本 🦆 un nome lungo").width() <= NAME);
+        assert_eq!(short("日本日本日本日本日本日本"), "日本日本日本日本日");
+    }
 
     #[test]
     fn clear_wipes_only_alone() {

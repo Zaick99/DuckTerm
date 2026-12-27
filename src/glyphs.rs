@@ -8,7 +8,7 @@ use eframe::egui::{self, Color32, Rect, ScrollArea, Sense, TextureHandle, Ui, po
 
 use crate::duck::{self, Palette};
 
-/// Generati da `tools/make_glyphs.py`, nello stesso ordine.
+/// Le figure di `assets/icons.png`, nello stesso ordine.
 const LIST: &str = include_str!("icons.txt");
 const COLS: usize = 16;
 

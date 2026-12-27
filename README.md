@@ -15,12 +15,12 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 
 <br>
 
-<img src="assets/readme/card-groups.svg" width="420" alt="One command, everywhere: group your servers and switches and type once; only the ones with something to say answer">
-<img src="assets/readme/card-drag.svg" width="420" alt="Everything by dragging: split, move, enlarge and regroup terminal tabs with no shortcuts to learn">
-<img src="assets/readme/card-vault.svg" width="420" alt="Post-quantum vault: connections and passwords sealed with ML-KEM-1024 and X25519 behind one password">
-<img src="assets/readme/card-files.svg" width="420" alt="Files both ways: paste a file to upload it over SFTP, pull a name out of ls to download it">
-<img src="assets/readme/card-restore.svg" width="420" alt="Right where you left it: tabs come back connected with their text, dropped SSH sessions reconnect by themselves">
-<img src="assets/readme/card-fast.svg" width="420" alt="Small and fast: one native Rust executable, no web engine, over 500 tab icons, automatic updates">
+<img src="assets/readme/card-groups.svg" width="49%" alt="One command, everywhere: group your servers and switches and type once; only the ones with something to say answer">
+<img src="assets/readme/card-drag.svg" width="49%" alt="Everything by dragging: split, move, enlarge and regroup terminal tabs with no shortcuts to learn">
+<img src="assets/readme/card-vault.svg" width="49%" alt="Post-quantum vault: connections and passwords sealed with ML-KEM-1024 and X25519 behind one password">
+<img src="assets/readme/card-files.svg" width="49%" alt="Files both ways: paste a file to upload it over SFTP, pull a name out of ls to download it">
+<img src="assets/readme/card-restore.svg" width="49%" alt="Right where you left it: tabs come back connected with their text, dropped SSH sessions reconnect by themselves">
+<img src="assets/readme/card-fast.svg" width="49%" alt="Small and fast: one native Rust executable, no web engine, over 500 tab icons, automatic updates">
 
 <img src="assets/readme/pond.svg" width="100%" alt="">
 

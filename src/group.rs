@@ -46,6 +46,8 @@ pub struct Machine {
     pub text: String,
     /// Dove comincia ogni riga, e quali righe segnalano un errore.
     starts: Vec<usize>,
+    /// Quanti caratteri ha ogni riga.
+    long: Vec<u32>,
     errors: Vec<usize>,
     shared: Arc<Shared>,
 }
@@ -57,10 +59,12 @@ impl Machine {
 
     fn set(&mut self, text: String) {
         self.starts.clear();
+        self.long.clear();
         self.errors.clear();
         let mut at = 0;
         for (i, l) in text.split_inclusive('\n').enumerate() {
             self.starts.push(at);
+            self.long.push(l.trim_end_matches(['\n', '\r']).chars().count() as u32);
             if capture::is_error(l.trim_end()) || tint::alarm(l) {
                 self.errors.push(i);
             }
@@ -86,6 +90,18 @@ impl Machine {
         }
     }
 
+    /// Quante righe occupa a schermo la riga `i`, larga `cols`.
+    fn folds(&self, i: usize, cols: usize) -> usize {
+        (self.long[i] as usize).div_ceil(cols).max(1)
+    }
+
+    /// Le righe che mostra con questo filtro, andando a capo a `cols`.
+    fn tall(&self, f: Filter, cols: usize) -> usize {
+        let (lines, note) = self.shown(f);
+        let of = |i: usize| self.folds(if f == Filter::Errors { self.errors[i] } else { i }, cols);
+        (0..lines).map(of).sum::<usize>() + usize::from(note)
+    }
+
     /// Quante righe di testo e quante di nota mostra con questo filtro.
     fn shown(&self, f: Filter) -> (usize, bool) {
         let nothing = matches!(self.state, State::Done(Outcome::Nothing));
@@ -103,6 +119,17 @@ pub struct Run {
     pub machines: Vec<Machine>,
     started: Instant,
     took: Option<Duration>,
+}
+
+impl Run {
+    fn pad(&self) -> usize {
+        self.machines.iter().map(|m| m.name.chars().count()).max().unwrap_or(0).min(NAME)
+    }
+
+    /// I caratteri che restano al testo, tolto il nome della macchina.
+    fn cols(&self, wide: usize) -> usize {
+        wide.saturating_sub(self.pad() + 3).max(16)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -153,6 +180,11 @@ pub struct Look<'a> {
 }
 
 impl Group {
+    /// Non riceve i comandi.
+    pub fn excluded(&self, tab: u64) -> bool {
+        self.off.contains(&tab)
+    }
+
     pub fn new(name: String) -> Self {
         Group { name, ..Default::default() }
     }
@@ -177,7 +209,7 @@ impl Group {
                     Status::Connecting => State::Failed(tr("Non ancora connessa").into()),
                     Status::Closed(_) => State::Failed(tr("Sessione chiusa").into()),
                 };
-                Machine { tab: m.tab, name: m.name.clone(), state, text: String::new(), starts: vec![], errors: vec![], shared }
+                Machine { tab: m.tab, name: m.name.clone(), state, text: String::new(), starts: vec![], long: vec![], errors: vec![], shared }
             })
             .collect();
         self.ran = Some(command.into());
@@ -266,7 +298,7 @@ impl Group {
         let bar = Frame::new().fill(duck::ground(ui, rgb(k.scheme.bg))).inner_margin(Margin::symmetric(12, 4));
         Panel::top(egui::Id::unique(("macchine", id))).frame(bar).show_separator_line(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            if !cfg!(target_os = "android") {
+            if !duck::PHONE {
                 ui.spacing_mut().interact_size.y = 20.0;
                 ui.spacing_mut().button_padding = egui::vec2(8.0, 2.0);
             }
@@ -478,20 +510,22 @@ impl Group {
     /// Una console sola: ogni riga dice prima da quale macchina arriva.
     fn console(&self, ui: &mut Ui, k: &Look, out: &mut Option<Ask>) {
         let font = FontId::monospace(k.size);
-        let h = ui.ctx().fonts_mut(|f| f.row_height(&font));
+        let (h, w) = ui.ctx().fonts_mut(|f| (f.row_height(&font), f.glyph_width(&font, 'M')));
+        // Anche la barra di scorrimento vuole il suo posto.
+        let wide = ((ui.available_width() - 12.0) / w) as usize;
         let f = self.filter;
-        let sizes: Vec<usize> = self.runs.iter().map(|r| 3 + r.machines.iter().map(|m| m.shown(f)).map(|(n, note)| n + usize::from(note)).sum::<usize>()).collect();
+        let sizes: Vec<usize> = self.runs.iter().map(|r| 3 + r.machines.iter().map(|m| m.tall(f, r.cols(wide))).sum::<usize>()).collect();
         ui.spacing_mut().item_spacing.y = 0.0;
         // Le poche righe di una console quasi vuota stanno in basso, attaccate al prompt.
         let rows = sizes.iter().sum::<usize>().saturating_sub(1);
         let above = ((ui.available_height() / h) as usize).saturating_sub(rows);
-        let area = ScrollArea::both().auto_shrink(false).stick_to_bottom(true).show_rows(ui, h, above + rows, |ui, seen| {
+        let area = ScrollArea::vertical().auto_shrink(false).stick_to_bottom(true).show_rows(ui, h, above + rows, |ui, seen| {
             let blank = above.min(seen.end).saturating_sub(seen.start);
             ui.add_space(blank as f32 * h);
             let mut first = above;
             for (r, n) in self.runs.iter().zip(&sizes) {
                 for at in seen.start.max(first)..seen.end.min(first + n) {
-                    row(ui, k, &font, r, at - first, *n, f, out);
+                    row(ui, k, &font, r, at - first, *n, wide, f, out);
                 }
                 first += n;
             }
@@ -544,7 +578,7 @@ impl Group {
 
 /// `clear` riguarda questa console, `clear all` anche quelle delle macchine: `Some(true)`.
 /// Alle macchine non arriva niente, su uno switch sarebbe un altro comando.
-fn wipes(command: &str) -> Option<bool> {
+pub(crate) fn wipes(command: &str) -> Option<bool> {
     let c = command.to_ascii_lowercase();
     match c.split_whitespace().collect::<Vec<_>>()[..] {
         ["clear" | "cls"] => Some(false),
@@ -584,11 +618,17 @@ fn own(s: &Scheme, i: usize) -> Color32 {
     rgb(s.ansi[[6, 5, 2, 4, 3, 14, 13, 10, 12, 11][i % 10]])
 }
 
+/// Ciò che di `r` sta dentro a `part`.
+fn within(chars: &[char], part: &std::ops::Range<usize>, r: std::ops::Range<usize>) -> String {
+    let (a, b) = (r.start.max(part.start), r.end.min(part.end));
+    if a < b { chars[a..b].iter().collect() } else { String::new() }
+}
+
 const NAME: usize = 18;
 
 /// La riga `at` delle `n` di un'esecuzione: comando, risposte, riassunto, una riga vuota.
 #[allow(clippy::too_many_arguments)]
-fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, f: Filter, out: &mut Option<Ask>) {
+fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide: usize, f: Filter, out: &mut Option<Ask>) {
     let mut job = LayoutJob::default();
     job.wrap.max_width = f32::INFINITY;
     let mut put = |t: &str, c: Color32| job.append(t, 0.0, TextFormat { font_id: font.clone(), color: c, ..Default::default() });
@@ -611,32 +651,45 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, f: Fi
             put(&format!("{sep}{:.1} s", t.as_secs_f32()), dim);
         }
     } else if at < n - 2 {
-        let pad = r.machines.iter().map(|m| m.name.chars().count()).max().unwrap_or(0).min(NAME);
+        let (pad, cols) = (r.pad(), r.cols(wide));
         let mut left = at - 1;
         for (i, m) in r.machines.iter().enumerate() {
             let (lines, note) = m.shown(f);
-            let all = lines + usize::from(note);
+            let all = m.tall(f, cols);
             if left >= all {
                 left -= all;
                 continue;
             }
             let name: String = m.name.chars().take(NAME).collect();
+            // La riga vera, e quale dei suoi pezzi: il nome sta solo sul primo.
+            let mut line = 0;
+            while line < lines {
+                let n = m.folds(if f == Filter::Errors { m.errors[line] } else { line }, cols);
+                if left < n {
+                    break;
+                }
+                left -= n;
+                line += 1;
+            }
+            let name = if left == 0 { name } else { String::new() };
             put(&format!("{name:pad$}"), own(k.scheme, i));
             put(" │ ", dim);
-            if left < lines {
-                let l = m.line(if f == Filter::Errors { m.errors[left] } else { left });
+            debug_assert!(line < lines || note);
+            if line < lines {
+                let l = m.line(if f == Filter::Errors { m.errors[line] } else { line });
                 let chars: Vec<char> = l.chars().collect();
+                let part = left * cols..((left + 1) * cols).min(chars.len());
                 let mut spans = vec![];
                 if k.tint {
                     tint::scan(&chars, &mut spans);
                 }
                 let mut from = 0;
                 for (s, tone) in spans {
-                    put(&chars[from..s.start].iter().collect::<String>(), fg);
-                    put(&chars[s.clone()].iter().collect::<String>(), rgb(tone.of(k.scheme)));
+                    put(&within(&chars, &part, from..s.start), fg);
+                    put(&within(&chars, &part, s.clone()), rgb(tone.of(k.scheme)));
                     from = s.end;
                 }
-                put(&chars[from..].iter().collect::<String>(), fg);
+                put(&within(&chars, &part, from..chars.len()), fg);
             } else {
                 let c = match m.state {
                     State::Failed(_) => rgb(k.scheme.ansi[1]),

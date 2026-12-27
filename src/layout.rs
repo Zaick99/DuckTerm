@@ -28,7 +28,7 @@ impl Side {
     }
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Node {
     Pane(u64),
     /// `stacked`: uno sopra l'altro. I pesi contano solo fra loro.
@@ -107,6 +107,14 @@ impl Node {
         }
     }
 
+    /// Il primo riquadro, in alto a sinistra.
+    pub fn first(&self) -> u64 {
+        match self {
+            Node::Pane(id) => *id,
+            Node::Split { kids, .. } => kids.first().map_or(0, |k| k.0.first()),
+        }
+    }
+
     pub fn has(&self, id: u64) -> bool {
         match self {
             Node::Pane(p) => *p == id,
@@ -155,6 +163,68 @@ impl Node {
                 }
             }
         }
+    }
+
+    /// Per due vicini, quello con `a` e quello con `b`: `new` va fra i due, o da un lato di entrambi.
+    pub fn pair(&mut self, a: u64, b: u64, side: Option<Side>, new: Node) {
+        let Node::Split { stacked, kids } = self else { return };
+        let find = |id: u64| kids.iter().position(|k| k.0.has(id));
+        let (Some(i), Some(j)) = (find(a), find(b)) else { return };
+        if i == j {
+            return kids[i].0.pair(a, b, side, new);
+        }
+        if i + 1 != j {
+            return;
+        }
+        let both = kids[i].1 + kids[j].1;
+        match side {
+            // Il nuovo prende un terzo, i due cedono in proporzione.
+            None => {
+                kids[i].1 *= 2.0 / 3.0;
+                kids[j].1 *= 2.0 / 3.0;
+                kids.insert(j, (new, both / 3.0));
+            }
+            Some(side) if kids.len() == 2 => self.beside(side, new),
+            Some(side) => {
+                let two = kids.drain(i..=j).collect();
+                let mut n = Node::Split { stacked: *stacked, kids: two };
+                n.beside(side, new);
+                kids.insert(i, (n, both));
+            }
+        }
+    }
+
+    /// Dove si lascia, se è sul confine fra due vicini: al centro fra i due, alle estremità da un
+    /// lato di entrambi. `inside` dice quali riquadri sono quelli portati.
+    pub fn seam(&self, area: Rect, at: Pos2, inside: impl Fn(u64) -> bool) -> Option<(u64, u64, Option<Side>)> {
+        let mut all = vec![];
+        self.place(area, &mut vec![], &mut all);
+        let mut best: Option<(f32, _)> = None;
+        for d in &all {
+            let (across, along, from, to) = if d.stacked { (at.y, at.x, d.rect.left(), d.rect.right()) } else { (at.x, at.y, d.rect.top(), d.rect.bottom()) };
+            let (off, c) = ((across - d.center()).abs(), d.center());
+            let near = ((c - d.span.0).min(d.span.1 - c) * 0.18).clamp(12.0, 80.0);
+            if off > near || along < from || along > to || best.as_ref().is_some_and(|b| b.0 <= off) {
+                continue;
+            }
+            let mut n = self;
+            for i in &d.path {
+                let Node::Split { kids, .. } = n else { break };
+                n = &kids[*i].0;
+            }
+            let Node::Split { kids, .. } = n else { continue };
+            let one = |k: usize| kids[k].0.panes().into_iter().find(|id| !inside(*id));
+            let (Some(a), Some(b)) = (one(d.at), one(d.at + 1)) else { continue };
+            let side = match ((along - from) / (to - from), d.stacked) {
+                (k, false) if k < 0.3 => Some(Side::Top),
+                (k, false) if k > 0.7 => Some(Side::Bottom),
+                (k, true) if k < 0.3 => Some(Side::Left),
+                (k, true) if k > 0.7 => Some(Side::Right),
+                _ => None,
+            };
+            best = Some((off, (a, b, side)));
+        }
+        best.map(|b| b.1)
     }
 
     /// Toglie un riquadro; gli altri si allargano. `None` se non resta nulla.
@@ -316,6 +386,33 @@ mod tests {
         n.shift(&d, Some(-100.0));
         assert!((rects(&n).0[1].1.height() - 200.0).abs() < 0.1);
         assert!((rects(&n).0[0].1.height() - (600.0 + GAP)).abs() < 0.1);
+    }
+
+    #[test]
+    fn on_a_seam_it_goes_between_above_or_below_both() {
+        let start = Node::row(false, vec![Node::Pane(1), Node::Pane(2), Node::Pane(3)]);
+        let area = Rect::from_min_max(pos2(0.0, 0.0), pos2(900.0, 600.0));
+        let seam = |y: f32| start.seam(area, pos2(300.0, y), |_| false);
+        assert_eq!(seam(300.0), Some((1, 2, None)));
+        assert_eq!(seam(60.0), Some((1, 2, Some(Side::Top))));
+        assert_eq!(seam(560.0), Some((1, 2, Some(Side::Bottom))));
+        assert_eq!(start.seam(area, pos2(150.0, 300.0), |_| false), None);
+        // Quello che si porta non fa da vicino.
+        assert_eq!(start.seam(area, pos2(300.0, 300.0), |id| id == 2), None);
+
+        let put = |side| {
+            let mut n = start.clone();
+            n.pair(1, 2, side, Node::Pane(9));
+            let find = |id: u64| rects(&n).0.iter().find(|x| x.0 == id).unwrap().1;
+            (n.panes(), find(9), find(1), find(2), find(3))
+        };
+        assert_eq!(put(None).0, [1, 9, 2, 3]);
+        let (ids, new, a, b, c) = put(Some(Side::Top));
+        assert_eq!(ids, [9, 1, 2, 3]);
+        assert!(new.left() == a.left() && new.right() == b.right() && new.bottom() < a.top() && c.top() == new.top());
+        let (ids, new, a, b, _) = put(Some(Side::Bottom));
+        assert_eq!(ids, [1, 2, 9, 3]);
+        assert!(new.left() == a.left() && new.right() == b.right() && new.top() > b.bottom());
     }
 
     #[test]

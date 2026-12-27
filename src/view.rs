@@ -15,11 +15,13 @@ use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{self, Color32, CornerRadius, Event, FontFamily, FontId, Id, ImeEvent, Key, MouseWheelUnit, PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
+use crate::sight::{Found, Place, Sight};
 use crate::keys;
 use crate::model::{Kind, Settings};
 use crate::schemes::{self, Scheme};
 use crate::capture;
 use crate::duck;
+use crate::lang::tr;
 use crate::history::{self, History};
 use crate::session::Session;
 use crate::term::{Size, Status};
@@ -63,11 +65,25 @@ pub struct View {
     /// Pulsante del mouse segnalato al programma remoto e ultima cella comunicata.
     reported: Option<(u8, Point<usize>)>,
     selecting: bool,
+    /// I file premuti: portati fuori dal terminale si copiano.
+    pub held: Option<Found>,
+    /// La misura che servirebbe, e da quando.
+    want: ((usize, usize), f64),
+    /// Li si sta portando fuori: la selezione resta ferma.
+    pub carried: bool,
     pub find: Option<Find>,
     /// Mentre i riquadri si spostano le sessioni non sanno nulla: si ridimensiona una volta, alla fine.
     pub still: bool,
-    /// Su Android il trascinamento scorre; con questo attivo seleziona.
-    pub touch_select: bool,
+    /// Col dito si scorre; dopo una pressione lunga si allarga la selezione.
+    touch_select: bool,
+    pub sticky_alt: bool,
+    /// Si sta toccando la barra dei tasti: chi aveva la tastiera la tiene.
+    pub hold: bool,
+    typed: bool,
+    /// Righe al secondo che restano dopo aver lasciato lo schermo.
+    fling: f32,
+    /// Il carattere quando le due dita si sono posate, e quanto si sono allargate.
+    pinch: Option<(f32, f32)>,
     /// Ctrl dalla barra dei tasti Android: vale per il prossimo carattere.
     pub sticky_ctrl: bool,
     /// Le righe che continuano in quella dopo.
@@ -97,6 +113,10 @@ pub struct Find {
 /// Cosa chiede la vista all'applicazione.
 pub enum Out {
     Paste(String),
+    /// Incollare ciò che c'è negli appunti, testo o file.
+    Clip,
+    /// Due dita: il carattere nuovo.
+    Zoom(f32),
     Reconnect,
     /// Un comando dato dal prompt, da ricordare.
     Ran(String),
@@ -108,6 +128,62 @@ fn color(c: Rgb) -> Color32 {
 
 pub fn focus_id(tab: u64) -> Id {
     Id::unique(("terminale", tab))
+}
+
+/// Una riga come la si è stampata, anche se lo schermo l'ha spezzata; e dove comincia.
+fn whole_line<T>(t: &Term<T>, mut l: Line) -> (Line, String) {
+    use alacritty_terminal::grid::Dimensions;
+    use alacritty_terminal::term::cell::Flags;
+    let last = t.last_column();
+    let wraps = |l: Line| t.grid()[l][last].flags.contains(Flags::WRAPLINE);
+    while l > t.topmost_line() && wraps(l - 1) {
+        l -= 1;
+    }
+    let (first, mut out) = (l, String::new());
+    loop {
+        // Una lettera per cella, anche per quelle larghe: così le colonne tornano.
+        out.extend((0..=last.0).map(|c| t.grid()[l][Column(c)].c));
+        if !wraps(l) || l >= t.bottommost_line() || out.len() > 16_384 {
+            return (first, out.trim_end().to_string());
+        }
+        l += 1;
+    }
+}
+
+/// Cerca i file sotto al puntatore, sulla macchina della sessione.
+fn sight<T>(t: &Term<T>, at: Point, chosen: bool, s: &Session) -> Option<Found>
+where
+    T: EventListener,
+{
+    use alacritty_terminal::grid::Dimensions;
+    if t.mode().contains(TermMode::ALT_SCREEN) {
+        return None;
+    }
+    let place = match s.shared.remote() {
+        Some(r) => Place::There(r),
+        None if s.profile.kind == Kind::Local => Place::Here(*s.shared.pid.get()?),
+        None => return None,
+    };
+    let (mut first, line) = whole_line(t, at.line);
+    let mut x = Sight::default();
+    if chosen {
+        x.lines = t.selection_to_string()?.lines().take(2000).map(String::from).collect();
+        first = whole_line(t, t.selection.as_ref()?.to_range(t)?.start.line).0;
+    } else {
+        x.at = Some((at.line.0 - first.0) as usize * t.columns() + at.column.0);
+        x.lines = vec![line];
+    }
+    while first > t.topmost_line() && x.above.len() < 3000 {
+        let (l, text) = whole_line(t, first - 1);
+        first = l;
+        x.above.push(text);
+    }
+    let mut last = at.line.0 + 1;
+    while last <= t.bottommost_line().0 && x.below.len() < 3000 {
+        x.below.push((0..t.columns()).map(|c| t.grid()[Line(last)][Column(c)].c).collect::<String>().trim_end().into());
+        last += 1;
+    }
+    Some(crate::sight::find(place, x))
 }
 
 /// Un programma a tutto schermo si ridisegna da sé: non si tocca.
@@ -126,6 +202,24 @@ fn wipe<T: EventListener>(t: &mut Term<T>) {
     g.clear_history();
 }
 
+/// Cambia misura. Andando a capo le righe lunghe spingono in su le altre: se sotto c'è posto
+/// vuoto si usa prima quello, e ciò che si leggeva resta. `apart`: chi scrive tiene un suo schermo.
+fn fit<T: alacritty_terminal::event::EventListener>(t: &mut Term<T>, cols: usize, rows: usize, apart: bool) {
+    let before = t.history_size();
+    t.resize(Size { cols, rows });
+    if apart || t.mode().contains(TermMode::ALT_SCREEN) {
+        return;
+    }
+    let at = t.grid().cursor.point.line.0;
+    let empty = |l: i32| (0..cols).all(|c| t.grid()[Line(l)][Column(c)].c == ' ');
+    let free = (at + 1..rows as i32).rev().take_while(|l| empty(*l)).count();
+    let back = free.min(t.history_size().saturating_sub(before));
+    if back > 0 && back < rows {
+        t.resize(Size { cols, rows: rows - back });
+        t.resize(Size { cols, rows });
+    }
+}
+
 impl View {
     #[allow(clippy::too_many_arguments)]
     pub fn show(&mut self, ui: &mut Ui, tab: u64, s: &Session, group: &str, set: &Settings, scheme: &Arc<Scheme>, hist: &History, grab: bool) -> Vec<Out> {
@@ -133,11 +227,15 @@ impl View {
         let id = focus_id(tab);
         let rect = ui.available_rect_before_wrap();
         let resp = ui.interact(rect, id, Sense::click_and_drag());
+        if std::mem::take(&mut self.hold) && self.typed {
+            resp.request_focus();
+        }
         ui.advance_cursor_after_rect(rect);
         if grab || resp.clicked() || resp.drag_started() {
             resp.request_focus();
         }
         let focused = resp.has_focus();
+        self.typed = focused;
         if focused {
             let filter = egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true };
             ui.memory_mut(|m| m.set_focus_lock_filter(id, filter));
@@ -149,9 +247,19 @@ impl View {
         let area = rect.shrink(PAD);
         let cols = ((area.width() / cell.x) as usize).clamp(2, 1000);
         let rows = ((area.height() / cell.y) as usize).clamp(1, 500);
-        if self.size != (cols, rows) && !(self.still && self.size.0 > 0) {
+        // Tirando il bordo della finestra si aspetta che si fermi: a ogni misura la shell riscrive
+        // il suo prompt, e ne resterebbero i pezzi.
+        let now = ui.input(|i| i.time);
+        if self.want.0 != (cols, rows) {
+            self.want = ((cols, rows), now);
+        }
+        let settled = self.size.0 == 0 || now - self.want.1 >= 0.1;
+        if self.size != (cols, rows) && !settled {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        if self.size != (cols, rows) && settled && !(self.still && self.size.0 > 0) {
             self.size = (cols, rows);
-            s.screen.lock().resize(Size { cols, rows });
+            fit(&mut s.screen.lock(), cols, rows, cfg!(windows) && s.profile.kind == crate::model::Kind::Local);
             let ppp = ui.ctx().pixels_per_point();
             s.shared.set_size(WindowSize {
                 num_cols: cols as u16,
@@ -161,6 +269,9 @@ impl View {
             });
         }
 
+        if crate::duck::PHONE {
+            self.fingers(ui, &resp, area, s, set, &mut out);
+        }
         self.pointer(ui, &resp, area, s, set, &mut out);
         // Il suggerimento si accetta anche con un clic, o col dito.
         let on_ghost = |at: Option<Pos2>| !self.ghost.is_empty() && at.is_some_and(|at| self.ghost_at.is_some_and(|r| r.contains(at)));
@@ -557,15 +668,27 @@ impl View {
         let events = ui.input(|i| i.events.clone());
         let mut t = s.screen.lock();
         let mode = *t.mode();
-        let touch = cfg!(target_os = "android") && !self.touch_select;
+        let touch = crate::duck::PHONE && !self.touch_select;
         let mods = ui.input(|i| i.modifiers);
         let mouse = mode.intersects(TermMode::MOUSE_MODE) && !mods.shift && !touch;
         if resp.hovered() {
             ui.ctx().set_cursor_icon(if mouse { egui::CursorIcon::Default } else { egui::CursorIcon::Text });
         }
 
-        if touch && resp.dragged() {
+        if touch && resp.dragged() && self.pinch.is_none() {
             self.wheel += resp.drag_delta().y / self.metrics.cell.y;
+        }
+        // Lasciato in corsa continua, e rallenta.
+        if touch && resp.drag_stopped() {
+            self.fling = ui.input(|i| i.pointer.velocity().y) / self.metrics.cell.y;
+        } else if resp.is_pointer_button_down_on() {
+            self.fling = 0.0;
+        }
+        if self.fling.abs() > 2.0 {
+            let dt = ui.input(|i| i.stable_dt).min(0.05);
+            self.wheel += self.fling * dt;
+            self.fling *= (-3.0 * dt).exp();
+            ui.ctx().request_repaint();
         }
         let mut ticks = 0.0;
         for e in &events {
@@ -630,7 +753,7 @@ impl View {
                 t.scroll_display(Scroll::Delta(lines));
             }
         }
-        if mouse || touch {
+        if mouse || crate::duck::PHONE {
             return;
         }
 
@@ -652,11 +775,25 @@ impl View {
                 // ha già fatto qualche pixel, e si perderebbe la prima lettera.
                 let from = ui.input(|i| i.pointer.press_origin()).unwrap_or(pos);
                 let (at, side) = self.cell_at(area, from);
+                let point = viewport_to_point(off, at);
+                // Premere su ciò che è selezionato lo prende, non comincia da capo.
+                let chosen = t.selection.as_ref().and_then(|s| s.to_range(&*t)).is_some_and(|r| r.contains(point));
+                self.held = sight(&t, point, chosen, s);
+                self.carried = false;
+                self.selecting = !chosen;
                 let kind = if mods.alt { SelectionType::Block } else { SelectionType::Simple };
-                t.selection = Some(Selection::new(kind, viewport_to_point(off, at), side));
-                self.selecting = true;
+                if !chosen {
+                    t.selection = Some(Selection::new(kind, point, side));
+                }
             }
-            if self.selecting && resp.dragged_by(PointerButton::Primary) {
+            if self.selecting && self.carried {
+                // Si porta un file, non si seleziona più; tornando dentro si riprende da dove era.
+                t.selection = None;
+            } else if self.selecting && t.selection.is_none() && let Some(from) = ui.input(|i| i.pointer.press_origin()) {
+                let (at, side) = self.cell_at(area, from);
+                t.selection = Some(Selection::new(SelectionType::Simple, viewport_to_point(off, at), side));
+            }
+            if self.selecting && !self.carried && resp.dragged_by(PointerButton::Primary) {
                 // Oltre il bordo si scorre, così la selezione può superare lo schermo.
                 let over = if pos.y < area.top() { 1 } else if pos.y > area.bottom() { -1 } else { 0 };
                 if over != 0 {
@@ -669,18 +806,17 @@ impl View {
                 }
             }
         }
-        let ended = std::mem::take(&mut self.selecting) && resp.drag_stopped();
-        self.selecting = !ended && resp.dragged();
+        let ended = self.selecting && resp.drag_stopped();
+        self.selecting &= !ended && resp.dragged();
         if set.copy_on_select
-            && (ended || resp.double_clicked() || resp.triple_clicked())
+            && ((ended && !self.carried) || resp.double_clicked() || resp.triple_clicked())
             && let Some(text) = t.selection_to_string().filter(|t| !t.is_empty())
         {
             ui.ctx().copy_text(text);
         }
         drop(t);
         if set.right_click_paste && resp.secondary_clicked() {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
-            ui.ctx().request_repaint();
+            out.push(Out::Clip);
         }
         // Su X11 il tasto centrale incolla la selezione primaria.
         for e in events {
@@ -689,6 +825,89 @@ impl View {
             {
                 out.push(Out::Paste(text));
             }
+        }
+    }
+
+    /// Pressione lunga: prende la parola e la si allarga; sopra, Copia e Incolla. Due dita: il carattere.
+    fn fingers(&mut self, ui: &mut Ui, resp: &egui::Response, area: Rect, s: &Session, set: &Settings, out: &mut Vec<Out>) {
+        #[cfg(target_os = "android")]
+        if resp.clicked() {
+            crate::android::show_keyboard();
+        }
+        match (ui.input(|i| i.multi_touch()), &mut self.pinch) {
+            (Some(m), None) => self.pinch = Some((set.font_size, m.zoom_delta)),
+            (Some(m), Some((from, zoom))) => {
+                *zoom *= m.zoom_delta;
+                // A mezzi punti: ogni misura nuova ridimensiona la sessione.
+                let size = ((*from * *zoom * 2.0).round() / 2.0).clamp(7.0, 40.0);
+                if size != set.font_size {
+                    out.push(Out::Zoom(size));
+                }
+            }
+            (None, _) => self.pinch = None,
+        }
+        let mut t = s.screen.lock();
+        let off = t.grid().display_offset();
+        // Il tempo della pressione lunga scade anche se il dito sta fermo e non succede nulla.
+        if resp.is_pointer_button_down_on() {
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
+        }
+        if resp.long_touched() && self.pinch.is_none()
+            && let Some(pos) = resp.interact_pointer_pos().or(ui.input(|i| i.pointer.latest_pos()))
+        {
+            let (at, side) = self.cell_at(area, pos);
+            t.selection = Some(Selection::new(SelectionType::Semantic, viewport_to_point(off, at), side));
+            self.touch_select = true;
+        } else if self.touch_select && resp.clicked() {
+            t.selection = None;
+            self.touch_select = false;
+        }
+        if !self.touch_select {
+            return;
+        }
+        if resp.dragged()
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            let (at, side) = self.cell_at(area, pos);
+            if let Some(x) = &mut t.selection {
+                x.update(viewport_to_point(off, at), side);
+            }
+        }
+        let text = t.selection_to_string().filter(|x| !x.trim().is_empty());
+        let top = t.selection.as_ref().and_then(|x| x.to_range(&*t)).map_or(0.0, |r| (r.start.line.0 + off as i32).max(0) as f32 * self.metrics.cell.y);
+        let all = Selection::new(SelectionType::Lines, Point::new(t.topmost_line(), Column(0)), Side::Left);
+        let last = Point::new(t.bottommost_line(), t.last_column());
+        drop(t);
+        if resp.is_pointer_button_down_on() {
+            return;
+        }
+        // Sopra alla selezione, o sotto se non c'è posto.
+        let y = if top > 52.0 { area.top() + top - 50.0 } else { area.top() + top + self.metrics.cell.y * 2.0 };
+        let mut done = false;
+        egui::Area::new(resp.id.with("dita")).order(egui::Order::Foreground).fixed_pos(egui::pos2(area.left() + 8.0, y)).constrain_to(area).show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if let Some(x) = text
+                        && ui.button(tr("Copia")).clicked()
+                    {
+                        ui.ctx().copy_text(x);
+                        done = true;
+                    }
+                    if ui.button(tr("Incolla")).clicked() {
+                        out.push(Out::Clip);
+                        done = true;
+                    }
+                    if ui.button(tr("Seleziona tutto")).clicked() {
+                        let mut x = all;
+                        x.update(last, Side::Right);
+                        s.screen.lock().selection = Some(x);
+                    }
+                });
+            });
+        });
+        if done {
+            s.screen.lock().selection = None;
+            self.touch_select = false;
         }
     }
 
@@ -744,7 +963,7 @@ impl View {
                         bytes.push(b);
                         continue;
                     }
-                    if alt {
+                    if alt || std::mem::take(&mut self.sticky_alt) {
                         bytes.push(0x1b);
                     } else {
                         self.begin(s);
@@ -791,6 +1010,7 @@ impl View {
 
     pub fn clear_history(&self, s: &Session) {
         s.screen.lock().grid_mut().clear_history();
+        s.shared.wipe();
     }
 
     /// Una console vuota: resta la sola riga del cursore, in cima. Alla macchina non arriva nulla,
@@ -802,6 +1022,7 @@ impl View {
         } else {
             wipe(&mut s.screen.lock());
         }
+        s.shared.wipe();
     }
 
     /// Cerca verso l'alto (o il basso) a partire dalla selezione corrente. Testo letterale.
@@ -1013,5 +1234,15 @@ mod tests {
         feed(&mut t, b"\x1b[?1049hvim");
         wipe(&mut t);
         assert!(all(&t).contains("vim"));
+    }
+
+    #[test]
+    fn narrowing_uses_the_empty_rows_first() {
+        use alacritty_terminal::event::VoidListener;
+        let mut t = Term::new(alacritty_terminal::term::Config::default(), &Size { cols: 40, rows: 10 }, VoidListener);
+        let text = format!("prima\r\n{}\r\n$ ", "x".repeat(38));
+        alacritty_terminal::vte::ansi::Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut t, text.as_bytes());
+        fit(&mut t, 20, 10, false);
+        assert_eq!((t.history_size(), t.grid()[Line(0)][Column(0)].c, t.grid().cursor.point.line), (0, 'p', Line(3)));
     }
 }

@@ -18,6 +18,7 @@ For Windows, macOS, Linux and Android.
 
 [**Download**](https://github.com/Zaick99/DuckTerm/releases/latest) ·
 [Dragging](#everything-by-dragging) ·
+[Files](#files) ·
 [Groups](#groups) ·
 [Console](#the-console) ·
 [Connections](#connections) ·
@@ -87,8 +88,9 @@ included, and the tabs open a gap: what you see is what you get when you let go.
 | the title of a pane | the edge of the window | it takes the whole side |
 | the title of a pane | the bar | it becomes a tab again |
 | a line between two panes | anywhere | one grows, the other shrinks; it stops by itself halfway or in line with the others; a double click makes them equal |
-| a tab or a pane | the tab of a group | the session joins the group |
-| a saved connection | a pane, the bar, another group | it opens there, or changes group |
+| a tab or a pane | the line between two panes | in the middle it goes between them, near the top above both, near the bottom below both |
+| a tab or a pane | the tab of a group | it goes inside, just for now; what is saved does not change |
+| a saved connection | a pane, the bar | it opens there; onto another group of the list, in the settings, it changes group |
 
 When the tabs are too many only their icons stay; the one under the pointer shows its name.
 Holding a tab over another one for half a second opens that one, to drop it inside.
@@ -97,10 +99,40 @@ window and back. The empty part of the bar moves the window. On a phone, sliding
 
 ---
 
+## Files
+
+**Every SSH session also moves files**, over the same connection, with nothing to configure.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/files-dark.png">
+  <img src="assets/readme/files-light.png" alt="An SSH session after pasting a file and a folder: a strip at the top says two items were uploaded, and the files of the machine are listed next to the terminal" width="900">
+</picture>
+
+| Do this | What happens |
+|---|---|
+| paste or drop files on an SSH session | they are uploaded to the folder the shell is in, folders included |
+| do it on the common shell of a group | they go to every machine of the group that is connected over SSH |
+| press on a name printed by `ls` and pull it out of the window | a copy lands on your desktop |
+| select several names first, then pull the selection | all of them, in one go |
+| pull it onto another pane | from one machine to the other, or into the folder of a local shell |
+| drop files on a local shell | their paths are typed, quoted |
+
+- **The folder icon** next to the wheel opens the files of the machine beside the terminal. Click a folder to enter, double
+  click a file to download it, right click to rename or delete. Dragging a file onto a folder moves it.
+- **Names in the text are checked** against the folder that was listed, so ordinary words are never taken for files. Inside
+  the terminal, dragging selects as always.
+- **It is a copy**: the original stays on the server. A file takes its place only when it is complete, and an existing one
+  is replaced only if you say so.
+- Files pulled out always go to the desktop, whichever folder is under the pointer; **Download** uses the downloads folder. With
+  Wayland the system may not tell where files dropped from other programs land: they go to the active pane.
+- It needs SFTP on the other side. Not on Android.
+
+---
+
 ## Groups
 
 **One command, every machine, only the useful answers.** Give the same **Group** to several
-connections, press **Open all** and type in the common shell. The command runs in the real
+connections, click it in the page of the **+** and type in the common shell. The command runs in the real
 session of each machine, and **Matches** shows only the ones that found
 something: `show mac address-table address 0011.22aa.bbcc` answers with the one switch that
 has it, `find / -name app.conf` with the servers that have the file.
@@ -116,8 +148,11 @@ has it, `find / -name app.conf` with the servers that have the file.
 - **Every line says who wrote it.** The answers are one plain console, with the name of the machine
   in front; a click on the name goes to its session.
 - **Add just for now**, in the right click on the tab of a group, lends it a connection of another group
-  until you close it; what is saved does not change.
+  until you close it; what is saved does not change. Dropping a tab on it does the same.
+- **A connection turned off**, with its switch in **Settings › Connections**, stays out of the group without
+  being deleted.
 - **Reopen** lists the consoles of the group you closed: a click brings one back with the others.
+- **Long lines wrap**, with the name of the machine on the first row.
 - **`clear`** empties the common console, **`clear all`** the ones of the machines too.
 - **Errors** collects the error lines of every machine in one list, Cisco messages of severity
   0 to 3 included.
@@ -133,6 +168,14 @@ has it, `find / -name app.conf` with the servers that have the file.
 
 ## The console
 
+- **It picks up where you left it.** Opening DuckTerm again, the tabs that were open come back, connected and arranged
+  as they were, with the text of their consoles above. Close a tab, open that connection again, and its text is
+  there too. **`clear`** in a session forgets it for good. With a vault, tabs and text are encrypted and come back
+  after the password. Two switches in **Settings** turn this off.
+- **A connection that drops comes back by itself**, less and less often, in the same tab and with the text still
+  there. It is a new session: what was running in the old one is gone. After a refused login it does not insist, and a switch in **Settings › Groups** turns it off.
+- **Record to a file**, in the right click on a tab, writes the session as plain text in the downloads folder; a red dot
+  tells it is on.
 - **Text you can scan.** IP and MAC addresses, interfaces, paths, good and bad outcomes get a
   colour as they appear. DuckTerm does it on the screen, so it works on a switch as on a server, with
   nothing installed there; what a program has already coloured stays as it is.
@@ -140,7 +183,7 @@ has it, `find / -name app.conf` with the servers that have the file.
   in its group, then everywhere. The right arrow, or a click, accepts. Passwords are not
   echoed and so are never recorded; a command that starts with a space is not either.
 - **The fastest shell for this computer** opens by default under **Local**: `bash` on Linux, `zsh` on macOS,
-  `cmd` on Windows. The others found on the machine are in **Settings › Connections**.
+  `cmd` on Windows. The others found on the machine are in the page of the **+**.
 - **Files with their icons.** In the shells of this computer the prompt is two lines, the folder in
   small and an orange `❯`, and `ls` draws an icon for every file; `ls` with other options is the
   usual one. Your own configuration is read first and never modified, a Starship prompt or an `ls` replaced
@@ -161,32 +204,50 @@ what is behind; the text and the bar at the top stay solid. On Linux it needs a 
   <img src="assets/readme/settings-light.png" alt="The settings: on the left a search box and the sections, each with its coloured tile, on the right Appearance with the language, the theme chosen from three small pictures, the window transparency and the colours of the terminal" width="900">
 </picture>
 
+## On a phone
+
+- **It opens on your connections**: tap one to open it, hold it to change it.
+- **Two rows of keys** above the keyboard: Esc, Tab, Ctrl, Alt, the arrows, the symbols a phone hides. Held down, they repeat.
+- **Hold a word** in the console to select it, slide to extend, then **Copy** or **Paste**. **Two fingers** change the size of the text.
+- **Back** goes up one page; from a console it leaves DuckTerm open behind.
+
 ---
 
 ## Connections
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/connections-dark.png">
-  <img src="assets/readme/connections-light.png" alt="The connection window: on the left the saved connections with their icons, divided by group, on the right the few fields of an SSH connection" width="900">
+  <img src="assets/readme/connections-light.png" alt="Settings, Connections: the saved connections with their icons, divided by group, each with its switch, and next to them the few fields of an SSH connection" width="900">
 </picture>
 
 | | |
 |---|---|
-| **SSH** | password, private key, agent, keyboard-interactive; jump hosts; local, remote and dynamic forwarding; the tab says which key exchange is in use, and **Classic exchange** appears in the bar when it is not post-quantum |
+| **SSH** | password, private key, agent, keyboard-interactive; jump hosts; local, remote and dynamic forwarding; agent forwarding, off unless you ask for it; the tab says which key exchange is in use, and **Classic exchange** appears in the bar when it is not post-quantum |
 | **Telnet**, **TCP** | saved user and password, typed once when the device asks; login scripts: wait for a text, send a line |
 | **Serial** | speed, bits, parity and flow control, saved user and password (not on Android) |
 | **Local** | a shell of this computer, or any program |
 
-**472 icons** of systems, network brands and applications tell tabs apart at a glance: **Icon** in
-the connection window, or a right click on the tab; groups have
-their own, in the right click on their tab. **Import from ~/.ssh/config**, in **Settings › Vault**, brings in
-the hosts you already have.
+**DuckTerm opens on a local shell.** The **+** after the last tab opens a page with everything one click away: the
+shells of this computer, the groups, the saved connections. If the vault is locked it asks for the password there, and
+the local shells work all the same.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/open-dark.png">
+  <img src="assets/readme/open-light.png" alt="The page of the +: the shells of this computer, the groups and the saved connections as tiles with their icons" width="900">
+</picture>
+
+Connections are added in **Settings › Connections**. **Test** signs in with the data in the form, says how it went and
+closes, without running anything; **Test all** does it for the whole list.
+
+**536 icons** of systems, network brands, NAS, AI tools and applications tell tabs apart at a glance: **Icon** in
+the form, or a right click on the tab; groups have
+their own, in the right click on their tab. **Import from other programs**, in **Settings › Vault**, brings in
+the connections of OpenSSH, PuTTY and Tabby you already have; passwords stay where they are.
 
 Any saved connection is also a template: **Copy** fills a new one with its data, and the **+** at the
 bottom of the list starts from an empty form.
 
-What Tabby has and DuckTerm does not: SFTP, X11 and agent forwarding, Zmodem, plugins,
-HTTP proxies, import of Tabby or PuTTY sessions.
+What Tabby has and DuckTerm does not: X11 forwarding, Zmodem, plugins and HTTP proxies.
 
 ---
 
@@ -213,6 +274,8 @@ servers without a post-quantum exchange. Telnet and raw TCP are not encrypted at
 | `key.duck` | the vault keys, encrypted with the password |
 | `history.duck` | the commands to suggest, encrypted with the same keys |
 | `known_hosts.json` | the fingerprints of the servers, with the host names hashed |
+| `tabs.duck`, `console/*.duck` | the open tabs and the text of the consoles, sealed for the vault; without a vault they are plain files only you can read, with no passwords in the list of tabs |
+| `public.duck` | the public half of the vault key: it seals the text while the vault is locked, and opens nothing |
 | `settings.json` | theme, font size and other preferences, in clear |
 
 They are in `%APPDATA%\duck\DuckTerm`, `~/.config/duck/DuckTerm` or
@@ -246,6 +309,8 @@ src/app.rs, src/app/panes.rs   the window, tabs, panes and everything that is dr
 src/layout.rs                  how panes divide a window
 src/group.rs, src/capture.rs   the common shell, and reading an answer up to the prompt
 src/session/                   SSH, Telnet, TCP, serial and local shells
+src/files.rs, src/sight.rs     moving files over SFTP, and finding their names in the text
+src/import.rs                  the connections of OpenSSH, PuTTY and Tabby
 src/view.rs, src/term.rs       drawing the terminal and its keyboard
 src/session/dress.rs, src/ls.rs the prompt and the file list of the local shells
 src/motion.rs                  how things open and close

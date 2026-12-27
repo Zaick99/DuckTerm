@@ -24,7 +24,12 @@ pub fn back(t: f32) -> f32 {
 pub fn slide(ctx: &Context, id: Id, first: f32, to: f32, secs: f64, ease: fn(f32) -> f32) -> f32 {
     let now = ctx.input(|i| i.time);
     let at = |(from, to, since): (f32, f32, f64)| from + (to - from) * ease(((now - since) / secs) as f32);
-    let mut s = ctx.data(|d| d.get_temp(id)).unwrap_or((first, first, now - secs));
+    let seen = ctx.data(|d| d.get_temp(id));
+    let mut s = seen.unwrap_or((first, first, now - secs));
+    // Anche da ferma va ricordata: è da qui che partirà il primo movimento.
+    if seen.is_none() {
+        ctx.data_mut(|d| d.insert_temp(id, s));
+    }
     if s.1 != to {
         s = (at(s), to, now);
         ctx.data_mut(|d| d.insert_temp(id, s));

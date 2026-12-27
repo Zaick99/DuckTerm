@@ -139,10 +139,12 @@ pub const PANEL: CornerRadius = CornerRadius::same(6);
 
 /// La barra in alto: celle alte quanto lei, divise da filetti.
 /// Sul telefono resta alta quanto serve al dito.
-pub const BAR: f32 = if cfg!(target_os = "android") { 46.0 } else { 34.0 };
+/// Schermo piccolo e dita al posto del mouse. `--features phone` lo mostra anche su un computer.
+pub const PHONE: bool = cfg!(any(target_os = "android", feature = "phone"));
+pub const BAR: f32 = if PHONE { 46.0 } else { 34.0 };
 
 /// Sul telefono il dito vuole bersagli più alti del mouse.
-pub const HEIGHT: f32 = if cfg!(target_os = "android") { 40.0 } else { 30.0 };
+pub const HEIGHT: f32 = if PHONE { 40.0 } else { 30.0 };
 
 pub fn install(ctx: &egui::Context) {
     fonts(ctx);
@@ -190,7 +192,7 @@ fn style(s: &mut egui::Style, p: &Palette) {
     s.text_styles.insert(TextStyle::Monospace, FontId::monospace(12.0));
     s.spacing.item_spacing = vec2(8.0, 6.0);
     s.spacing.button_padding = vec2(10.0, 6.0);
-    s.spacing.interact_size.y = if cfg!(target_os = "android") { 36.0 } else { 26.0 };
+    s.spacing.interact_size.y = if PHONE { 36.0 } else { 26.0 };
     s.spacing.menu_margin = Margin::same(6);
     // La rotella scorre anche ciò che va solo di lato, come la fila delle schede.
     s.always_scroll_the_only_direction = true;
@@ -295,18 +297,29 @@ pub fn lit(ui: &Ui, p: &Palette, r: egui::Rect, tone: Color32, on: bool, hover: 
     }
 }
 
-/// La testata di un riquadro: gli angoli glieli dà il riquadro.
-pub fn veil(ui: &Ui, p: &Palette, r: egui::Rect, tone: Color32, on: bool, hover: bool) {
-    if on {
-        fade(ui, r, 0.0, alpha(tone, 0x08), alpha(tone, 0x38));
-    } else if hover {
-        ui.painter().rect_filled(r, 0, p.bg_hover);
+/// Un interruttore; `tall` è la sua altezza.
+pub fn switch(ui: &mut Ui, p: &Palette, on: bool, tall: f32, name: &str) -> Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(tall * 2.0, tall), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, on, name));
+    let k = ui.ctx().animate_bool_with_time(resp.id, on, 0.12);
+    ui.painter().rect_filled(r, tall / 2.0, if on { p.accent } else { p.bg_pressed });
+    if resp.has_focus() {
+        ui.painter().rect_stroke(r.expand(2.0), tall / 2.0 + 2.0, Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Outside);
     }
+    let knob = egui::pos2(egui::lerp(r.left() + tall / 2.0..=r.right() - tall / 2.0, k), r.center().y);
+    ui.painter().circle_filled(knob, tall * 0.35, if on { p.on_accent } else { p.label_2 });
+    resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// La freccia di ciò che si apre e si chiude: `turn` va da 0, chiuso, a 1.
+pub fn arrow(ui: &Ui, at: egui::Pos2, turn: f32, c: Color32) {
+    let v = |x: f32, y: f32| at + egui::emath::Rot2::from_angle(turn * std::f32::consts::FRAC_PI_2) * vec2(x, y);
+    ui.painter().line(vec![v(-2.0, -4.0), v(2.0, 0.0), v(-2.0, 4.0)], Stroke::new(1.5_f32, c));
 }
 
 /// La barra è alta: le voci dei suoi menu no.
 pub fn menu_padding(ui: &mut Ui) {
-    ui.spacing_mut().interact_size.y = if cfg!(target_os = "android") { 36.0 } else { 26.0 };
+    ui.spacing_mut().interact_size.y = if PHONE { 36.0 } else { 26.0 };
 }
 
 fn folded() -> egui::Id {
@@ -329,6 +342,23 @@ pub fn menu<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 /// Il menu del clic destro, uguale agli altri.
+/// Un riquadro che ferma il resto. Sul telefono sta in alto: metà schermo è della tastiera.
+pub fn modal(id: &str) -> egui::Modal {
+    let id = egui::Id::unique(id);
+    let m = egui::Modal::new(id);
+    if PHONE { m.area(egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, vec2(0.0, 88.0))) } else { m }
+}
+
+/// La freccia che torna alla pagina prima, larga quanto un dito.
+pub fn back(ui: &mut Ui, p: &Palette) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(36.0, 44.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::lang::tr("Indietro")));
+    let c = r.center() - vec2(6.0, 0.0);
+    let s = Stroke::new(2.0_f32, p.label);
+    ui.painter().add(egui::Shape::line(vec![c + vec2(5.0, -7.0), c - vec2(2.0, 0.0), c + vec2(5.0, 7.0)], s));
+    resp.clicked()
+}
+
 pub fn context(resp: &Response, add: impl FnOnce(&mut Ui)) {
     egui::Popup::context_menu(resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| menu(ui, add));
 }
@@ -360,10 +390,20 @@ pub fn fold(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
     ui.painter().text(r.left_center() + vec2(ui.spacing().button_padding.x, 0.0), Align2::LEFT_CENTER, label, FontId::proportional(13.0), p.label);
     let at = r.right_center() - vec2(14.0, 0.0);
     let turn = motion::slide(ui.ctx(), me.with("aperta"), if open { 1.0 } else { 0.0 }, if open { 1.0 } else { 0.0 }, 0.22, motion::out);
-    let v = |x: f32, y: f32| at + egui::emath::Rot2::from_angle(turn * std::f32::consts::FRAC_PI_2) * vec2(x, y);
-    ui.painter().line(vec![v(-2.0, -4.0), v(2.0, 0.0), v(-2.0, 4.0)], Stroke::new(1.5_f32, c));
+    arrow(ui, at, turn, c);
+    reveal(ui, me, turn, |ui| {
+        let body = egui::Frame::new().inner_margin(Margin { left: 12, ..Margin::ZERO }).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui);
+        });
+        let r = body.response.rect;
+        ui.painter().vline(r.left() + 5.0, (r.top() + 3.0)..=(r.bottom() - 3.0), Stroke::new(1.0_f32, p.separator));
+    });
+}
+
+/// Ciò che si apre si scopre dall'alto: la voce sotto scende insieme al bordo.
+pub fn reveal(ui: &mut Ui, me: egui::Id, turn: f32, add: impl FnOnce(&mut Ui)) {
     if turn > 0.0 {
-        // Aprendosi si scopre dall'alto: la voce sotto scende insieme al bordo.
         let tall = me.with("alta");
         let room = ui.available_rect_before_wrap();
         let mut inner = ui.new_child(egui::UiBuilder::new().id_salt(me).max_rect(room));
@@ -372,12 +412,8 @@ pub fn fold(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
             inner.set_clip_rect(egui::Rect::from_min_size(room.min, vec2(room.width(), seen)).intersect(ui.clip_rect()));
             inner.set_opacity(turn);
         }
-        let body = egui::Frame::new().inner_margin(Margin { left: 12, ..Margin::ZERO }).show(&mut inner, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui);
-        });
-        let r = body.response.rect;
-        inner.painter().vline(r.left() + 5.0, (r.top() + 3.0)..=(r.bottom() - 3.0), Stroke::new(1.0_f32, p.separator));
+        add(&mut inner);
+        let r = inner.min_rect();
         ui.data_mut(|d| d.insert_temp(tall, r.height()));
         ui.allocate_space(vec2(r.width(), r.height() * turn));
     }
@@ -426,7 +462,7 @@ pub fn pills(ui: &mut Ui, p: &Palette, labels: &[&str], chosen: &mut usize) -> b
 
 /// Una scelta fra poche in una riga bassa: larga quanto le parole.
 pub fn segments(ui: &mut Ui, p: &Palette, items: &[(String, &str)], chosen: &mut usize) {
-    let h = if cfg!(target_os = "android") { 30.0 } else { 20.0 };
+    let h = if PHONE { 30.0 } else { 20.0 };
     let texts: Vec<_> = items.iter().map(|x| ui.painter().layout_no_wrap(x.0.clone(), FontId::proportional(11.5), Color32::PLACEHOLDER)).collect();
     let (all, _) = ui.allocate_exact_size(vec2(texts.iter().map(|g| g.size().x + 16.0).sum(), h), Sense::hover());
     ui.painter().rect_filled(all, CONTROL, p.bg_field_alt);
@@ -461,4 +497,30 @@ pub fn chip(ui: &mut Ui, text: &str, tone: Color32) -> Response {
 
 pub fn caption(ui: &mut Ui, p: &Palette, text: &str) -> Response {
     ui.label(RichText::new(text).size(11.5).color(p.label_2))
+}
+
+/// Il testo di una domanda della sessione; un'impronta si legge a gruppi di quattro, nel carattere
+/// del terminale, e un clic la copia.
+pub fn ask_text(ui: &mut Ui, text: &str) {
+    for part in text.split('\n') {
+        let Some(at) = part.find("SHA256:") else {
+            if part.is_empty() {
+                ui.add_space(4.0);
+            } else {
+                ui.label(part);
+            }
+            continue;
+        };
+        let (before, print) = part.split_at(at);
+        let (print, after) = print.split_at(print.find(' ').unwrap_or(print.len()));
+        if !before.is_empty() || !after.is_empty() {
+            ui.label(format!("{}{after}", before.trim_end()));
+        }
+        let code: Vec<char> = print["SHA256:".len()..].chars().collect();
+        let groups = code.chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join(" ");
+        let l = egui::Label::new(egui::RichText::new(format!("SHA256: {groups}")).monospace().size(11.5)).wrap().selectable(false).sense(Sense::click());
+        if ui.add(l).on_hover_text(crate::lang::tr("Clic per copiarla")).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            ui.ctx().copy_text(print.into());
+        }
+    }
 }

@@ -23,9 +23,43 @@ pub fn init(app: &AndroidApp) {
     }
 }
 
+/// Il sistema non avvisa quando la tastiera sale o scende, e l'app ferma non si ridisegna: lo si
+/// guarda, spesso finché è aperta e poco quando non lo è.
+pub fn watch_insets(ctx: eframe::egui::Context) {
+    let _ = std::thread::Builder::new().name("duck-bordi".into()).spawn(move || {
+        let (mut last, mut full) = (None, 0);
+        loop {
+            let Some(a) = APP.get() else { return };
+            let r = a.content_rect();
+            let now = (r.top, r.bottom);
+            full = full.max(r.bottom);
+            if last != Some(now) {
+                last = Some(now);
+                ctx.request_repaint();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(if r.bottom < full { 60 } else { 120 }));
+        }
+    });
+}
+
+/// Come il tasto Home: le connessioni restano in piedi.
+pub fn to_back() {
+    with_manager(|env, act, _| {
+        env.call_method(act, jni_str!("moveTaskToBack"), jni_sig!("(Z)Z"), &[true.into()])?;
+        Ok(())
+    });
+}
+
 pub fn show_keyboard() {
     if let Some(a) = APP.get() {
         a.show_soft_input(false);
+    }
+}
+
+/// Winit la chiude solo se si è aperta da sé, e da qui la si apre anche a mano.
+pub fn hide_keyboard() {
+    if let Some(a) = APP.get() {
+        a.hide_soft_input(false);
     }
 }
 

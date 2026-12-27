@@ -138,48 +138,6 @@ Importation
 Import
 Importação
 
-Nessuna connessione nuova in ~/.ssh/config.
-No new connection in ~/.ssh/config.
-Ninguna conexión nueva en ~/.ssh/config.
-Aucune nouvelle connexion dans ~/.ssh/config.
-Keine neue Verbindung in ~/.ssh/config.
-Nenhuma conexão nova em ~/.ssh/config.
-
-Aggiunta 1 connessione.
-1 connection added.
-1 conexión añadida.
-1 connexion ajoutée.
-1 Verbindung hinzugefügt.
-1 conexão adicionada.
-
-Aggiunte {} connessioni.
-{} connections added.
-{} conexiones añadidas.
-{} connexions ajoutées.
-{} Verbindungen hinzugefügt.
-{} conexões adicionadas.
-
-Nuova
-New
-Nueva
-Nouvelle
-Neu
-Nova
-
-TCP grezzo
-Raw TCP
-TCP sin protocolo
-TCP brut
-TCP roh
-TCP puro
-
-Importa da ~/.ssh/config
-Import from ~/.ssh/config
-Importar de ~/.ssh/config
-Importer depuis ~/.ssh/config
-Aus ~/.ssh/config importieren
-Importar de ~/.ssh/config
-
 Cambia password…
 Change password…
 Cambiar contraseña…
@@ -600,13 +558,6 @@ Groupe de la session
 Gruppe der Sitzung
 Grupo da sessão
 
-Nome, nuovo o esistente. Per renderlo permanente scrivilo anche nella connessione salvata.
-Name, new or existing. To make it permanent, write it in the saved connection too.
-Nombre, nuevo o existente. Para que sea permanente, escríbelo también en la conexión guardada.
-Nom, nouveau ou existant. Pour le rendre permanent, indiquez-le aussi dans la connexion enregistrée.
-Name, neu oder vorhanden. Dauerhaft wird er, wenn er auch in der gespeicherten Verbindung steht.
-Nome, novo ou existente. Para torná-lo permanente, escreva-o também na conexão salva.
-
 Switch di accesso
 Access switches
 Switches de acceso
@@ -690,13 +641,6 @@ Las dos contraseñas no coinciden
 Les deux mots de passe ne correspondent pas
 Die beiden Passwörter stimmen nicht überein
 As duas senhas não coincidem
-
-Seleziona
-Select
-Seleccionar
-Sélection
-Auswählen
-Selecionar
 
 Fine
 End
@@ -1034,12 +978,12 @@ Invite et fichiers avec icônes
 Prompt und Dateien mit Symbolen
 Prompt e arquivos com ícones
 
-Nelle shell di questo computer, dalla prossima che si apre. I tuoi file di configurazione restano come sono
-In the shells of this computer, from the next one you open. Your configuration files stay as they are
-En las shells de este equipo, desde la próxima. Tus archivos de configuración quedan como están
-Dans les shells de cet ordinateur, dès le prochain ouvert. Vos fichiers de configuration restent tels quels
-In den Shells dieses Computers, ab der nächsten. Deine Konfigurationsdateien bleiben, wie sie sind
-Nas shells deste computador, a partir da próxima. Seus arquivos de configuração ficam como estão
+Nelle shell locali, dalla prossima che si apre. I tuoi file di configurazione restano come sono
+In local shells, from the next one you open. Your configuration files stay as they are
+En las shells locales, desde la próxima. Tus archivos de configuración quedan como están
+Dans les shells locaux, dès le prochain ouvert. Vos fichiers de configuration restent tels quels
+In den lokalen Shells, ab der nächsten. Deine Konfigurationsdateien bleiben, wie sie sind
+Nas shells locais, a partir da próxima. Seus arquivos de configuração ficam como estão
 
 Righe di storico
 Lines of scrollback
@@ -1188,13 +1132,6 @@ Connexions enregistrées : {}. ML-KEM-1024 et X25519, mot de passe avec Argon2id
 Gespeicherte Verbindungen: {}. ML-KEM-1024 und X25519, Passwort mit Argon2id
 Conexões salvas: {}. ML-KEM-1024 e X25519, senha com Argon2id
 
-Aggiunge gli host che non ci sono già
-Adds the hosts that are not there yet
-Añade los hosts que aún no están
-Ajoute les hôtes qui n'y sont pas encore
-Fügt die noch fehlenden Hosts hinzu
-Adiciona os hosts que ainda não estão lá
-
 Importa
 Import
 Importar
@@ -1257,13 +1194,6 @@ Abriendo la bóveda…
 Ouverture du coffre…
 Tresor wird geöffnet…
 Abrindo o cofre…
-
-La cassaforte è chiusa. Password:
-The vault is locked. Password:
-La bóveda está cerrada. Contraseña:
-Le coffre est verrouillé. Mot de passe :
-Der Tresor ist gesperrt. Passwort:
-O cofre está fechado. Senha:
 
 La cassaforte è vuota.
 The vault is empty.
@@ -2028,12 +1958,12 @@ Aller à sa console
 Zu ihrer Konsole
 Ir ao console dela
 
-DuckTerm [destinazione]\n\n  utente@host[:porta]      SSH\n  ssh://utente@host:porta  SSH\n  telnet://host[:porta]    Telnet\n  tcp://host:porta         TCP grezzo\n  -l, --local [comando]    shell locale\n  -V, --version            versione\n\nSenza argomenti apre la finestra di connessione.
-DuckTerm [destination]\n\n  user@host[:port]         SSH\n  ssh://user@host:port     SSH\n  telnet://host[:port]     Telnet\n  tcp://host:port          raw TCP\n  -l, --local [command]    local shell\n  -V, --version            version\n\nWithout arguments it opens the connection window.
-DuckTerm [destino]\n\n  usuario@host[:puerto]      SSH\n  ssh://usuario@host:puerto  SSH\n  telnet://host[:puerto]     Telnet\n  tcp://host:puerto          TCP sin protocolo\n  -l, --local [comando]      shell local\n  -V, --version              versión\n\nSin argumentos abre la ventana de conexión.
-DuckTerm [destination]\n\n  utilisateur@hôte[:port]      SSH\n  ssh://utilisateur@hôte:port  SSH\n  telnet://hôte[:port]         Telnet\n  tcp://hôte:port              TCP brut\n  -l, --local [commande]       shell local\n  -V, --version                version\n\nSans argument, ouvre la fenêtre de connexion.
-DuckTerm [Ziel]\n\n  Benutzer@Host[:Port]      SSH\n  ssh://Benutzer@Host:Port  SSH\n  telnet://Host[:Port]      Telnet\n  tcp://Host:Port           TCP roh\n  -l, --local [Befehl]      lokale Shell\n  -V, --version             Version\n\nOhne Argumente öffnet sich das Verbindungsfenster.
-DuckTerm [destino]\n\n  usuário@host[:porta]      SSH\n  ssh://usuário@host:porta  SSH\n  telnet://host[:porta]     Telnet\n  tcp://host:porta          TCP puro\n  -l, --local [comando]     shell local\n  -V, --version             versão\n\nSem argumentos abre a janela de conexão.
+DuckTerm [destinazione]\n\n  utente@host[:porta]      SSH\n  ssh://utente@host:porta  SSH\n  telnet://host[:porta]    Telnet\n  tcp://host:porta         TCP grezzo\n  -l, --local [comando]    shell locale\n  -V, --version            versione\n\nSenza argomenti apre una shell locale.
+DuckTerm [destination]\n\n  user@host[:port]         SSH\n  ssh://user@host:port     SSH\n  telnet://host[:port]     Telnet\n  tcp://host:port          raw TCP\n  -l, --local [command]    local shell\n  -V, --version            version\n\nWithout arguments it opens a local shell.
+DuckTerm [destino]\n\n  usuario@host[:puerto]      SSH\n  ssh://usuario@host:puerto  SSH\n  telnet://host[:puerto]     Telnet\n  tcp://host:puerto          TCP sin protocolo\n  -l, --local [comando]      shell local\n  -V, --version              versión\n\nSin argumentos abre un shell local.
+DuckTerm [destination]\n\n  utilisateur@hôte[:port]      SSH\n  ssh://utilisateur@hôte:port  SSH\n  telnet://hôte[:port]         Telnet\n  tcp://hôte:port              TCP brut\n  -l, --local [commande]       shell local\n  -V, --version                version\n\nSans argument, ouvre un shell local.
+DuckTerm [Ziel]\n\n  Benutzer@Host[:Port]      SSH\n  ssh://Benutzer@Host:Port  SSH\n  telnet://Host[:Port]      Telnet\n  tcp://Host:Port           TCP roh\n  -l, --local [Befehl]      lokale Shell\n  -V, --version             Version\n\nOhne Argumente öffnet sich eine lokale Shell.
+DuckTerm [destino]\n\n  usuário@host[:porta]      SSH\n  ssh://usuário@host:porta  SSH\n  telnet://host[:porta]     Telnet\n  tcp://host:porta          TCP puro\n  -l, --local [comando]     shell local\n  -V, --version             versão\n\nSem argumentos abre uma shell local.
 
 Protocollo sconosciuto: {}
 Unknown protocol: {}
@@ -2637,12 +2567,12 @@ La langue, le thème, les couleurs du terminal et les sons.
 Sprache, Design, Terminalfarben und Töne.
 O idioma, o tema, as cores do terminal e os sons.
 
-La shell di questo computer, il prompt e lo storico.
-The shell of this computer, its prompt and the scrollback.
-La shell de este equipo, el prompt y el historial.
-Le shell de cet ordinateur, l'invite et l'historique.
-Die Shell dieses Computers, der Prompt und der Verlauf.
-A shell deste computador, o prompt e o histórico.
+La shell locale, il prompt e lo storico.
+The local shell, its prompt and the scrollback.
+La shell local, el prompt y el historial.
+Le shell local, l'invite et l'historique.
+Die lokale Shell, der Prompt und der Verlauf.
+A shell local, o prompt e o histórico.
 
 Suggerimenti
 Suggestions
@@ -2770,13 +2700,6 @@ Les connexions du groupe sans onglet
 Die Verbindungen der Gruppe ohne Tab
 As conexões do grupo sem aba
 
-Aprirne una nuova, o una di quelle salvate.
-Open a new one, or one of those saved.
-Abrir una nueva, o una de las guardadas.
-En ouvrir une nouvelle, ou une de celles enregistrées.
-Eine neue öffnen oder eine der gespeicherten.
-Abrir uma nova, ou uma das salvas.
-
 Le macchine da comandare insieme.
 The machines to command together.
 Las máquinas que se manejan juntas.
@@ -2790,20 +2713,6 @@ Copiar, pegar y buscar en el terminal.
 Copier, coller et chercher dans le terminal.
 Im Terminal kopieren, einfügen und suchen.
 Copiar, colar e buscar no terminal.
-
-Con i dati da scrivere, e da salvare se serve
-With the details to type, and to save if needed
-Con los datos por escribir, y guardar si hace falta
-Avec les données à saisir, et à enregistrer au besoin
-Mit den Daten zum Eingeben und bei Bedarf Speichern
-Com os dados a digitar, e a salvar se precisar
-
-Si apre subito, su questo computer
-It opens at once, on this computer
-Se abre enseguida, en este equipo
-Il s'ouvre tout de suite, sur cet ordinateur
-Öffnet sich sofort, auf diesem Computer
-Abre na hora, neste computador
 
 Aggiungi solo per ora
 Add just for now
@@ -2853,3 +2762,710 @@ volver
 retour
 zurück
 voltar
+
+1 connessione
+1 connection
+1 conexión
+1 connexion
+1 Verbindung
+1 ligação
+
+{} connessioni
+{} connections
+{} conexiones
+{} connexions
+{} Verbindungen
+{} ligações
+
+Accendi
+Turn on
+Encender
+Activer
+Einschalten
+Ligar
+
+Spegni
+Turn off
+Apagar
+Désactiver
+Ausschalten
+Desligar
+
+Aggiungerne, provarle, accenderle e spegnerle.
+Add them, test them, turn them on and off.
+Añadirlas, probarlas, encenderlas y apagarlas.
+Les ajouter, les tester, les activer et les désactiver.
+Hinzufügen, testen, ein- und ausschalten.
+Adicioná-las, testá-las, ligá-las e desligá-las.
+
+Chiudi nell'elenco
+Collapse in the list
+Plegar en la lista
+Replier dans la liste
+In der Liste einklappen
+Recolher na lista
+
+Mostra nell'elenco
+Expand in the list
+Desplegar en la lista
+Déplier dans la liste
+In der Liste ausklappen
+Expandir na lista
+
+Console locale
+Local console
+Consola local
+Console locale
+Lokale Konsole
+Consola local
+
+Funziona: accesso riuscito in {} ms, scambio {}
+It works: signed in within {} ms, {} key exchange
+Funciona: acceso correcto en {} ms, intercambio {}
+Fonctionne : accès réussi en {} ms, échange {}
+Funktioniert: Anmeldung in {} ms, Schlüsselaustausch {}
+Funciona: acesso com sucesso em {} ms, troca {}
+
+Intelligenza artificiale
+Artificial intelligence
+Inteligencia artificial
+Intelligence artificielle
+Künstliche Intelligenz
+Inteligência artificial
+
+Le connessioni sono cifrate. Scrivi la password per aprirle.
+The connections are encrypted. Type the password to open them.
+Las conexiones están cifradas. Escribe la contraseña para abrirlas.
+Les connexions sont chiffrées. Saisissez le mot de passe pour les ouvrir.
+Die Verbindungen sind verschlüsselt. Passwort eingeben, um sie zu öffnen.
+As ligações estão cifradas. Escreva a palavra-passe para as abrir.
+
+Mi collego…
+Connecting…
+Conectando…
+Connexion…
+Verbinde…
+A ligar…
+
+Nessuna risposta in {} s
+No answer in {} s
+Sin respuesta en {} s
+Aucune réponse en {} s
+Keine Antwort in {} s
+Sem resposta em {} s
+
+Nome, nuovo o esistente. Se la connessione è salvata, resta in questo gruppo.
+A new or existing name. If the connection is saved, it stays in this group.
+Nombre, nuevo o existente. Si la conexión está guardada, se queda en este grupo.
+Nom, nouveau ou existant. Si la connexion est enregistrée, elle reste dans ce groupe.
+Neuer oder vorhandener Name. Eine gespeicherte Verbindung bleibt in dieser Gruppe.
+Nome, novo ou existente. Se a ligação estiver guardada, fica neste grupo.
+
+Nuova connessione…
+New connection…
+Nueva conexión…
+Nouvelle connexion…
+Neue Verbindung…
+Nova ligação…
+
+Prova
+Test
+Probar
+Tester
+Testen
+Testar
+
+Prova tutte
+Test all
+Probar todas
+Tout tester
+Alle testen
+Testar todas
+
+Risponde in {} ms
+Answers in {} ms
+Responde en {} ms
+Répond en {} ms
+Antwortet in {} ms
+Responde em {} ms
+
+Risponde, ma per entrare chiede: {}
+It answers, but to sign in it asks: {}
+Responde, pero para entrar pide: {}
+Répond, mais demande pour entrer : {}
+Antwortet, fragt zur Anmeldung aber: {}
+Responde, mas para entrar pede: {}
+
+SSH, Telnet, seriale o TCP
+SSH, Telnet, serial or TCP
+SSH, Telnet, serie o TCP
+SSH, Telnet, série ou TCP
+SSH, Telnet, seriell oder TCP
+SSH, Telnet, série ou TCP
+
+Si collega a ognuna, guarda se risponde e chiude. Non esegue nulla
+Connects to each one, checks that it answers and closes. Runs nothing
+Se conecta a cada una, mira si responde y cierra. No ejecuta nada
+Se connecte à chacune, vérifie qu'elle répond et ferme. N'exécute rien
+Verbindet sich mit jeder, prüft die Antwort und schließt. Führt nichts aus
+Liga-se a cada uma, vê se responde e fecha. Não executa nada
+
+Si collega con questi dati, guarda se funziona e chiude. Non esegue nulla
+Connects with these details, checks that they work and closes. Runs nothing
+Se conecta con estos datos, mira si funciona y cierra. No ejecuta nada
+Se connecte avec ces données, vérifie que cela fonctionne et ferme. N'exécute rien
+Verbindet sich mit diesen Daten, prüft sie und schließt. Führt nichts aus
+Liga-se com estes dados, vê se funciona e fecha. Não executa nada
+
+Spegnila per lasciarla fuori dal gruppo senza cancellarla
+Turn it off to leave it out of the group without deleting it
+Apágala para dejarla fuera del grupo sin borrarla
+Désactivez-la pour la laisser hors du groupe sans la supprimer
+Ausschalten, um sie aus der Gruppe zu lassen, ohne sie zu löschen
+Desligue-a para a deixar fora do grupo sem a eliminar
+
+Spenta: il gruppo si apre senza di lei
+Off: the group opens without it
+Apagada: el grupo se abre sin ella
+Désactivée : le groupe s'ouvre sans elle
+Aus: Die Gruppe öffnet sich ohne sie
+Desligada: o grupo abre-se sem ela
+
+Su questo computer
+On this computer
+En este ordenador
+Sur cet ordinateur
+Auf diesem Computer
+Neste computador
+
+in {}, solo per ora
+in {}, just for now
+en {}, solo por ahora
+dans {}, pour l'instant seulement
+in {}, nur vorerst
+em {}, só por agora
+
+Cartella superiore
+Parent folder
+Carpeta superior
+Dossier parent
+Übergeordneter Ordner
+Pasta superior
+
+Cartella vuota
+Empty folder
+Carpeta vacía
+Dossier vide
+Leerer Ordner
+Pasta vazia
+
+Chiudi i file
+Close files
+Cerrar los archivos
+Fermer les fichiers
+Dateien schließen
+Fechar os arquivos
+
+Da lì puoi collegarti ad altre macchine con le chiavi di questo computer. Chi amministra quel server può usarle finché sei collegato: solo dove ti fidi.
+From there you can reach other machines with this computer's keys. Whoever runs that server can use them while you are connected: only where you trust it.
+Desde allí puedes conectarte a otras máquinas con las claves de este equipo. Quien administra ese servidor puede usarlas mientras estés conectado: solo donde confíes.
+De là, vous pouvez rejoindre d'autres machines avec les clés de cet ordinateur. L'administrateur de ce serveur peut les utiliser tant que vous êtes connecté : seulement là où vous avez confiance.
+Von dort erreichst du andere Rechner mit den Schlüsseln dieses Computers. Wer den Server verwaltet, kann sie nutzen, solange du verbunden bist: nur wo du vertraust.
+De lá você acessa outras máquinas com as chaves deste computador. Quem administra o servidor pode usá-las enquanto você estiver conectado: só onde confia.
+
+Da solo, sempre più di rado. Mai dopo un accesso rifiutato
+By itself, less and less often. Never after a refused login
+Por sí sola, cada vez con menos frecuencia. Nunca tras un acceso rechazado
+Toute seule, de moins en moins souvent. Jamais après un accès refusé
+Von selbst, immer seltener. Nie nach einer abgelehnten Anmeldung
+Sozinha, cada vez com menos frequência. Nunca após um acesso recusado
+
+Eliminare {} elementi?
+Delete {} items?
+¿Eliminar {} elementos?
+Supprimer {} éléments ?
+{} Elemente löschen?
+Excluir {} itens?
+
+Ferma
+Stop
+Detener
+Arrêter
+Anhalten
+Parar
+
+Fermata
+Stopped
+Detenida
+Arrêtée
+Angehalten
+Parada
+
+File
+Files
+Archivos
+Fichiers
+Dateien
+Arquivos
+
+File nascosti
+Hidden files
+Archivos ocultos
+Fichiers cachés
+Versteckte Dateien
+Arquivos ocultos
+
+Importa da altri programmi
+Import from other programs
+Importar de otros programas
+Importer d'autres programmes
+Aus anderen Programmen importieren
+Importar de outros programas
+
+In {} ci sono già:\n\n{}
+Already in {}:\n\n{}
+En {} ya existen:\n\n{}
+Déjà présents dans {} :\n\n{}
+In {} gibt es bereits:\n\n{}
+Em {} já existem:\n\n{}
+
+La sessione non è collegata.
+The session is not connected.
+La sesión no está conectada.
+La session n'est pas connectée.
+Die Sitzung ist nicht verbunden.
+A sessão não está conectada.
+
+Lascia chiusa
+Leave closed
+Dejar cerrada
+Laisser fermée
+Geschlossen lassen
+Deixar fechada
+
+Le connessioni di OpenSSH, PuTTY e Tabby che non ci sono già
+The OpenSSH, PuTTY and Tabby connections that are not here yet
+Las conexiones de OpenSSH, PuTTY y Tabby que aún no están
+Les connexions OpenSSH, PuTTY et Tabby qui ne sont pas encore ici
+Die Verbindungen von OpenSSH, PuTTY und Tabby, die noch fehlen
+As conexões do OpenSSH, PuTTY e Tabby que ainda não estão aqui
+
+Le password non si importano: ogni programma le tiene chiuse a modo suo.
+Passwords are not imported: each program locks them away in its own way.
+Las contraseñas no se importan: cada programa las guarda a su manera.
+Les mots de passe ne sont pas importés : chaque programme les protège à sa façon.
+Passwörter werden nicht importiert: jedes Programm schützt sie auf seine Weise.
+As senhas não são importadas: cada programa as guarda do seu jeito.
+
+Nessuna macchina del gruppo è collegata in SSH.
+No machine in the group is connected over SSH.
+Ninguna máquina del grupo está conectada por SSH.
+Aucune machine du groupe n'est connectée en SSH.
+Kein Rechner der Gruppe ist über SSH verbunden.
+Nenhuma máquina do grupo está conectada por SSH.
+
+Nome
+Name
+Nombre
+Nom
+Name
+Nome
+
+Non ho trovato connessioni di OpenSSH, PuTTY o Tabby su questo computer.
+No OpenSSH, PuTTY or Tabby connections found on this computer.
+No se encontraron conexiones de OpenSSH, PuTTY o Tabby en este equipo.
+Aucune connexion OpenSSH, PuTTY ou Tabby trouvée sur cet ordinateur.
+Keine Verbindungen von OpenSSH, PuTTY oder Tabby auf diesem Computer gefunden.
+Nenhuma conexão do OpenSSH, PuTTY ou Tabby encontrada neste computador.
+
+Nuova cartella
+New folder
+Nueva carpeta
+Nouveau dossier
+Neuer Ordner
+Nova pasta
+
+Presta l'agente SSH al server
+Lend the SSH agent to the server
+Prestar el agente SSH al servidor
+Prêter l'agent SSH au serveur
+SSH-Agent an den Server weitergeben
+Emprestar o agente SSH ao servidor
+
+Questa macchina non offre SFTP
+This machine does not offer SFTP
+Esta máquina no ofrece SFTP
+Cette machine ne propose pas SFTP
+Dieser Rechner bietet kein SFTP
+Esta máquina não oferece SFTP
+
+Registra in un file
+Record to a file
+Registrar en un archivo
+Enregistrer dans un fichier
+In eine Datei aufzeichnen
+Gravar em um arquivo
+
+Registro non avviato
+Recording not started
+Registro no iniciado
+Enregistrement non démarré
+Aufzeichnung nicht gestartet
+Gravação não iniciada
+
+Ricollega ciò che cade
+Reconnect what drops
+Reconectar lo que se cae
+Reconnecter ce qui tombe
+Abgebrochenes neu verbinden
+Reconectar o que cai
+
+Rileggi
+Refresh
+Actualizar
+Actualiser
+Neu laden
+Atualizar
+
+Rinomina…
+Rename…
+Renombrar…
+Renommer…
+Umbenennen…
+Renomear…
+
+Riprova ora
+Try now
+Reintentar ahora
+Réessayer
+Jetzt versuchen
+Tentar agora
+
+Scarica
+Download
+Descargar
+Télécharger
+Herunterladen
+Baixar
+
+Smetti di registrare
+Stop recording
+Dejar de registrar
+Arrêter l'enregistrement
+Aufzeichnung beenden
+Parar de gravar
+
+Sostituire?
+Replace?
+¿Reemplazar?
+Remplacer ?
+Ersetzen?
+Substituir?
+
+Sostituisci
+Replace
+Reemplazar
+Remplacer
+Ersetzen
+Substituir
+
+Spariscono dalla macchina remota, le cartelle con tutto il contenuto. Non c'è un cestino.
+They go from the remote machine, folders with everything inside. There is no bin.
+Desaparecen de la máquina remota, las carpetas con todo su contenido. No hay papelera.
+Ils disparaissent de la machine distante, les dossiers avec tout leur contenu. Il n'y a pas de corbeille.
+Sie verschwinden vom entfernten Rechner, Ordner mit allem Inhalt. Es gibt keinen Papierkorb.
+Somem da máquina remota, as pastas com todo o conteúdo. Não há lixeira.
+
+Spariscono dalla macchina remota. Non c'è un cestino.
+They go from the remote machine. There is no bin.
+Desaparecen de la máquina remota. No hay papelera.
+Ils disparaissent de la machine distante. Il n'y a pas de corbeille.
+Sie verschwinden vom entfernten Rechner. Es gibt keinen Papierkorb.
+Somem da máquina remota. Não há lixeira.
+
+Trascina i file, dentro e fuori
+Drag files, in and out
+Arrastra archivos, dentro y fuera
+Glissez des fichiers, dedans et dehors
+Dateien hinein- und herausziehen
+Arraste arquivos, para dentro e para fora
+
+Vuoto e Invio: la cartella in cui sta la shell
+Empty and Enter: the folder the shell is in
+Vacío e Intro: la carpeta en la que está la shell
+Vide et Entrée : le dossier où se trouve le shell
+Leer und Enter: der Ordner der Shell
+Vazio e Enter: a pasta em que a shell está
+
+\nRegistro: {}
+\nLog: {}
+\nRegistro: {}
+\nJournal : {}
+\nProtokoll: {}
+\nRegistro: {}
+
+dove sta {}
+where {} is
+donde está {}
+là où est {}
+wo {} gerade ist
+onde está {}
+
+il server non risponde
+the server does not answer
+el servidor no responde
+le serveur ne répond pas
+der Server antwortet nicht
+o servidor não responde
+
+nei download
+to downloads
+a descargas
+vers les téléchargements
+in die Downloads
+para os downloads
+
+non esiste
+does not exist
+no existe
+n'existe pas
+existiert nicht
+não existe
+
+permesso negato
+permission denied
+permiso denegado
+permission refusée
+Zugriff verweigert
+permissão negada
+
+riprovo fra {} s
+trying again in {} s
+reintento en {} s
+nouvel essai dans {} s
+neuer Versuch in {} s
+nova tentativa em {} s
+
+scrivi il percorso
+type the path
+escribir la ruta
+écrire le chemin
+Pfad einfügen
+escrever o caminho
+
+su tutte: {}
+on all: {}
+en todas: {}
+sur toutes : {}
+auf allen: {}
+em todas: {}
+
+{} elementi
+{} items
+{} elementos
+{} éléments
+{} Elemente
+{} itens
+
+{} scelti
+{} selected
+{} seleccionados
+{} sélectionnés
+{} ausgewählt
+{} selecionados
+
+{}: nuove {}
+{}: {} new
+{}: nuevas {}
+{} : nouvelles {}
+{}: {} neu
+{}: novas {}
+
+«{}» non si può copiare
+“{}” cannot be copied
+«{}» no se puede copiar
+« {} » ne peut pas être copié
+„{}“ kann nicht kopiert werden
+“{}” não pode ser copiado
+
+«{}» non è un nome valido qui
+“{}” is not a valid name here
+«{}» no es un nombre válido aquí
+« {} » n'est pas un nom valide ici
+„{}“ ist hier kein gültiger Name
+“{}” não é um nome válido aqui
+
+sulla scrivania
+to the desktop
+al escritorio
+sur le bureau
+auf den Schreibtisch
+para a área de trabalho
+
+Non copiati: {}
+Not copied: {}
+Sin copiar: {}
+Non copiés : {}
+Nicht kopiert: {}
+Não copiados: {}
+
+disco pieno
+disk full
+disco lleno
+disque plein
+Datenträger voll
+disco cheio
+
+{}. Il file di prima è in {}
+{}. The previous file is in {}
+{}. El archivo anterior está en {}
+{}. Le fichier précédent est dans {}
+{}. Die vorherige Datei liegt in {}
+{}. O ficheiro anterior está em {}
+
+{}: c'è già
+{}: already exists
+{}: ya existe
+{} : existe déjà
+{}: existiert bereits
+{}: já existe
+
+fine della sessione precedente
+end of the previous session
+fin de la sesión anterior
+fin de la session précédente
+Ende der vorherigen Sitzung
+fim da sessão anterior
+
+Tornano anche le connessioni rimaste aperte: {}
+The connections left open come back too: {}
+Vuelven también las conexiones que quedaron abiertas: {}
+Les connexions restées ouvertes reviennent aussi : {}
+Auch die offen gelassenen Verbindungen kommen zurück: {}
+As ligações deixadas abertas também voltam: {}
+
+Riapri le schede di prima
+Reopen the previous tabs
+Reabrir las pestañas anteriores
+Rouvrir les onglets précédents
+Vorherige Tabs wieder öffnen
+Reabrir os separadores anteriores
+
+All'avvio, ricollegate e disposte com'erano
+At startup, reconnected and arranged as they were
+Al iniciar, reconectadas y dispuestas como estaban
+Au démarrage, reconnectés et disposés comme avant
+Beim Start, neu verbunden und angeordnet wie zuvor
+No arranque, religados e dispostos como estavam
+
+Ricorda il testo delle console
+Remember the console text
+Recordar el texto de las consolas
+Mémoriser le texte des consoles
+Konsolentext merken
+Lembrar o texto das consolas
+
+Riaprendo una connessione si rilegge ciò che c'era, fino a clear
+Reopening a connection shows what was there, until clear
+Al reabrir una conexión se ve lo que había, hasta clear
+En rouvrant une connexion on relit ce qu'il y avait, jusqu'à clear
+Beim erneuten Öffnen ist der alte Text da, bis clear
+Ao reabrir uma ligação vê-se o que lá estava, até clear
+
+rifiuta la connessione
+refuses the connection
+rechaza la conexión
+refuse la connexion
+lehnt die Verbindung ab
+recusa a ligação
+
+non si raggiunge
+cannot be reached
+no se puede alcanzar
+est injoignable
+ist nicht erreichbar
+não é alcançável
+
+la rete non è raggiungibile
+the network is unreachable
+la red no está disponible
+le réseau est injoignable
+das Netzwerk ist nicht erreichbar
+a rede não está acessível
+
+la connessione è caduta
+the connection dropped
+la conexión se cayó
+la connexion est tombée
+die Verbindung ist abgebrochen
+a ligação caiu
+
+non risponde
+does not answer
+no responde
+ne répond pas
+antwortet nicht
+não responde
+
+nome sconosciuto
+unknown name
+nombre desconocido
+nom inconnu
+unbekannter Name
+nome desconhecido
+
+Chiudere {} sessioni?
+Close {} sessions?
+¿Cerrar {} sesiones?
+Fermer {} sessions ?
+{} Sitzungen schließen?
+Fechar {} sessões?
+
+Chiudere?
+Close?
+¿Cerrar?
+Fermer ?
+Schließen?
+Fechar?
+
+Ci sono copie di file in corso: si fermano a metà, e ciò che è incompleto viene tolto.
+Files are still being copied: the copies stop halfway and what is incomplete is removed.
+Hay copias de archivos en curso: se detienen a medias y lo incompleto se elimina.
+Des fichiers sont en cours de copie : les copies s'arrêtent et ce qui est incomplet est supprimé.
+Es werden noch Dateien kopiert: Die Kopien brechen ab, Unvollständiges wird entfernt.
+Há cópias de ficheiros em curso: param a meio e o que está incompleto é removido.
+
+Quello che sta girando si interrompe.
+Whatever is running is interrupted.
+Lo que se está ejecutando se interrumpe.
+Ce qui est en cours est interrompu.
+Was gerade läuft, wird abgebrochen.
+O que está a correr é interrompido.
+
+Clic per copiarla
+Click to copy it
+Clic para copiarla
+Cliquer pour la copier
+Klicken zum Kopieren
+Clique para a copiar
+
+Cerca, o scrivi utente@host
+Search, or type user@host
+Busca, o escribe usuario@host
+Cherchez, ou tapez utilisateur@hôte
+Suchen oder benutzer@host eingeben
+Procure, ou escreva utilizador@host
+
+Indietro
+Back
+Atrás
+Retour
+Zurück
+Voltar
+
+Su questo telefono
+On this phone
+En este teléfono
+Sur ce téléphone
+Auf diesem Telefon
+Neste telefone

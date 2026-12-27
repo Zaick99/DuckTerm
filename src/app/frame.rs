@@ -16,9 +16,56 @@ pub struct Win {
     was_big: bool,
     #[cfg(target_os = "macos")]
     native: mac::Native,
+    /// Una connessione nostra al server X, aperta la prima volta che serve.
+    #[cfg(target_os = "linux")]
+    x: Option<Option<(x11rb::rust_connection::RustConnection, u32)>>,
 }
 
 impl Win {
+    /// Dov'è il puntatore nella finestra, chiesto al sistema: trascinando dei file da un altro
+    /// programma i suoi movimenti non arrivano qui. Wayland non lo dice a nessuno.
+    pub fn pointer(&mut self, ctx: &Context) -> Option<egui::Pos2> {
+        #[cfg(target_os = "macos")]
+        return self.native.pointer(ctx.content_rect().height());
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            let inner = ctx.input(|i| i.viewport().inner_rect)?;
+            let ppp = ctx.pixels_per_point();
+            let (x, y) = self.on_screen()?;
+            Some((egui::pos2(x as f32 / ppp, y as f32 / ppp) - inner.min).to_pos2())
+        }
+        #[cfg(target_os = "android")]
+        {
+            let _ = ctx;
+            None
+        }
+    }
+
+    #[cfg(windows)]
+    fn on_screen(&mut self) -> Option<(i32, i32)> {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetCursorPos(at: *mut [i32; 2]) -> i32;
+        }
+        let mut at = [0; 2];
+        // SAFETY: `POINT` sono due interi da 32 bit, e il sistema li scrive e basta.
+        (unsafe { GetCursorPos(&mut at) } != 0).then_some((at[0], at[1]))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn on_screen(&mut self) -> Option<(i32, i32)> {
+        use x11rb::connection::Connection;
+        use x11rb::protocol::xproto::ConnectionExt;
+        let open = || {
+            let (c, screen) = x11rb::connect(None).ok()?;
+            let root = c.setup().roots.get(screen)?.root;
+            Some((c, root))
+        };
+        let (c, root) = self.x.get_or_insert_with(open).as_ref()?;
+        let at = c.query_pointer(*root).ok()?.reply().ok()?;
+        Some((at.root_x.into(), at.root_y.into()))
+    }
+
     #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         Self {
@@ -32,7 +79,7 @@ impl Win {
 /// Le scelte sulla cornice, da fare quando la finestra nasce.
 /// Dice al sistema se la finestra è piena o lascia vedere dietro.
 pub fn glass(ctx: &egui::Context) {
-    if !cfg!(target_os = "android") {
+    if !duck::PHONE {
         ctx.send_viewport_cmd(egui::ViewportCommand::Transparent(crate::duck::cover() < 1.0));
     }
 }
@@ -40,7 +87,7 @@ pub fn glass(ctx: &egui::Context) {
 pub fn undecorated(v: egui::ViewportBuilder) -> egui::ViewportBuilder {
     if cfg!(target_os = "macos") {
         v.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false)
-    } else if cfg!(target_os = "android") {
+    } else if duck::PHONE {
         v
     } else {
         v.with_decorations(false)
@@ -113,7 +160,7 @@ pub fn edge_cursor(ctx: &Context) {
 impl App {
     /// La parte vuota della barra. Va chiamata per prima: schede e tasti le stanno sopra.
     pub(super) fn grip(&mut self, ui: &Ui) {
-        if cfg!(target_os = "android") {
+        if duck::PHONE {
             return;
         }
         let ctx = ui.ctx();
@@ -144,7 +191,7 @@ impl App {
 
     /// Chiudi, ingrandisci e riduci, da destra.
     pub(super) fn window_buttons(&self, ui: &mut Ui, p: &Palette) {
-        if cfg!(any(target_os = "macos", target_os = "android")) {
+        if cfg!(target_os = "macos") || duck::PHONE {
             return;
         }
         let full = big(ui.ctx());
@@ -193,6 +240,17 @@ mod mac {
     use objc2::runtime::AnyObject;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+    #[repr(C)]
+    struct Point {
+        x: f64,
+        y: f64,
+    }
+
+    // SAFETY: è NSPoint, cioè CGPoint: due CGFloat, che a 64 bit sono f64.
+    unsafe impl objc2::Encode for Point {
+        const ENCODING: objc2::Encoding = objc2::Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]);
+    }
+
     #[derive(Default)]
     pub struct Native {
         window: Option<Retained<AnyObject>>,
@@ -210,6 +268,14 @@ mod mac {
                 _ => None,
             });
             Self { window, ..Self::default() }
+        }
+
+        /// In punti, dall'angolo in alto a sinistra.
+        pub fn pointer(&self, height: f32) -> Option<eframe::egui::Pos2> {
+            let w = self.window.as_ref()?;
+            // SAFETY: `mouseLocationOutsideOfEventStream` di NSWindow torna un NSPoint, due f64.
+            let at: Point = unsafe { msg_send![&**w, mouseLocationOutsideOfEventStream] };
+            Some(eframe::egui::pos2(at.x as f32, height - at.y as f32))
         }
 
         /// Ferma, la finestra non segue una scheda trascinata: lì macOS vede la barra del titolo.

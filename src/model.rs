@@ -116,6 +116,8 @@ pub struct Profile {
     pub forwards: Vec<Forward>,
     /// Rifiuta i server che non offrono uno scambio di chiavi post-quantum.
     pub pq_only: bool,
+    /// Il server può usare le chiavi dell'agente SSH di questo computer.
+    pub agent: bool,
     /// Aggiunge gli algoritmi SHA-1/CBC per gli apparati vecchi.
     pub legacy: bool,
     pub backspace_h: bool,
@@ -128,6 +130,8 @@ pub struct Profile {
     pub command: String,
     pub cwd: String,
     pub steps: Vec<Step>,
+    /// Spenta: resta salvata, ma il suo gruppo si apre senza di lei.
+    pub off: bool,
     /// La shell locale si apre col prompt e con `ls` di DuckTerm. Si decide aprendola.
     #[serde(skip)]
     pub dressed: bool,
@@ -151,6 +155,7 @@ impl Default for Profile {
             keepalive: 30,
             forwards: vec![],
             pq_only: false,
+            agent: false,
             legacy: false,
             backspace_h: false,
             device: String::new(),
@@ -162,6 +167,7 @@ impl Default for Profile {
             command: String::new(),
             cwd: String::new(),
             steps: vec![],
+            off: false,
             dressed: false,
         }
     }
@@ -191,6 +197,8 @@ impl Profile {
                 .map_or_else(|| tr("Locale").into(), |n| n.to_string_lossy().into_owned()),
             Kind::Serial => self.device.clone(),
             _ if self.user.is_empty() => self.host.clone(),
+            // La porta distingue due macchine dietro allo stesso indirizzo.
+            Kind::Ssh if self.port != 22 && self.port != 0 => format!("{}@{}:{}", self.user, self.host, self.port),
             _ => format!("{}@{}", self.user, self.host),
         }
     }
@@ -205,6 +213,15 @@ impl Profile {
             _ if self.host.trim().contains(char::is_whitespace) => Some(tr("Il nome dell'host non può contenere spazi")),
             _ if self.port == 0 => Some(tr("La porta non può essere 0")),
             _ => None,
+        }
+    }
+
+    /// Dove porta, in una riga.
+    pub fn place(&self) -> &str {
+        match self.kind {
+            Kind::Local => &self.command,
+            Kind::Serial => &self.device,
+            _ => &self.host,
         }
     }
 
@@ -269,6 +286,14 @@ pub struct Settings {
     pub sounds: bool,
     /// Cerca le versioni nuove e le installa uscendo.
     pub update: bool,
+    /// Ricollegarsi da soli quando la connessione cade.
+    pub revive: bool,
+    /// All'avvio, le schede di prima.
+    pub reopen: bool,
+    /// Il testo delle console resta da una volta all'altra, fino a `clear`.
+    pub recall: bool,
+    /// Quanto è largo il cassetto dei file.
+    pub drawer: f32,
 }
 
 impl Default for Settings {
@@ -278,7 +303,7 @@ impl Default for Settings {
             theme: ThemeChoice::Dark,
             transparency: 0,
             scheme: String::new(),
-            font_size: 13.0,
+            font_size: if cfg!(target_os = "android") { 11.5 } else { 13.0 },
             scrollback: 10_000,
             copy_on_select: true,
             right_click_paste: true,
@@ -290,6 +315,10 @@ impl Default for Settings {
             dress: true,
             sounds: true,
             update: true,
+            revive: true,
+            reopen: true,
+            recall: true,
+            drawer: 280.0,
         }
     }
 }

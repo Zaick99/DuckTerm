@@ -15,7 +15,7 @@ fn help() -> &'static str {
   -l, --local [comando]    shell locale
   -V, --version            versione
 
-Senza argomenti apre la finestra di connessione.",
+Senza argomenti apre una shell locale.",
     )
 }
 

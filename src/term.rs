@@ -19,6 +19,8 @@ use eframe::egui;
 use tokio::sync::oneshot;
 
 use crate::capture::{Capture, cursor_line};
+use crate::files::{Move, Remote};
+use crate::journal::Journal;
 use crate::schemes::Scheme;
 
 /// Mai più di ~250 fotogrammi al secondo: sotto i 4 ms si scalda la CPU senza che si veda.
@@ -59,7 +61,7 @@ pub struct Shared {
     ctx: egui::Context,
     pending: AtomicBool,
     last_frame: Mutex<Instant>,
-    writer: OnceLock<Box<dyn Fn(Cmd) + Send + Sync>>,
+    writer: Mutex<Option<Arc<dyn Fn(Cmd) + Send + Sync>>>,
     status: Mutex<Status>,
     title: Mutex<Option<String>>,
     kex: Mutex<Option<Kex>>,
@@ -70,14 +72,46 @@ pub struct Shared {
     bell: AtomicBool,
     capturing: AtomicBool,
     capture: Mutex<Option<Capture>>,
+    /// I file della macchina, finché è collegata in SSH.
+    remote: Mutex<Option<Arc<Remote>>>,
+    moves: Mutex<Vec<Arc<Move>>>,
+    /// Il processo della shell locale.
+    pub pid: OnceLock<u32>,
+    /// L'accesso è stato rifiutato: riprovare da soli bloccherebbe l'account.
+    refused: AtomicBool,
+    journal: Mutex<Option<Journal>>,
+    writing: AtomicBool,
+    /// È arrivato qualcosa da quando si è salvato il testo.
+    news: AtomicBool,
+    /// Si è voluto cancellare ciò che c'era: anche da ciò che si ricorda.
+    wiped: AtomicBool,
+    /// Ci si è scritto dentro: una sessione solo aperta non ha niente da ricordare.
+    touched: AtomicBool,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Shared {
+    pub fn fresh(&self) -> bool {
+        self.news.load(Ordering::Relaxed)
+    }
+    pub fn touched(&self) -> bool {
+        self.touched.load(Ordering::Relaxed)
+    }
+    pub fn wipe(&self) {
+        self.wiped.store(true, Ordering::Relaxed);
+        self.wake();
+    }
+    pub fn take_wiped(&self) -> bool {
+        self.wiped.swap(false, Ordering::Relaxed)
+    }
+    pub fn read(&self) {
+        self.news.store(false, Ordering::Relaxed);
+    }
     pub fn wake(&self) {
+        self.news.store(true, Ordering::Relaxed);
         if !self.pending.swap(true, Ordering::AcqRel) {
             let since = lock(&self.last_frame).elapsed();
             if since >= FRAME {
@@ -89,7 +123,7 @@ impl Shared {
     }
     /// Per ciò che si vede anche da una scheda in secondo piano: stato e domande. I dati di
     /// una scheda nascosta, invece, non fanno ridisegnare nulla.
-    fn notify(&self) {
+    pub(crate) fn notify(&self) {
         self.ctx.request_repaint();
     }
     /// L'interfaccia sta per leggere: da qui in poi un nuovo dato deve svegliarla di nuovo.
@@ -98,15 +132,17 @@ impl Shared {
         self.pending.store(false, Ordering::Release);
     }
     pub fn send(&self, cmd: Cmd) {
-        if let Some(w) = self.writer.get() {
+        let w = lock(&self.writer).clone();
+        if let Some(w) = w {
             w(cmd);
         }
     }
     pub fn input(&self, bytes: impl Into<Vec<u8>>) {
+        self.touched.store(true, Ordering::Relaxed);
         self.send(Cmd::Input(bytes.into()));
     }
     pub fn set_writer(&self, w: impl Fn(Cmd) + Send + Sync + 'static) {
-        let _ = self.writer.set(Box::new(w));
+        *lock(&self.writer) = Some(Arc::new(w));
     }
     pub fn status(&self) -> Status {
         lock(&self.status).clone()
@@ -124,6 +160,23 @@ impl Shared {
     pub fn set_kex(&self, k: Kex) {
         *lock(&self.kex) = Some(k);
         self.notify();
+    }
+    pub fn remote(&self) -> Option<Arc<Remote>> {
+        lock(&self.remote).clone()
+    }
+    pub fn set_remote(&self, r: Option<Arc<Remote>>) {
+        *lock(&self.remote) = r;
+        self.notify();
+    }
+    pub fn moving(&self, m: Arc<Move>) {
+        lock(&self.moves).push(m);
+        self.notify();
+    }
+    /// Le copie da mostrare; quelle per cui `keep` è falso si dimenticano.
+    pub fn moves(&self, keep: impl Fn(&Move) -> bool) -> Vec<Arc<Move>> {
+        let mut m = lock(&self.moves);
+        m.retain(|x| keep(x));
+        m.clone()
     }
     pub fn size(&self) -> WindowSize {
         *lock(&self.size)
@@ -156,6 +209,36 @@ impl Shared {
         {
             c.feed(bytes);
         }
+        if self.writing.load(Ordering::Acquire)
+            && let Some(j) = &mut *lock(&self.journal)
+        {
+            j.feed(bytes);
+        }
+    }
+    /// Comincia a registrare, o smette.
+    pub fn record(&self, j: Option<Journal>) {
+        self.writing.store(j.is_some(), Ordering::Release);
+        *lock(&self.journal) = j;
+    }
+    /// Il file in cui si sta registrando.
+    pub fn recording(&self) -> Option<std::path::PathBuf> {
+        lock(&self.journal).as_ref().map(|j| j.path.clone())
+    }
+    pub fn refuse(&self) {
+        self.refused.store(true, Ordering::Release);
+    }
+    pub fn refused(&self) -> bool {
+        self.refused.load(Ordering::Acquire)
+    }
+    /// Pronta per un altro collegamento, con lo stesso schermo e lo stesso registro.
+    pub(crate) fn renew(&self) {
+        self.end_capture();
+        self.refused.store(false, Ordering::Release);
+        *lock(&self.kex) = None;
+        *lock(&self.title) = None;
+        *lock(&self.writer) = None;
+        lock(&self.asks).clear();
+        self.set_status(Status::Connecting);
     }
     /// Invia un comando catturandone la risposta. Va chiamata senza tenere bloccato `screen`.
     pub fn run(&self, screen: &Screen, command: &str) {
@@ -195,7 +278,8 @@ impl EventListener for Proxy {
     fn send_event(&self, event: Event) {
         let s = &self.0;
         match event {
-            Event::PtyWrite(t) => s.input(t.into_bytes()),
+            // Risponde il terminale, non chi scrive.
+            Event::PtyWrite(t) => s.send(Cmd::Input(t.into_bytes())),
             Event::Title(t) => {
                 *lock(&s.title) = Some(t.chars().filter(|c| !c.is_control()).take(120).collect());
                 s.wake();
@@ -264,7 +348,7 @@ pub fn new(ctx: &egui::Context, scrollback: usize, scheme: Arc<Scheme>) -> (Scre
         ctx: ctx.clone(),
         pending: AtomicBool::new(false),
         last_frame: Mutex::new(Instant::now()),
-        writer: OnceLock::new(),
+        writer: Mutex::new(None),
         status: Mutex::new(Status::Connecting),
         title: Mutex::new(None),
         kex: Mutex::new(None),
@@ -275,6 +359,15 @@ pub fn new(ctx: &egui::Context, scrollback: usize, scheme: Arc<Scheme>) -> (Scre
         bell: AtomicBool::new(false),
         capturing: AtomicBool::new(false),
         capture: Mutex::new(None),
+        remote: Mutex::new(None),
+        moves: Mutex::default(),
+        pid: OnceLock::new(),
+        refused: AtomicBool::new(false),
+        journal: Mutex::new(None),
+        writing: AtomicBool::new(false),
+        news: AtomicBool::new(false),
+        wiped: AtomicBool::new(false),
+        touched: AtomicBool::new(false),
     });
     let term = Term::new(config(scrollback), &Size { cols: 80, rows: 24 }, Proxy(shared.clone()));
     (Arc::new(FairMutex::new(term)), shared)

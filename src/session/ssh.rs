@@ -18,6 +18,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::{Stop, stopped, Script, closed_early, dial};
+use crate::files::Remote;
 use crate::model::{Auth, Forward, ForwardKind, Profile};
 use crate::store::{self, HostCheck};
 use crate::term::{Cmd, Kex, Shared, Sink, Status};
@@ -71,13 +72,15 @@ fn preferred(p: &Profile) -> Preferred {
     d
 }
 
-struct Client {
+pub(crate) struct Client {
     host: String,
     port: u16,
     shared: Arc<Shared>,
     /// Solo l'ultimo salto mostra il suo scambio di chiavi nella barra di stato.
     target: bool,
     remotes: Remotes,
+    /// Il server può usare le chiavi dell'agente, finché dura la sessione.
+    agent: bool,
 }
 
 impl client::Handler for Client {
@@ -106,6 +109,7 @@ impl client::Handler for Client {
             ),
         };
         if self.shared.ask(title, text, vec![], ok, danger).await.is_none() {
+            self.shared.refuse();
             return Ok(false);
         }
         store::trust_host(&self.host, self.port, &print)?;
@@ -120,6 +124,24 @@ impl client::Handler for Client {
                 post_quantum: PQ.contains(&n.kex),
             });
         }
+        Ok(())
+    }
+
+    async fn server_channel_open_agent_forward(&mut self, channel: Channel<client::Msg>, reply: ChannelOpenHandle, _: &mut client::Session) -> Result<(), Self::Error> {
+        // Un server a cui non è stato concesso non può chiederlo da sé.
+        if !self.agent {
+            reply.reject(ChannelOpenFailure::AdministrativelyProhibited).await;
+            return Ok(());
+        }
+        tokio::spawn(async move {
+            match agent_socket().await {
+                Ok(mut s) => {
+                    reply.accept().await;
+                    let _ = copy_bidirectional(&mut s, &mut channel.into_stream()).await;
+                }
+                Err(_) => reply.reject(ChannelOpenFailure::ConnectFailed).await,
+            }
+        });
         Ok(())
     }
 
@@ -152,6 +174,18 @@ impl client::Handler for Client {
     }
 }
 
+/// Il collegamento grezzo con l'agente di questo computer, per darlo al server.
+#[cfg(unix)]
+async fn agent_socket() -> std::io::Result<tokio::net::UnixStream> {
+    let path = std::env::var_os("SSH_AUTH_SOCK").ok_or(std::io::ErrorKind::NotFound)?;
+    tokio::net::UnixStream::connect(path).await
+}
+
+#[cfg(windows)]
+async fn agent_socket() -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+    tokio::net::windows::named_pipe::ClientOptions::new().open(r"\\.\pipe\openssh-ssh-agent")
+}
+
 fn explain(e: russh::Error, p: &Profile) -> String {
     match e {
         russh::Error::NoCommonAlgo { kind: russh::AlgorithmKind::Kex, .. } if p.pq_only => {
@@ -161,6 +195,7 @@ fn explain(e: russh::Error, p: &Profile) -> String {
             tf!("Nessun algoritmo in comune ({}); il server offre {}. Per un apparato vecchio attiva «Algoritmi obsoleti»", format!("{:?}", kind), theirs.join(", "))
         }
         russh::Error::UnknownKey => tr("Chiave dell'host non accettata").into(),
+        russh::Error::IO(e) => format!("SSH: {}", super::fault(&e)),
         e => format!("SSH: {e}"),
     }
 }
@@ -180,11 +215,17 @@ pub async fn run(p: Profile, chain: Vec<Profile>, sink: &mut Sink, mut rx: Unbou
     let ch = handle.channel_open_session().await.map_err(|e| explain(e, &p))?;
     let s = shared.size();
     ch.request_pty(false, "xterm-256color", s.num_cols.into(), s.num_lines.into(), 0, 0, &[]).await.map_err(|e| explain(e, &p))?;
+    if p.agent {
+        ch.agent_forward(false).await.map_err(|e| explain(e, &p))?;
+    }
     ch.request_shell(false).await.map_err(|e| explain(e, &p))?;
     shared.set_status(Status::Open);
 
     let handle = Arc::new(handle);
+    let remote = Arc::new(Remote::new(handle.clone(), crate::store::machine(&p.user, &p.host, p.port)));
+    shared.set_remote(Some(remote.clone()));
     let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(async move { remote.sweep().await });
     for f in p.forwards.iter().cloned() {
         match f.kind {
             ForwardKind::Remote => {
@@ -265,6 +306,7 @@ async fn connect(hops: &[Profile], sink: &mut Sink, remotes: &Remotes) -> Result
             port: p.port,
             shared: sink.shared.clone(),
             target: i + 1 == hops.len(),
+            agent: p.agent && i + 1 == hops.len(),
             remotes: if i + 1 == hops.len() { remotes.clone() } else { Remotes::default() },
         };
         let mut h = match handles.last() {
@@ -278,7 +320,8 @@ async fn connect(hops: &[Profile], sink: &mut Sink, remotes: &Remotes) -> Result
             }
         }
         .map_err(|e| explain(e, p))?;
-        authenticate(&mut h, p, sink).await?;
+        let r = authenticate(&mut h, p, sink).await;
+        r.inspect_err(|_| sink.shared.refuse())?;
         handles.push(h);
     }
     Ok(handles)

@@ -6,10 +6,12 @@ use crate::tf;
 use eframe::egui::{self, Align, CentralPanel, Color32, ComboBox, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel, Rect, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2, pos2, vec2};
 
 use super::frame;
-use super::{App, Deed, Dialog, Edit, Page, Safe, Tab, Whose};
+use super::panes::Thing;
+use super::{App, Deed, Dialog, Edit, Page, Safe, Tab, Want, Whose};
+use crate::form;
 use crate::duck::{self, Palette};
 use crate::motion::{self, Style};
-use crate::model::{Kind, Profile, ThemeChoice};
+use crate::model::{Kind, ThemeChoice};
 use crate::schemes::{self, Scheme};
 use crate::session::local;
 use crate::store;
@@ -17,6 +19,8 @@ use crate::update::State;
 
 /// Cosa chiede la pagina che non sia una semplice preferenza.
 enum Do {
+    /// Dimentica il testo delle console.
+    Blank,
     Forget,
     Create,
     Change,
@@ -32,37 +36,42 @@ enum Do {
     Quit,
 }
 
-/// Una rotellina in una cella alta quanto la barra.
-pub fn gear(ui: &mut Ui, p: &Palette, on: bool) -> egui::Response {
-    let size = if cfg!(target_os = "android") { 40.0 } else { 22.0 };
-    let (r, resp) = ui.allocate_exact_size(vec2(size + 4.0, size), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Impostazioni")));
-    if on || resp.hovered() {
-        ui.painter().rect_filled(r, duck::CONTROL, if on { p.bg_pressed } else { p.bg_hover });
-    }
-    let s = Stroke::new(1.3_f32, p.label);
-    let c = r.center();
-    for k in 0..8 {
-        let d = Vec2::angled(std::f32::consts::TAU * (k as f32 + 0.5) / 8.0);
-        ui.painter().line_segment([c + d * 3.8, c + d * 6.0], Stroke::new(2.0_f32, s.color));
-    }
-    ui.painter().circle_stroke(c, 3.8, s);
-    ui.painter().circle_filled(c, 1.2, s.color);
-    resp.on_hover_text(tr("Impostazioni")).on_hover_cursor(egui::CursorIcon::PointingHand)
+/// Lo spazio di un tasto della barra.
+pub fn cell() -> Vec2 {
+    let size = if duck::PHONE { 40.0 } else { 22.0 };
+    vec2(size + 4.0, size)
 }
 
-/// Il `+`: l'unico tasto arancione della barra, perché è da lì che si comincia.
+pub(super) fn bar_button(ui: &mut Ui, p: &Palette, plain: bool, name: &str) -> (egui::Pos2, egui::Response) {
+    let (r, resp) = ui.allocate_exact_size(cell(), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    if resp.hovered() && !plain {
+        ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
+    }
+    (r.center(), resp.on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand))
+}
+
+/// La rotellina delle impostazioni: quando sono aperte diventa arancione, senza riquadro.
+pub fn gear(ui: &mut Ui, p: &Palette, on: bool) -> egui::Response {
+    let (c, resp) = bar_button(ui, p, on, tr("Impostazioni"));
+    let c_on = ui.ctx().animate_bool_with_time(resp.id.with("aperte"), on, 0.25);
+    let tone = p.label.lerp_to_gamma(p.accent, c_on);
+    for k in 0..8 {
+        let d = Vec2::angled(std::f32::consts::TAU * (k as f32 + 0.5) / 8.0);
+        ui.painter().line_segment([c + d * 3.8, c + d * 6.0], Stroke::new(2.0_f32, tone));
+    }
+    ui.painter().circle_stroke(c, 3.8, Stroke::new(1.3_f32, tone));
+    ui.painter().circle_filled(c, 1.2, tone);
+    resp
+}
+
+/// Il `+`, dello stesso colore della rotellina: apre la pagina delle aperture rapide.
 pub fn plus(ui: &mut Ui, p: &Palette) -> egui::Response {
-    let size = if cfg!(target_os = "android") { 32.0 } else { 22.0 };
-    let (r, resp) = ui.allocate_exact_size(vec2(size + 14.0, duck::BAR), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Nuova connessione")));
-    let fill = if resp.is_pointer_button_down_on() { p.accent_dark } else { p.accent };
-    let c = r.center();
-    ui.painter().rect_filled(egui::Rect::from_center_size(c, Vec2::splat(if resp.hovered() { size + 2.0 } else { size })), 4, fill);
-    let s = Stroke::new(1.8_f32, p.on_accent);
+    let (c, resp) = bar_button(ui, p, false, tr("Apri"));
+    let s = Stroke::new(1.6_f32, p.label);
     ui.painter().line_segment([c - vec2(5.0, 0.0), c + vec2(5.0, 0.0)], s);
     ui.painter().line_segment([c - vec2(0.0, 5.0), c + vec2(0.0, 5.0)], s);
-    resp.on_hover_text(tr("Nuova connessione")).on_hover_cursor(egui::CursorIcon::PointingHand)
+    resp
 }
 
 /// Una sezione: il gruppo dell'elenco in cui sta, il nome, cosa contiene, il segno sulla tessera e
@@ -91,9 +100,9 @@ fn sections() -> [Section; 9] {
     let s = |group, title, about, glyph, tone| Section { group, title, about, glyph, tone };
     [
         s(duck, tr("Aspetto"), tr("La lingua, il tema, i colori del terminale e i suoni."), '\u{f1fc}', [0x4C46B8, 0xA79BFF]),
-        s(duck, tr("Connessioni"), tr("Aprirne una nuova, o una di quelle salvate."), '\u{f0c1}', [0x6D5FD6, 0x9385F0]),
+        s(duck, tr("Connessioni"), tr("Aggiungerne, provarle, accenderle e spegnerle."), '\u{f0c1}', [0x6D5FD6, 0x9385F0]),
         s(duck, tr("Gruppi"), tr("Le macchine da comandare insieme."), '\u{f009}', [0x0E8C8C, 0x4FC3C7]),
-        s(term, tr("Shell locale"), tr("La shell di questo computer, il prompt e lo storico."), '\u{f120}', [0xFF6A00, 0xFF7A1A]),
+        s(term, tr("Shell locale"), tr("La shell locale, il prompt e lo storico."), '\u{f120}', [0xFF6A00, 0xFF7A1A]),
         s(term, tr("Suggerimenti"), tr("I comandi già usati, proposti mentre scrivi."), '\u{f1da}', [0x1F9D45, 0x5FCB7A]),
         s(term, tr("Modifica"), tr("Copiare, incollare e cercare nel terminale."), '\u{f0c5}', [0x2E6BE6, 0x5B8DEF]),
         s(data, tr("Cassaforte"), tr("Le connessioni salvate, cifrate con una password."), '\u{f023}', [0xD6337A, 0xFF74B1]),
@@ -106,6 +115,8 @@ fn sections() -> [Section; 9] {
 #[derive(Default)]
 pub struct Prefs {
     at: usize,
+    /// Sul telefono: si è dentro a una sezione, e non nell'elenco.
+    inside: bool,
     /// Da che parte arriva la sezione: +1 dal basso, -1 dall'alto, 0 ferma.
     from: f32,
     find: String,
@@ -127,6 +138,7 @@ impl Prefs {
             self.from = if at > self.at { 1.0 } else { -1.0 };
             self.at = at;
         }
+        self.inside = true;
         self.find.clear();
         self.wide = false;
     }
@@ -232,19 +244,9 @@ impl Sheet<'_> {
     fn check(&mut self, ui: &mut Ui, on: &mut bool, name: &str, note: &str) {
         let p = self.p;
         self.row(ui, name, note, |ui| {
-            let (r, resp) = ui.allocate_exact_size(vec2(40.0, 20.0), Sense::click());
-            if resp.clicked() {
+            if duck::switch(ui, p, *on, 20.0, name).clicked() {
                 *on = !*on;
             }
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, *on, name));
-            let k = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
-            ui.painter().rect_filled(r, 10, if *on { p.accent } else { p.bg_pressed });
-            if resp.has_focus() {
-                ui.painter().rect_stroke(r.expand(2.0), 12, Stroke::new(1.0_f32, p.accent), StrokeKind::Outside);
-            }
-            let knob = pos2(egui::lerp(r.left() + 10.0..=r.right() - 10.0, k), r.center().y);
-            ui.painter().circle_filled(knob, 7.0, if *on { p.on_accent } else { p.label_2 });
-            resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         });
     }
 }
@@ -265,6 +267,10 @@ fn leave(ui: &mut Ui, p: &Palette) -> bool {
     let at = pos2(key.right() + 8.0, r.center().y - word.size().y / 2.0);
     ui.painter().galley(at, word, p.label_2);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+fn ui_step() -> f32 {
+    if duck::PHONE { 44.0 } else { 26.0 }
 }
 
 /// L'icona di una sezione sulla sua tessera colorata.
@@ -290,6 +296,21 @@ fn plain(s: &str) -> String {
     s.to_lowercase().chars().map(bare).collect()
 }
 
+/// Come si chiama la stessa cosa altrove, nelle lingue dell'app.
+const ALIKE: &[&[&str]] = &[
+    &["font", "carattere", "character", "caracter", "schrift", "police"],
+    &["colore", "color", "couleur", "farbe", "cor", "tema", "theme", "thema", "schema", "scheme"],
+    &["password", "cassaforte", "vault", "chiave", "key", "clave", "llave", "tresor", "coffre", "cofre", "passwort", "contrasena", "senha"],
+    &["suono", "sound", "goccia", "gocce", "son", "sonido", "som", "ton"],
+    &["storia", "history", "storico", "cronologia", "historial", "historique", "verlauf", "historico"],
+];
+
+/// Una parola di `text` comincia così, o ne comincia una che vuol dire lo stesso.
+fn starts(text: &str, w: &str) -> bool {
+    let any = |w: &str| text.split(|c: char| !c.is_alphanumeric()).any(|x| x.starts_with(w));
+    any(w) || (w.chars().count() > 2 && ALIKE.iter().filter(|a| a.iter().any(|x| x.starts_with(w))).any(|a| a.iter().any(|x| any(x))))
+}
+
 /// Ogni parola deve stare nel nome, nella nota o nella sezione; prima chi l'ha nel nome.
 fn matches(hits: Vec<Hit>, wanted: &str) -> Vec<Hit> {
     let wanted = plain(wanted);
@@ -298,10 +319,10 @@ fn matches(hits: Vec<Hit>, wanted: &str) -> Vec<Hit> {
     let mut found: Vec<(u8, Hit)> = vec![];
     for h in hits {
         let (name, note, place) = (plain(&h.name), plain(&h.note), plain(all[h.section].title));
-        if words.iter().all(|w| name.contains(w) || note.contains(w) || place.contains(w)) {
+        if words.iter().all(|w| starts(&name, w) || starts(&note, w) || starts(&place, w)) {
             let rank = if words.iter().any(|w| name.starts_with(w)) {
                 0
-            } else if words.iter().any(|w| name.contains(w)) {
+            } else if words.iter().any(|w| starts(&name, w)) {
                 1
             } else {
                 2
@@ -354,8 +375,24 @@ fn swatch(ui: &mut Ui, x: &Scheme) {
 impl App {
     /// Entra nelle impostazioni o ne esce, tornando a ciò che c'era sotto.
     pub(super) fn prefer(&mut self, on: bool) {
+        self.prefs.inside &= !on || !duck::PHONE;
         self.preferring = on;
         self.grab = !on;
+    }
+
+    /// Il modulo vuoto, nelle impostazioni.
+    pub(super) fn add_connection(&mut self) {
+        self.prefer(true);
+        self.prefs.open(CONNECT);
+        self.form.blank();
+        self.grab = true;
+    }
+
+    /// Una connessione salvata, da cambiare.
+    pub(super) fn edit_connection(&mut self, q: crate::model::Profile) {
+        self.prefer(true);
+        self.prefs.open(CONNECT);
+        self.form.show(q);
     }
 
     pub(super) fn settings_page(&mut self, ui: &mut Ui, p: &Palette) {
@@ -369,10 +406,14 @@ impl App {
         let busy = self.dialog.is_some() || ui.ctx().any_popup_open() || self.prefs.wide || !self.prefs.find.is_empty();
         let mut quit = !busy && ui.input(|i| i.key_pressed(Key::Escape));
         let from = motion::mark(ui);
+        if duck::PHONE && small {
+            self.phone_settings(ui, p, &mut act, &mut quit);
+        } else {
         let narrow = small && !self.prefs.wide;
         let side = Panel::left("sezioni").exact_size(if narrow { 58.0 } else { 212.0 }).resizable(false);
         side.frame(Frame::new().fill(p.bg_sidebar).inner_margin(Margin { left: 10, right: 10, top: 14, bottom: 10 })).show(ui, |ui| self.side(ui, p, narrow, &mut act));
         CentralPanel::default().frame(Frame::new().fill(p.bg_content)).show(ui, |ui| quit |= self.section(ui, p, &mut act));
+        }
         self.motion.track(ui, Id::unique("impostazioni"), from, Style::Pane, true);
         if quit {
             self.prefer(false);
@@ -390,6 +431,11 @@ impl App {
         }
         let ctx = ui.ctx().clone();
         match act {
+            Some(Do::Blank) => {
+                if let Some(k) = &self.keep {
+                    k.forget(None);
+                }
+            }
             Some(Do::Forget) => {
                 self.hist.clear();
                 self.save_history();
@@ -409,6 +455,33 @@ impl App {
         }
     }
 
+    /// Una pagina alla volta: l'elenco, la sezione, il modulo. Indietro ne risale una.
+    fn phone_settings(&mut self, ui: &mut Ui, p: &Palette, act: &mut Option<Do>, quit: &mut bool) {
+        let deep = self.prefs.at == CONNECT && self.form.open && !self.locked();
+        let mut up = std::mem::take(quit);
+        if self.prefs.inside {
+            CentralPanel::default().frame(Frame::new().fill(p.bg_content)).show(ui, |ui| up |= self.section(ui, p, act));
+        } else {
+            let f = Frame::new().fill(p.bg_content).inner_margin(Margin { left: 14, right: 14, top: 12, bottom: 0 });
+            CentralPanel::default().frame(f).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    up |= duck::back(ui, p);
+                    ui.label(RichText::new(tr("Impostazioni")).size(19.0));
+                });
+                ui.add_space(8.0);
+                self.side(ui, p, false, act);
+            });
+        }
+        if up && deep {
+            self.form.open = false;
+        } else if up && self.prefs.inside {
+            self.prefs.inside = false;
+            self.prefs.from = -1.0;
+        } else {
+            *quit = up;
+        }
+    }
+
     /// L'elenco delle sezioni, o le impostazioni trovate.
     fn side(&mut self, ui: &mut Ui, p: &Palette, narrow: bool, act: &mut Option<Do>) {
         if narrow {
@@ -417,7 +490,10 @@ impl App {
             if resp.hovered() {
                 ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
             }
-            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, '\u{f002}', FontId::proportional(13.0), p.label_2);
+            // Disegnata: il font ha «fl» al posto di quella lente.
+            let (c, s) = (r.center() - vec2(1.5, 1.5), Stroke::new(1.6_f32, p.label_2));
+            ui.painter().circle_stroke(c, 5.0, s);
+            ui.painter().line_segment([c + vec2(3.6, 3.6), c + vec2(8.0, 8.0)], s);
             if resp.on_hover_text(tr("Cerca…")).clicked() {
                 self.prefs.search();
             }
@@ -467,6 +543,16 @@ impl App {
         });
         if let Some((k, name)) = open {
             self.prefs.open(k);
+            if k == CONNECT {
+                self.grab = !duck::PHONE || self.locked();
+                self.form.open = name.is_some();
+                match name.and_then(|n| self.profiles().into_iter().find(|q| q.name == n)) {
+                    Some(q) => self.form.show(q),
+                    None if self.form.p.name.is_empty() => {}
+                    None => self.form.blank(),
+                }
+                return;
+            }
             self.prefs.show = name.map(|n| (n, None));
         }
     }
@@ -492,8 +578,8 @@ impl App {
                 }
                 group = s.group;
             }
-            let on = k == self.prefs.at;
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+            let on = k == self.prefs.at && !duck::PHONE;
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if duck::PHONE { 46.0 } else { 34.0 }), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, s.title));
             if on {
                 // L'evidenza è una sola, e scivola sulla sezione scelta.
@@ -534,6 +620,11 @@ impl App {
         ui.add_space(14.0);
         column(ui, &mut |ui| {
             ui.horizontal(|ui| {
+                if duck::PHONE {
+                    quit = duck::back(ui, p);
+                    ui.label(RichText::new(s.title).size(19.0));
+                    return;
+                }
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
                 if k == LOOK {
                     egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, r.expand(4.0));
@@ -551,6 +642,11 @@ impl App {
             });
         });
         ui.add_space(4.0);
+        if k == CONNECT {
+            self.connections(ui, p);
+            self.motion.track(ui, Id::unique(("sezione", k)), from, Style::Rise(self.prefs.from), false);
+            return quit;
+        }
         let area = ScrollArea::vertical().id_salt(("sezione", k)).auto_shrink(false);
         area.show(ui, |ui| {
             column(ui, &mut |ui| {
@@ -569,18 +665,29 @@ impl App {
             LOOK => self.look_rows(ui, s),
             SHELL => self.shell_rows(ui, s),
             HINTS => self.hint_rows(ui, s, act),
-            CONNECT => self.connect_rows(ui, s, act),
+            CONNECT => self.connect_rows(ui, s),
             EDIT => {
                 self.edit_rows(ui, s, act);
                 let set = &mut self.set;
                 s.card(ui, tr("Copia e incolla"), |ui, s| {
                     s.check(ui, &mut set.copy_on_select, tr("Selezionare copia"), "");
-                    s.check(ui, &mut set.right_click_paste, tr("Il clic destro incolla"), "");
+                    if !duck::PHONE {
+                        s.check(ui, &mut set.right_click_paste, tr("Il clic destro incolla"), "");
+                    }
                     s.check(ui, &mut set.warn_multiline_paste, tr("Chiedi prima di incollare più righe"), tr("Ogni riga incollata viene eseguita"));
                 });
             }
             GROUPS => {
-                s.card(ui, "", |ui, s| s.check(ui, &mut self.set.grid, tr("Apri i gruppi a griglia"), tr("Tutte le console in una finestra, con la shell comune sotto")));
+                s.card(ui, "", |ui, s| {
+                    s.check(ui, &mut self.set.grid, tr("Apri i gruppi a griglia"), tr("Tutte le console in una finestra, con la shell comune sotto"));
+                    s.check(ui, &mut self.set.revive, tr("Ricollega ciò che cade"), tr("Da solo, sempre più di rado. Mai dopo un accesso rifiutato"));
+                    s.check(ui, &mut self.set.reopen, tr("Riapri le schede di prima"), tr("All'avvio, ricollegate e disposte com'erano"));
+                    let had = self.set.recall;
+                    s.check(ui, &mut self.set.recall, tr("Ricorda il testo delle console"), tr("Riaprendo una connessione si rilegge ciò che c'era, fino a clear"));
+                    if had && !self.set.recall {
+                        *act = Some(Do::Blank);
+                    }
+                });
                 self.group_rows(ui, s, act);
             }
             VAULT => s.card(ui, "", |ui, s| self.vault_rows(ui, s, act)),
@@ -658,11 +765,18 @@ impl App {
                     }
                 }
             });
-            if !cfg!(target_os = "android") {
+            if !duck::PHONE {
                 sheet.row(ui, tr("Trasparenza della finestra"), tr("Lascia intravedere quello che c'è dietro. Il testo resta pieno."), |ui| {
                     ui.allocate_ui_with_layout(vec2(220.0, 24.0), Layout::left_to_right(Align::Center), |ui| {
                         ui.spacing_mut().slider_width = 150.0;
-                        ui.visuals_mut().selection.bg_fill = duck::palette(ui.visuals().dark_mode).accent;
+                        // Sul fondo del riquadro la barra di egui non si distinguerebbe.
+                        let v = ui.visuals_mut();
+                        v.selection.bg_fill = p.accent;
+                        for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
+                            w.bg_fill = p.label_3;
+                            w.fg_stroke = Stroke::new(2.0_f32, p.label);
+                        }
+                        ui.spacing_mut().slider_rail_height = 5.0;
                         if ui.add(egui::Slider::new(&mut s.transparency, 0..=duck::CLEAREST).suffix("%").trailing_fill(true)).changed() {
                             duck::set_glass(s.transparency);
                             frame::glass(ui.ctx());
@@ -693,11 +807,13 @@ impl App {
                 swatch(ui, &schemes::pick(&s.scheme, ui.visuals().dark_mode));
             });
             sheet.row(ui, tr("Dimensione del carattere"), tr("Nella griglia di un gruppo si stringe da sola"), |ui| {
-                if ui.button("+").clicked() {
+                // Da destra a sinistra: il + è l'ultimo.
+                let step = |text: &str| egui::Button::new(text).min_size(Vec2::splat(ui_step()));
+                if ui.add(step("+")).clicked() {
                     s.font_size = (s.font_size + 1.0).min(40.0);
                 }
                 ui.add(DragValue::new(&mut s.font_size).range(7.0..=40.0).speed(0.1).max_decimals(1));
-                if ui.button("−").clicked() {
+                if ui.add(step("−")).clicked() {
                     s.font_size = (s.font_size - 1.0).max(7.0);
                 }
             });
@@ -724,7 +840,7 @@ impl App {
                     });
                 });
             }
-            sheet.check(ui, &mut s.dress, tr("Prompt e file con le icone"), tr("Nelle shell di questo computer, dalla prossima che si apre. I tuoi file di configurazione restano come sono"));
+            sheet.check(ui, &mut s.dress, tr("Prompt e file con le icone"), tr("Nelle shell locali, dalla prossima che si apre. I tuoi file di configurazione restano come sono"));
         });
         sheet.card(ui, tr("Storico"), |ui, sheet| {
             sheet.row(ui, tr("Righe di storico"), tr("Quante righe si possono scorrere all'indietro, nelle prossime sessioni"), |ui| {
@@ -746,46 +862,80 @@ impl App {
         });
     }
 
-    fn connect_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
-        sheet.card(ui, tr("Nuova"), |ui, sheet| {
-            sheet.put(ui, tr("Nuova connessione"), tr("Con i dati da scrivere, e da salvare se serve"), true, |ui| {
-                for k in Kind::ALL.iter().filter(|k| **k != Kind::Local) {
-                    if ui.button(if *k == Kind::Raw { tr("TCP grezzo") } else { k.label() }).clicked() {
-                        *act = Some(Do::Tab(Deed::New(*k)));
-                    }
-                }
-            });
-            sheet.put(ui, tr("Shell locale"), tr("Si apre subito, su questo computer"), true, |ui| {
-                let shells = local::shells();
-                if shells.is_empty() && ui.button(tr("Apri")).clicked() {
-                    *act = Some(Do::Tab(Deed::Open(Profile::of(Kind::Local))));
-                }
-                for (n, (name, command)) in shells.iter().enumerate() {
-                    if ui.button(name).clicked() {
-                        // La prima è quella scelta in «Shell locale».
-                        let command = if n == 0 { String::new() } else { command.clone() };
-                        *act = Some(Do::Tab(Deed::Open(Profile { command, ..Profile::of(Kind::Local) })));
-                    }
-                }
-            });
-        });
+    /// Le connessioni si aggiungono solo qui, e solo a cassaforte aperta.
+    fn connections(&mut self, ui: &mut Ui, p: &Palette) {
+        let grab = std::mem::take(&mut self.grab) && self.dialog.is_none();
+        self.zones.groups.clear();
+        if self.locked() {
+            ui.add_space(ui.available_height() * 0.12);
+            return self.lock_face(ui, p, grab);
+        }
+        let ctx = ui.ctx().clone();
         let all = self.profiles();
-        if !all.is_empty() {
-            sheet.card(ui, tr("Connessioni salvate"), |ui, sheet| {
-                for q in all {
-                    let place = match q.kind {
-                        Kind::Local => &q.command,
-                        Kind::Serial => &q.device,
-                        _ => &q.host,
-                    };
-                    let note = format!("{} · {}", q.kind.label(), super::panes::cut(place, 48));
-                    sheet.row(ui, &q.name.clone(), &note, |ui| {
-                        if ui.button(tr("Apri")).clicked() {
-                            *act = Some(Do::Tab(Deed::Open(q)));
-                        }
-                    });
+        let mut look = form::Look {
+            p,
+            profiles: &all,
+            icons: self.group_icons().clone(),
+            safe: &self.safe,
+            unlock_error: &self.unlock_error,
+            folded: if let Safe::Open(v) = &self.safe { v.data.folded.clone() } else { Default::default() },
+            probes: &self.probes,
+            zones: &mut self.zones.groups,
+        };
+        match form::show(ui, &mut self.form, &mut look, grab) {
+            Some(Want::Open(q)) => self.open(&ctx, q, None),
+            Some(Want::Save(q)) => {
+                let q = self.own_name(q);
+                self.form.open = false;
+                self.save_profile(q);
+            }
+            Some(Want::SaveOpen(q)) => {
+                let q = self.own_name(q);
+                self.save_profile(q.clone());
+                self.open(&ctx, q, None);
+            }
+            Some(Want::Delete(n)) => self.dialog = Some(Dialog::Delete(n)),
+            Some(Want::OpenGroup(g)) => self.open_group(&ctx, &g),
+            Some(Want::Icon) => self.dialog = Some(Dialog::Icon { of: Whose::Form, filter: String::new(), focus: true }),
+            Some(Want::GroupIcon(g)) => self.dialog = Some(Dialog::Icon { of: Whose::Group(g), filter: String::new(), focus: true }),
+            Some(Want::Drag(n)) => self.start_drag(Thing::Saved(n), None, p, &ctx),
+            Some(Want::Test(q, key)) => {
+                // Se c'è da guardare un'impronta la si vede accanto ai suoi dati.
+                if !key.is_empty() && self.form.p != q {
+                    self.form.show(q.clone());
                 }
-            });
+                self.test(&ctx, &q, key, true);
+            }
+            Some(Want::Trust(key, yes)) => {
+                if let Some(x) = self.probes.get_mut(&key) {
+                    x.answer(yes);
+                }
+            }
+            Some(Want::TestAll) => {
+                self.probes.retain(|_, x| x.running());
+                self.queue = all.into_iter().filter(|q| !q.off && q.kind != Kind::Local && !self.probes.contains_key(&q.name)).collect();
+            }
+            Some(Want::Switch(n)) => {
+                self.amend(|v| v.profiles.iter_mut().filter(|q| q.name == n).for_each(|q| q.off = !q.off));
+                // Il modulo che la mostra non deve riaccenderla salvando.
+                if self.form.p.name == n {
+                    self.form.p.off = self.profiles().iter().any(|q| q.name == n && q.off);
+                }
+            }
+            Some(Want::Fold(g)) => self.amend(|v| {
+                if !v.folded.remove(&g) {
+                    v.folded.insert(g);
+                }
+            }),
+            None => {}
+        }
+    }
+
+    /// Per la ricerca: la pagina vera è un modulo, non righe.
+    fn connect_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet) {
+        sheet.row(ui, tr("Nuova connessione"), tr("SSH, Telnet, seriale o TCP"), |_| {});
+        for q in self.profiles() {
+            sheet.row(ui, &q.name, &format!("{} · {}", q.kind.label(), q.place()), |_| {});
         }
     }
 
@@ -873,7 +1023,7 @@ impl App {
                     }
                 });
                 #[cfg(not(target_os = "android"))]
-                sheet.row(ui, tr("Importa da ~/.ssh/config"), tr("Aggiunge gli host che non ci sono già"), |ui| {
+                sheet.row(ui, tr("Importa da altri programmi"), tr("Le connessioni di OpenSSH, PuTTY e Tabby che non ci sono già"), |ui| {
                     if ui.button(tr("Importa")).clicked() {
                         *act = Some(Do::Import);
                     }
@@ -894,6 +1044,9 @@ mod tests {
         let names = |w: &str| matches(all(), w).into_iter().map(|h| h.name).collect::<Vec<_>>();
         assert_eq!(names("VELOCITA"), ["Più velocità", "Righe"]);
         assert_eq!(names("velocita quante"), ["Righe"]);
-        assert!(names("niente").is_empty());
+        assert!(names("niente").is_empty() && names("ighe").is_empty());
+        let all = vec![h(LOOK, "Dimensione del carattere", ""), h(EDIT, "Sistema", "")];
+        assert_eq!(matches(all, "font").len(), 1);
+        assert!(!starts("sistema", "tema") && starts("la cassaforte", "password"));
     }
 }

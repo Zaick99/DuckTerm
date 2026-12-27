@@ -25,6 +25,7 @@ Lucide Icons and Contributors), reduced to one colour, and [Dashboard Icons](htt
 - GNU Bash — MIT, from https://github.com/odb/official-bash-logo/tree/61eff022f2dad3c7468f5deb4f06652d15f2c143
 - Gentoo — CC-BY-SA-2.5, from https://wiki.gentoo.org/wiki/Project:Artwork/Artwork#Variations_of_the_.22g.22_logo
 - Git — CC-BY-3.0, from https://git-scm.com/community/logos
+- GitHub Copilot — MIT, from https://primer.style/foundations/icons/copilot-24
 - Jenkins — CC-BY-SA-3.0, from https://get.jenkins.io/art/
 - NixOS — CC-BY-4.0, from https://brand.nixos.org/logos/nixos-logomark-black-flat-minimal.svg
 - OpenJDK — BSD-3-Clause, from https://hg.openjdk.java.net/duke/duke/file/ca00f100dafc/vector/Agent.svg

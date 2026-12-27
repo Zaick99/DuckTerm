@@ -20,7 +20,7 @@ mod dress;
 pub mod local;
 #[cfg(not(target_os = "android"))]
 pub mod serial;
-mod ssh;
+pub(crate) mod ssh;
 mod telnet;
 
 pub struct Session {
@@ -35,7 +35,7 @@ impl Drop for Session {
     }
 }
 
-fn runtime() -> &'static Runtime {
+pub(crate) fn runtime() -> &'static Runtime {
     static RT: OnceLock<Runtime> = OnceLock::new();
     RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
@@ -50,10 +50,29 @@ fn runtime() -> &'static Runtime {
 impl Session {
     /// `chain`: i salti SSH da attraversare, nell'ordine, prima di `profile`.
     pub fn open(ctx: &egui::Context, profile: Profile, chain: Vec<Profile>, scrollback: usize, scheme: Arc<Scheme>) -> Session {
+        Self::resume(ctx, profile, chain, scrollback, scheme, &[], false)
+    }
+
+    /// Come `open`, sotto al testo della volta prima. `parked`: senza collegarsi.
+    pub fn resume(ctx: &egui::Context, profile: Profile, chain: Vec<Profile>, scrollback: usize, scheme: Arc<Scheme>, before: &[u8], parked: bool) -> Session {
         let (screen, shared) = term::new(ctx, scrollback, scheme);
+        if !before.is_empty() {
+            crate::keep::prepend(&mut screen.lock(), before, cfg!(windows) && profile.kind == Kind::Local);
+        }
         let sink = Sink::new(screen.clone(), shared.clone());
+        let s = Session { profile, screen, shared };
+        if parked {
+            s.shared.set_status(Status::Closed(None));
+        } else {
+            s.start(chain, sink);
+        }
+        s
+    }
+
+    fn start(&self, chain: Vec<Profile>, sink: Sink) {
+        let (profile, shared) = (&self.profile, &self.shared);
         match profile.kind {
-            Kind::Local => local::start(&profile, screen.clone(), sink),
+            Kind::Local => local::start(profile, self.screen.clone(), sink),
             #[cfg(not(target_os = "android"))]
             Kind::Serial => serial::start(profile.clone(), sink),
             #[cfg(target_os = "android")]
@@ -72,7 +91,21 @@ impl Session {
                 runtime().spawn(network(p, chain, sink, rx, stopped));
             }
         }
-        Session { profile, screen, shared }
+    }
+
+    /// Si ricollega nello stesso schermo: ciò che c'era resta, sopra. Falso se non si può: la shell
+    /// locale ha un processo che può non aver ancora finito di scriverci.
+    pub fn reopen(&mut self, profile: Profile, chain: Vec<Profile>) -> bool {
+        if profile.kind == Kind::Local || self.profile.kind == Kind::Local || !matches!(self.shared.status(), Status::Closed(_)) {
+            return false;
+        }
+        self.profile = profile;
+        self.shared.renew();
+        let mut sink = Sink::new(self.screen.clone(), self.shared.clone());
+        // Un programma interrotto a metà lascia lo schermo alternativo, il mouse, i colori.
+        sink.feed(b"\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1l\x1b>\x1b7\x1b[r\x1b8\x1b[0m\x1b[?25h\r\n");
+        self.start(chain, sink);
+        true
     }
 
     /// Chiude il collegamento lasciando leggibile lo schermo.
@@ -107,6 +140,7 @@ async fn network(p: Profile, chain: Vec<Profile>, mut sink: Sink, rx: UnboundedR
             tokio::time::sleep(Duration::from_secs(3)).await;
         } => Ok(()),
     };
+    shared.set_remote(None);
     match end {
         Ok(()) => {
             sink.note(tr("Connessione chiusa"));
@@ -119,12 +153,26 @@ async fn network(p: Profile, chain: Vec<Profile>, mut sink: Sink, rx: UnboundedR
     }
 }
 
+/// Un errore di rete, detto con parole di tutti.
+pub(crate) fn fault(e: &std::io::Error) -> String {
+    use std::io::ErrorKind as K;
+    match e.kind() {
+        K::ConnectionRefused => tr("rifiuta la connessione").into(),
+        K::HostUnreachable => tr("non si raggiunge").into(),
+        K::NetworkUnreachable | K::NetworkDown => tr("la rete non è raggiungibile").into(),
+        K::ConnectionReset | K::ConnectionAborted | K::BrokenPipe | K::UnexpectedEof => tr("la connessione è caduta").into(),
+        K::TimedOut => tr("non risponde").into(),
+        _ if e.to_string().contains("lookup") => tr("nome sconosciuto").into(),
+        _ => e.to_string().split(" (os error").next().unwrap_or_default().into(),
+    }
+}
+
 pub(crate) async fn dial(host: &str, port: u16) -> Result<TcpStream, String> {
     let t = std::time::Duration::from_secs(15);
     let s = tokio::time::timeout(t, TcpStream::connect((host.trim(), port)))
         .await
         .map_err(|_| tf!("{}:{} non risponde (15 s)", host, port))?
-        .map_err(|e| format!("{host}:{port}: {e}"))?;
+        .map_err(|e| format!("{host}:{port}: {}", fault(&e)))?;
     let _ = s.set_nodelay(true);
     Ok(s)
 }

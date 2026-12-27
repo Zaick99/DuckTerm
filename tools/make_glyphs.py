@@ -45,12 +45,30 @@ GENERIC = {
     "building-2": "Sede", "factory": "Fabbrica", "flask-conical": "Prove", "bug": "Debug", "star": "Stella", "heart": "Cuore",
     "zap": "Fulmine", "flag": "Bandiera", "triangle-alert": "Produzione", "user": "Utente", "users": "Utenti", "wrench": "Manutenzione",
     "cable": "Cavo", "usb": "USB", "plug": "Presa", "battery": "Batteria", "thermometer": "Temperatura", "tv": "Schermo",
-    "gamepad-2": "Giochi", "bot": "Bot",
+    "gamepad-2": "Giochi", "bot": "Bot", "container": "Container", "boxes": "Nodi", "layers": "Stack", "server-nas": "NAS",
+    "database-backup": "Backup", "brain-circuit": "Modello IA",
+}
+# Our own, 24x24 with 2 px strokes like Lucide: `+name`.
+DRAWN = {
+    "cluster": ("Cluster", '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="3.5" r="2"/><circle cx="4.6" cy="16.3" r="2"/><circle cx="19.4" cy="16.3" r="2"/>'
+                '<path d="M12 5.5V9M9.4 13.5l-3 1.8M14.6 13.5l3 1.8M6 7.5a8.6 8.6 0 0 0-2.4 5M18 7.5a8.6 8.6 0 0 1 2.4 5M8 20a8.8 8.8 0 0 0 8 0"/>'),
+    "nodes": ("Cluster di server", '<rect x="8" y="2" width="8" height="6" rx="1"/><rect x="2" y="16" width="8" height="6" rx="1"/><rect x="14" y="16" width="8" height="6" rx="1"/>'
+              '<path d="M12 8v4M6 16v-4h12v4M11 5h.01M5 19h.01M17 19h.01"/>'),
+    "hypervisor": ("Hypervisor", '<rect x="2" y="17" width="20" height="5" rx="1"/><path d="M6 19.5h.01M10 19.5h8"/><rect x="2" y="2" width="8.5" height="11" rx="1"/><rect x="13.5" y="2" width="8.5" height="11" rx="1"/>'
+                   '<path d="M2 6h8.5M13.5 6H22"/>'),
+    "vm": ("Macchina virtuale", '<path d="M7 2H4a2 2 0 0 0-2 2v3M17 2h3a2 2 0 0 1 2 2v3M7 22H4a2 2 0 0 1-2-2v-3M17 22h3a2 2 0 0 0 2-2v-3"/><rect x="6" y="7" width="12" height="8" rx="1"/><path d="M12 15v3M9 18h6"/>'),
+    "rack": ("Armadio rack", '<rect x="4" y="2" width="16" height="20" rx="1.5"/><path d="M4 7h16M4 12h16M4 17h16M8 4.5h.01M8 9.5h.01M8 14.5h.01M8 19.5h.01M12 4.5h4M12 9.5h4M12 14.5h4M12 19.5h4"/>'),
+    "nas-2": ("NAS a due dischi", '<rect x="4" y="2" width="16" height="20" rx="2"/><rect x="7.5" y="5.5" width="3.5" height="10" rx=".5"/><rect x="13" y="5.5" width="3.5" height="10" rx=".5"/><path d="M8 19h.01M12 19h4"/>'),
+    "nas-4": ("NAS a quattro dischi", '<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M6.5 7v7M10.2 7v7M13.8 7v7M17.5 7v7M6 17.5h.01M10 17.5h8"/>'),
+    "san": ("Storage SAN", '<ellipse cx="12" cy="4.5" rx="8" ry="2.5"/><path d="M4 4.5v5c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5v-5M12 12v4M5 20v-1a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v1M12 16v4M5 21.5h.01M12 21.5h.01M19 21.5h.01"/>'),
+    "balancer": ("Bilanciatore", '<circle cx="12" cy="4.5" r="2.5"/><path d="M12 7v13M12 11c0 3-7 2-7 6v3M12 11c0 3 7 2 7 6v3M3 18l2 2.500 2-2.500M10 18l2 2.500 2-2.500M17 18l2 2.500 2-2.500"/>'),
 }
 
 
 # Dashboard Icons: titles that the file name does not give.
 TITLES = {
+    "hermes-agent-alt": "Hermes", "librechat": "LibreChat", "localai": "LocalAI", "open-webui": "Open WebUI", "invoke-ai": "InvokeAI",
+    "kimi-ai": "Kimi", "openclaw": "OpenClaw", "ugreen": "UGREEN", "casaos": "CasaOS", "xigmanas": "XigmaNAS", "wd-mycloud": "WD My Cloud", "umbrel": "umbrelOS",
     "check-point": "Check Point", "xen-orchestra": "Xen Orchestra",
     "unifi": "UniFi", "hpe": "HPE", "powerdns": "PowerDNS", "coredns": "CoreDNS", "netbird": "NetBird", "openziti": "OpenZiti",
     "guacamole": "Apache Guacamole", "jumpserver": "JumpServer", "tacticalrmm": "Tactical RMM", "idrac": "Dell iDRAC", "ilo": "HPE iLO",
@@ -63,7 +81,7 @@ TITLES = {
 }
 
 # Coloured marks with black or white parts, which would vanish on one of the two themes: there they turn grey.
-GREY = {"hpe", "ilo", "zitadel", "kasm", "nexus", "itop", "librenms", "linode", "headscale"}
+GREY = {"rockstor", "hpe", "ilo", "zitadel", "kasm", "nexus", "itop", "librenms", "linode", "headscale"}
 
 
 def grey(cell):
@@ -120,6 +138,11 @@ def main():
             if w.startswith("="):
                 w = w[1:]
                 svg, title, colour = (src / f"lucide-static/icons/{w}.svg").read_text().replace("currentColor", "#fff"), GENERIC[w], "FF9F2E"
+            elif w.startswith("+"):
+                w = w[1:]
+                title, body = DRAWN[w]
+                svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{body}</svg>'
+                colour = "FF9F2E"
             elif w.startswith("~"):
                 w = w[1:]
                 title = TITLES.get(w, w.replace("-", " ").title())

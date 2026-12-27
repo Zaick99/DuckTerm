@@ -1,0 +1,319 @@
+//! Riaprendo DuckTerm: le schede di prima, ricollegate, col testo delle loro console.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use eframe::egui::Context;
+
+use super::{App, Page, Safe, Tab, Win};
+use crate::group::Group;
+use crate::keep::{self, Keeper, Old, OldWin, Saved, What};
+use crate::layout::Node;
+use crate::model::{Kind, Profile};
+use crate::vault::Vault;
+
+/// Ogni quanto si scrive il testo di chi ha scritto qualcosa.
+const REST: Duration = Duration::from_secs(20);
+
+/// Lo stesso schema, con le schede di adesso; i riquadri che non ci sono più si richiudono.
+fn remap(n: &Node, to: &impl Fn(u64) -> Option<u64>) -> Option<Node> {
+    match n {
+        Node::Pane(id) => to(*id).map(Node::Pane),
+        Node::Split { stacked, kids } => {
+            let mut kids: Vec<(Node, f32)> = kids.iter().filter_map(|(k, w)| Some((remap(k, to)?, *w))).collect();
+            match kids.len() {
+                0 => None,
+                1 => Some(kids.remove(0).0),
+                _ => Some(Node::Split { stacked: *stacked, kids }),
+            }
+        }
+    }
+}
+
+impl App {
+    fn vault(&self) -> Option<&Vault> {
+        if let Safe::Open(v) = &self.safe { Some(v) } else { None }
+    }
+
+    /// Il testo che spetta a una scheda che si apre su `p`.
+    pub(super) fn recall(&self, p: &Profile, id: Option<&str>) -> (Option<keep::Log>, Vec<u8>) {
+        let Some(k) = self.keep.as_ref().filter(|_| self.set.recall) else { return (None, vec![]) };
+        let used: Vec<&str> = self.tabs.iter().filter_map(|t| if let Page::Term(t) = &t.page { Some(t.log.as_ref()?.id.as_str()) } else { None }).collect();
+        let (log, text) = k.take(p, id.filter(|i| !i.is_empty()), &used, u32::MAX, self.vault());
+        (Some(log), text)
+    }
+
+    fn saved(&self) -> Saved {
+        let bare = !Vault::exists(crate::store::dir());
+        let mut s = Saved::default();
+        for t in &self.tabs {
+            let page = match &t.page {
+                Page::Start => continue,
+                Page::Group(g) => What::Group(g.name.clone()),
+                Page::Term(t) => {
+                    let mut p = t.s.profile.clone();
+                    if p.kind == Kind::Local
+                        && p.name.is_empty()
+                        && let Some(d) = t.s.shared.pid.get().and_then(|p| crate::files::folder_of(*p))
+                    {
+                        p.cwd = d.to_string_lossy().into_owned();
+                    }
+                    // Ciò che sta nella cassaforte torna solo aprendola.
+                    s.waiting += usize::from(p.kind != Kind::Local || !p.name.is_empty());
+                    // Senza cassaforte non si scrive nessun segreto.
+                    if bare {
+                        p.password.clear();
+                        p.key_pass.clear();
+                        if p.key.contains('\n') {
+                            p.key.clear();
+                        }
+                        p.steps.clear();
+                    }
+                    What::Term { profile: Box::new(p), group: t.group.clone(), log: t.log.as_ref().map_or_else(String::new, |l| l.id.clone()), parked: t.parked }
+                }
+            };
+            s.tabs.push(Old { id: t.id, page });
+        }
+        let known = |id: u64| s.tabs.iter().any(|t| t.id == id).then_some(id);
+        let at = self.win();
+        for (i, w) in self.wins.iter().enumerate() {
+            let Some(root) = remap(&w.root, &known) else { continue };
+            if i <= at {
+                s.active = s.wins.len();
+            }
+            s.wins.push(OldWin { root, focus: w.focus, big: w.big, fit: w.fit });
+        }
+        s
+    }
+
+    /// All'avvio: se c'è qualcosa da riaprire subito, lo riapre.
+    pub(super) fn wake_up(&mut self, ctx: &Context) {
+        if self.keep.is_none() || !self.set.reopen {
+            return;
+        }
+        if matches!(self.safe, Safe::None) {
+            if let Some(s) = Keeper::tabs(None) {
+                self.restore(ctx, s, false);
+            }
+        } else if Keeper::sealed_tabs() {
+            self.waiting = Some(Keeper::tabs(None).map_or(0, |s| s.waiting));
+        }
+    }
+
+    /// La cassaforte si è appena aperta: tornano le schede, e i testi che non si potevano leggere.
+    pub(super) fn unsealed(&mut self, ctx: &Context) {
+        if let Some(k) = &mut self.keep
+            && let Safe::Open(v) = &self.safe
+        {
+            k.lid = Some(std::sync::Arc::new(v.lid()));
+        }
+        self.refill();
+        let asked = self.waiting.take();
+        if asked.is_some()
+            && let Some(s) = Keeper::tabs(self.vault())
+        {
+            // Chi ha premuto `+` da sé vuole le aperture rapide, non le schede di prima.
+            self.restore(ctx, s, asked == Some(0));
+        }
+    }
+
+    /// Mette sopra alle console aperte a cassaforte chiusa il testo che non si poteva leggere.
+    fn refill(&mut self) {
+        let Safe::Open(v) = &self.safe else { return };
+        let Some(k) = &self.keep else { return };
+        for t in &mut self.tabs {
+            let Page::Term(t) = &mut t.page else { continue };
+            let Some(log) = t.log.as_ref().filter(|l| l.sealed) else { continue };
+            // `vim` copre la console: si aspetta che finisca.
+            if t.s.screen.lock().mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN) {
+                continue;
+            }
+            let (new, text) = k.take(&t.s.profile, Some(&log.id), &[], log.part(), Some(v));
+            if text.is_empty() || keep::prepend(&mut t.s.screen.lock(), &text, cfg!(windows) && t.s.profile.kind == Kind::Local) {
+                t.log = Some(new);
+                t.s.shared.wake();
+            }
+        }
+    }
+
+    fn restore(&mut self, ctx: &Context, s: Saved, stay: bool) {
+        let (was, prefs) = (self.tabs.get(self.active).map(|t| (t.id, matches!(t.page, Page::Start))), self.preferring);
+        let mut to: HashMap<u64, u64> = HashMap::new();
+        for o in s.tabs {
+            match o.page {
+                What::Group(name) => {
+                    let had = self.tabs.iter().find(|t| matches!(&t.page, Page::Group(g) if g.name == name)).map(|t| t.id);
+                    let id = had.unwrap_or_else(|| {
+                        self.push(Page::Group(Box::new(Group::new(name))));
+                        self.next
+                    });
+                    to.insert(o.id, id);
+                }
+                What::Term { profile, group, log, parked } => {
+                    if let Some(t) = self.tabs.iter().find(|t| matches!(&t.page, Page::Term(t) if !log.is_empty() && t.log.as_ref().is_some_and(|l| l.id == log))) {
+                        to.insert(o.id, t.id);
+                        continue;
+                    }
+                    // La shell aperta da sola all'avvio, mai toccata, è quella di prima.
+                    if profile.kind == Kind::Local
+                        && let Some(t) = self.tabs.iter().find(|x| {
+                            !to.values().any(|id| *id == x.id) && matches!(&x.page, Page::Term(t) if !t.s.shared.touched() && t.s.profile == Profile { cwd: t.s.profile.cwd.clone(), ..(*profile).clone() })
+                        })
+                    {
+                        to.insert(o.id, t.id);
+                        continue;
+                    }
+                    // Una connessione salvata può essere cambiata, o spenta, da allora.
+                    let now = self.profiles().into_iter().find(|p| !p.name.is_empty() && p.name == profile.name);
+                    if now.as_ref().is_some_and(|p| p.off) {
+                        continue;
+                    }
+                    let mut p = now.unwrap_or(*profile);
+                    if p.kind == Kind::Local && !p.cwd.is_empty() && !std::path::Path::new(&p.cwd).is_dir() {
+                        p.cwd.clear();
+                    }
+                    let n = self.tabs.len();
+                    self.open_as(ctx, p, None, Some((log, parked)));
+                    if self.tabs.len() > n
+                        && let Some(Tab { id, page: Page::Term(t) }) = self.tabs.last_mut()
+                    {
+                        t.group = group;
+                        to.insert(o.id, *id);
+                    }
+                }
+            }
+        }
+        if to.is_empty() {
+            return;
+        }
+        // La pagina con la password ha finito il suo compito.
+        if let Some((id, true)) = was.filter(|_| !stay)
+            && let Some(i) = self.index(id)
+        {
+            self.close(i);
+        }
+        let mut wins: Vec<Win> = vec![];
+        let mut active = None;
+        for (i, w) in s.wins.iter().enumerate() {
+            let map = |id: u64| to.get(&id).copied();
+            let Some(root) = remap(&w.root, &map) else { continue };
+            let focus = map(w.focus).filter(|f| root.has(*f)).unwrap_or_else(|| root.first());
+            if i == s.active {
+                active = Some(focus);
+            }
+            wins.push(Win { id: focus, root, focus, big: w.big.and_then(map), fit: w.fit });
+        }
+        let placed = |id: u64| to.values().any(|x| *x == id);
+        for w in &self.wins {
+            if let Some(root) = remap(&w.root, &|id| (!placed(id)).then_some(id)) {
+                let focus = if root.has(w.focus) { w.focus } else { root.first() };
+                wins.push(Win { id: w.id, big: w.big.filter(|b| root.has(*b)), fit: w.fit, focus, root });
+            }
+        }
+        for t in &self.tabs {
+            if !wins.iter().any(|w| w.root.has(t.id)) {
+                wins.push(Win::one(t.id));
+            }
+        }
+        // Il numero della finestra è solo suo.
+        for (i, w) in wins.iter_mut().enumerate() {
+            w.id = self.next + 1 + i as u64;
+        }
+        self.next += wins.len() as u64;
+        self.wins = wins;
+        let here = was.filter(|w| stay || !w.1).map(|w| w.0);
+        if let Some(i) = here.or(active).and_then(|id| self.index(id)) {
+            self.go(i);
+        }
+        self.preferring = prefs;
+    }
+
+    /// Scrive ciò che è cambiato, senza fretta.
+    pub(super) fn remember(&mut self, ctx: &Context) {
+        self.refill();
+        let Some(k) = &self.keep else { return };
+        let mut soon: Option<Duration> = None;
+        let mut wait = |d: Duration| soon = Some(soon.map_or(d, |s| s.min(d)));
+        for t in &mut self.tabs {
+            let Page::Term(t) = &mut t.page else { continue };
+            // La shell ha finito di pulire: sparisce anche ciò che aveva solo fatto scorrere via.
+            if let Some(at) = t.wipe {
+                let left = at.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    t.wipe = None;
+                    t.v.clear_history(&t.s);
+                } else {
+                    wait(left);
+                }
+            }
+            if t.s.shared.take_wiped()
+                && let Some(l) = &mut t.log
+            {
+                k.forget(Some(l));
+                l.sealed = false;
+            }
+            if let Some(l) = t.log.as_ref().filter(|_| self.set.recall && t.s.shared.touched())
+                && t.s.shared.fresh()
+            {
+                let left = REST.saturating_sub(t.kept.elapsed());
+                if left.is_zero() {
+                    t.s.shared.read();
+                    t.kept = Instant::now();
+                    k.save(&t.s.screen, l);
+                } else {
+                    wait(left);
+                }
+            }
+        }
+        if self.set.reopen && self.waiting.is_none() {
+            let look = format!("{:?}{:?}{}", self.wins.iter().map(|w| (&w.root, w.focus, w.big)).collect::<Vec<_>>(), self.tabs.iter().map(|t| (t.id, matches!(t.page, Page::Term(_)))).collect::<Vec<_>>(), self.active);
+            if look != self.look.0 {
+                self.look = (look, Some(Instant::now()));
+            }
+            if let Some(since) = self.look.1 {
+                let left = Duration::from_millis(1500).saturating_sub(since.elapsed());
+                if left.is_zero() {
+                    self.look.1 = None;
+                    k.save_tabs(&self.saved());
+                } else {
+                    wait(left);
+                }
+            }
+        }
+        if let Some(d) = soon {
+            ctx.request_repaint_after(d);
+        }
+    }
+
+    /// Una scheda che si chiude: il suo testo resta per la prossima volta.
+    pub(super) fn retire(&self, t: &super::Term) {
+        if let (Some(k), Some(l)) = (&self.keep, &t.log)
+            && self.set.recall
+            && t.s.shared.touched()
+        {
+            // Chiusa subito dopo `clear`: quello che c'era prima se ne va lo stesso.
+            if t.wipe.is_some() {
+                k.forget(Some(l));
+                t.v.clear_history(&t.s);
+            }
+            keep::uncover(&t.s.screen);
+            k.save(&t.s.screen, l);
+        }
+    }
+
+    /// Prima di uscire. Dopo, un'altra finestra può prendere il posto di questa.
+    pub(super) fn settle_memory(&mut self) {
+        for t in &self.tabs {
+            if let Page::Term(t) = &t.page {
+                self.retire(t);
+            }
+        }
+        if let Some(k) = &self.keep {
+            if self.set.reopen && self.waiting.is_none() {
+                k.save_tabs(&self.saved());
+            }
+            k.flush();
+        }
+        self.keep = None;
+    }
+}

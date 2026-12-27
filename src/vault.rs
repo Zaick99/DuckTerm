@@ -34,6 +34,7 @@ use crate::model::Profile;
 const KEY_MAGIC: &[u8; 8] = b"DUCKKEY1";
 const VAULT_MAGIC: &[u8; 8] = b"DUCKVLT1";
 const HISTORY_MAGIC: &[u8; 8] = b"DUCKHIS1";
+const CONSOLE_MAGIC: &[u8; 8] = b"DUCKCON1";
 const EK_LEN: usize = 1568;
 const CT_LEN: usize = 1568;
 const SEEDS: usize = 64 + 32;
@@ -54,6 +55,9 @@ pub struct Contents {
     pub profiles: Vec<Profile>,
     /// L'icona scelta per un gruppo: nome del gruppo, nome dell'icona.
     pub groups: std::collections::BTreeMap<String, String>,
+    /// I gruppi chiusi nell'elenco delle connessioni.
+    #[serde(default)]
+    pub folded: std::collections::BTreeSet<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -103,18 +107,83 @@ impl Identity {
 
     /// Impronta della parte pubblica: dice a quale chiave appartiene un `vault.duck`.
     fn id(&self) -> [u8; 32] {
-        let mut h = Sha512::new();
-        h.update(b"DuckTerm identity v1");
-        h.update(self.ek().to_bytes());
-        h.update(PublicKey::from(&self.x).as_bytes());
-        h.finalize()[..32].try_into().expect("32 byte")
+        whose(self.ek(), &PublicKey::from(&self.x))
     }
+}
+
+/// La sola parte pubblica dell'identità: chi ce l'ha può chiudere qualcosa, non aprirla.
+pub struct Lid {
+    ek: Ek,
+    x: PublicKey,
+    id: [u8; 32],
+}
+
+impl Lid {
+    fn of(i: &Identity) -> Self {
+        Self { ek: i.ek().clone(), x: PublicKey::from(&i.x), id: i.id() }
+    }
+
+    /// Quella dell'ultima cassaforte aperta qui.
+    pub fn load(dir: &Path) -> Option<Self> {
+        let raw = std::fs::read(dir.join("public.duck")).ok().filter(|r| r.len() == EK_LEN + 32)?;
+        let ek = Ek::new((&raw[..EK_LEN]).try_into().ok()?).ok()?;
+        let x: [u8; 32] = raw[EK_LEN..].try_into().ok()?;
+        let x = PublicKey::from(x);
+        // Il file delle connessioni dice di chi è: una chiave d'altri non serve.
+        let id = whose(&ek, &x);
+        let vault = std::fs::read(vault_path(dir)).ok()?;
+        (vault.get(8..40)? == id).then_some(Self { ek, x, id })
+    }
+
+    pub fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, Error> {
+        encrypt_as(CONSOLE_MAGIC, self, plain)
+    }
+}
+
+fn whose(ek: &Ek, x: &PublicKey) -> [u8; 32] {
+    let mut h = Sha512::new();
+    h.update(b"DuckTerm identity v1");
+    h.update(ek.to_bytes());
+    h.update(x.as_bytes());
+    h.finalize()[..32].try_into().expect("32 byte")
 }
 
 pub struct Vault {
     dir: PathBuf,
     identity: Identity,
     pub data: Contents,
+    /// Il file e il suo contenuto all'ultima lettura o scrittura: se è cambiato, un'altra finestra
+    /// ha salvato qualcosa.
+    base: (u64, Contents),
+}
+
+fn mark(raw: &[u8]) -> u64 {
+    use std::hash::{BuildHasher, RandomState};
+    static S: std::sync::OnceLock<RandomState> = std::sync::OnceLock::new();
+    S.get_or_init(RandomState::new).hash_one(raw)
+}
+
+/// Le modifiche fatte qui, sopra a quelle fatte altrove dopo `base`.
+fn merge(base: &Contents, mine: &Contents, other: Contents) -> Contents {
+    let named = |c: &Contents, n: &str| c.profiles.iter().find(|p| p.name == n).cloned();
+    let mut out = other;
+    for p in &mine.profiles {
+        if named(base, &p.name).as_ref() != Some(p) {
+            out.profiles.retain(|x| x.name != p.name);
+            out.profiles.push(p.clone());
+        }
+    }
+    out.profiles.retain(|x| named(base, &x.name).is_none() || named(mine, &x.name).is_some());
+    out.profiles.sort_by_key(|p| p.name.to_lowercase());
+    for k in base.groups.keys().chain(mine.groups.keys()) {
+        match mine.groups.get(k) {
+            v if v == base.groups.get(k) => {}
+            Some(v) => drop(out.groups.insert(k.clone(), v.clone())),
+            None => drop(out.groups.remove(k)),
+        }
+    }
+    out.folded.clone_from(&mine.folded);
+    out
 }
 
 fn key_path(dir: &Path) -> PathBuf {
@@ -195,10 +264,11 @@ impl Vault {
         if Self::exists(dir) {
             return Err(Error::Io(tr("La cassaforte esiste già").into()));
         }
-        let v = Vault {
+        let mut v = Vault {
             dir: dir.into(),
             identity: Identity::from_seeds(Zeroizing::new(random::<SEEDS>()?)),
             data: Contents::default(),
+            base: Default::default(),
         };
         v.write_key(password)?;
         v.save()?;
@@ -222,27 +292,56 @@ impl Vault {
         let mut seeds = Zeroizing::new([0u8; SEEDS]);
         seeds.copy_from_slice(&plain);
         let identity = Identity::from_seeds(seeds);
+        let mut seen = 0;
         let data = match std::fs::read(vault_path(dir)) {
-            Ok(raw) => decrypt(&identity, &raw)?,
+            Ok(raw) => {
+                seen = mark(&raw);
+                decrypt(&identity, &raw)?
+            }
             // Creazione interrotta fra i due file: l'identità c'è, le connessioni non ancora.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Contents::default(),
             Err(e) => return Err(e.into()),
         };
-        Ok(Vault { dir: dir.into(), identity, data })
+        Ok(Vault { dir: dir.into(), identity, base: (seen, data.clone()), data })
     }
 
-    pub fn save(&self) -> Result<(), Error> {
-        write_atomic(&vault_path(&self.dir), &encrypt(&self.identity, &self.data)?)?;
+    pub fn save(&mut self) -> Result<(), Error> {
+        // Due finestre che salvano insieme aspettano il loro turno.
+        let turn = std::fs::File::create(self.dir.join("vault.lock"));
+        let _turn = turn.as_ref().is_ok_and(|f| f.lock().is_ok());
+        if let Ok(raw) = std::fs::read(vault_path(&self.dir))
+            && self.base.0 != 0
+            && mark(&raw) != self.base.0
+        {
+            self.data = merge(&self.base.1, &self.data, decrypt(&self.identity, &raw)?);
+        }
+        let raw = encrypt(&self.identity, &self.data)?;
+        write_atomic(&vault_path(&self.dir), &raw)?;
+        self.base = (mark(&raw), self.data.clone());
         Ok(())
     }
 
     /// I comandi ricordati, chiusi con la stessa chiave delle connessioni.
     pub fn save_history(&self, plain: &[u8]) -> Result<(), Error> {
-        write_atomic(&self.dir.join("history.duck"), &encrypt_as(HISTORY_MAGIC, &self.identity, plain)?)?;
+        write_atomic(&self.dir.join("history.duck"), &encrypt_as(HISTORY_MAGIC, &Lid::of(&self.identity), plain)?)?;
         Ok(())
     }
 
     /// Persa o illeggibile, la storia ricomincia: non deve impedire di aprire la cassaforte.
+    /// La parte pubblica, lasciata anche su disco per chi scrive a cassaforte chiusa.
+    pub fn lid(&self) -> Lid {
+        let l = Lid::of(&self.identity);
+        let raw = [l.ek.to_bytes().as_slice(), l.x.as_bytes()].concat();
+        if std::fs::read(self.dir.join("public.duck")).ok().as_ref() != Some(&raw) {
+            let _ = write_atomic(&self.dir.join("public.duck"), &raw);
+        }
+        l
+    }
+
+    pub fn unseal(&self, raw: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+        decrypt_as(CONSOLE_MAGIC, "console", &self.identity, raw).ok()
+    }
+
     pub fn load_history(&self) -> Option<Zeroizing<Vec<u8>>> {
         let raw = std::fs::read(self.dir.join("history.duck")).ok()?;
         decrypt_as(HISTORY_MAGIC, "history.duck", &self.identity, &raw).ok()
@@ -272,23 +371,22 @@ impl Vault {
 
 fn encrypt(to: &Identity, data: &Contents) -> Result<Vec<u8>, Error> {
     let plain = Zeroizing::new(serde_json::to_vec(data).map_err(|e| Error::Io(e.to_string()))?);
-    encrypt_as(VAULT_MAGIC, to, &plain)
+    encrypt_as(VAULT_MAGIC, &Lid::of(to), &plain)
 }
 
 /// `magic` è autenticato: un file non può passare per un altro.
-fn encrypt_as(magic: &[u8; 8], to: &Identity, plain: &[u8]) -> Result<Vec<u8>, Error> {
-    let id = to.id();
+fn encrypt_as(magic: &[u8; 8], to: &Lid, plain: &[u8]) -> Result<Vec<u8>, Error> {
     let m = Zeroizing::new(random::<32>()?);
-    let (ct, ss_kem) = to.ek().encapsulate_deterministic(&(*m).into());
+    let (ct, ss_kem) = to.ek.encapsulate_deterministic(&(*m).into());
     let eph = StaticSecret::from(random::<32>()?);
     let eph_pub = PublicKey::from(&eph);
-    let ss_x = eph.diffie_hellman(&PublicKey::from(&to.x));
-    let key = combine(&ss_kem, ss_x.as_bytes(), &ct, eph_pub.as_bytes(), &id);
+    let ss_x = eph.diffie_hellman(&to.x);
+    let key = combine(&ss_kem, ss_x.as_bytes(), &ct, eph_pub.as_bytes(), &to.id);
 
     let nonce = random::<24>()?;
     let mut out = Vec::with_capacity(8 + 32 + CT_LEN + 32 + 24 + plain.len() + TAG);
     out.extend_from_slice(magic);
-    out.extend_from_slice(&id);
+    out.extend_from_slice(&to.id);
     out.extend_from_slice(&ct);
     out.extend_from_slice(eph_pub.as_bytes());
     let body = seal(&key, &nonce, &out, plain);
@@ -355,9 +453,39 @@ mod tests {
     }
 
     #[test]
+    fn closed_with_the_lid_opened_with_the_vault() {
+        let d = dir("lid");
+        let v = Vault::create(&d, "a").unwrap();
+        assert!(Lid::load(&d).is_none());
+        v.lid();
+        let raw = Lid::load(&d).unwrap().seal(b"ls -l").unwrap();
+        assert_eq!(v.unseal(&raw).unwrap().as_slice(), b"ls -l");
+        assert!(Vault::create(&dir("lid2"), "a").unwrap().unseal(&raw).is_none());
+    }
+
+    #[test]
+    fn two_windows_keep_both_changes() {
+        let d = dir("due");
+        let named = |n: &str| Profile { name: n.into(), ..sample() };
+        let mut a = Vault::create(&d, "x").unwrap();
+        a.data.profiles.extend([named("tolta"), named("cambiata")]);
+        a.save().unwrap();
+        let mut b = Vault::unlock(&d, "x").unwrap();
+        a.data.profiles.push(named("di a"));
+        a.data.profiles.iter_mut().find(|p| p.name == "cambiata").unwrap().port = 2222;
+        a.save().unwrap();
+        b.data.profiles.retain(|p| p.name != "tolta");
+        b.data.profiles.push(named("di b"));
+        b.save().unwrap();
+        let names: Vec<_> = b.data.profiles.iter().map(|p| (p.name.as_str(), p.port)).collect();
+        assert_eq!(names, [("cambiata", 2222), ("di a", 22), ("di b", 22)]);
+        assert!(Vault::unlock(&d, "x").unwrap().data == b.data);
+    }
+
+    #[test]
     fn every_save_uses_a_new_key() {
         let d = dir("fresh");
-        let v = Vault::create(&d, "a").unwrap();
+        let mut v = Vault::create(&d, "a").unwrap();
         let a = std::fs::read(d.join("vault.duck")).unwrap();
         v.save().unwrap();
         let b = std::fs::read(d.join("vault.duck")).unwrap();

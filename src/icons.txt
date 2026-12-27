@@ -185,6 +185,8 @@ qemu|QEMU|FF6600
 virtualbox|VirtualBox|2F61B4
 hyperv|Hyper-V|0078D4
 nutanix|Nutanix|024DA1
+talos|Talos|FF7300
+longhorn|Longhorn|5F224B
 openstack|OpenStack|ED1944
 apachecloudstack|Apache CloudStack|2AA5DC
 docker|Docker|6172FF
@@ -233,8 +235,19 @@ vercel|Vercel|000000
 truenas|TrueNAS|0095D5
 synology|Synology|B5B5B6
 qnap|QNAP|0C2E82
+asustor|Asustor|
+terramaster|Terramaster|FEFEFE
+ugreen|UGREEN|
 unraid|Unraid|F15A2C
 openmediavault|openmediavault|5DACDF
+casaos|CasaOS|
+umbrel|umbrelOS|
+xigmanas|XigmaNAS|
+rockstor|Rockstor|
+freenas|FreeNAS|343434
+western-digital|Western Digital|
+wd-mycloud|WD My Cloud|
+seagate|Seagate|6EBE49
 netapp|NetApp|0067C5
 ceph|Ceph|EF5C55
 rook|Rook|2AC6EA
@@ -299,12 +312,49 @@ zsh|Zsh|F15A24
 vim|Vim|019733
 arduino|Arduino|00878F
 espressif|Espressif|E7352C
-nvidia|NVIDIA|76B900
+@Intelligenza artificiale
 ollama|Ollama|000000
 openai|OpenAI|000000
 anthropic|Anthropic|191919
+claude|Claude|D97757
+hermes-agent-alt|Hermes|000000
+googlegemini|Google Gemini|8E75B2
+mistralai|Mistral AI|FA520F
 huggingface|Hugging Face|FFD21E
+nvidia|NVIDIA|76B900
+open-webui|Open WebUI|
+librechat|LibreChat|
+localai|LocalAI|
+vllm|vLLM|30A2FF
+lmstudio|LM Studio|000000
+invoke-ai|InvokeAI|EBFE13
+jan|Jan|
+flowise|Flowise|
+langchain|LangChain|7FC8FF
+langgraph|LangGraph|7FC8FF
+crewai|CrewAI|FF5A50
+modelcontextprotocol|Model Context Protocol|000000
+openrouter|OpenRouter|94A3B8
+perplexity|Perplexity|1FB8CD
+deepseek|DeepSeek|5786FE
+qwen|QWen|6950EF
+grok|Grok|000000
+kimi-ai|Kimi|
+meta|Meta|0467DF
+githubcopilot|GitHub Copilot|000000
+cursor|Cursor|000000
+windsurf|Windsurf|0B100F
+openclaw|OpenClaw|
+opencode|OpenCode|000000
+qdrant|Qdrant|DC244C
+milvus|Milvus|00A1EA
+chroma|Chroma|
 jupyter|Jupyter|F37626
+pytorch|PyTorch|EE4C2C
+tensorflow|TensorFlow|FF6F00
+keras|Keras|D00000
+mlflow|MLflow|0194E2
+ray|Ray|028CF0
 @Web
 nginx|NGINX|009639
 nginxproxymanager|Nginx Proxy Manager|F15833
@@ -439,6 +489,21 @@ immich|Immich|4250AF
 @Generiche
 server|Server|FF9F2E
 server-cog|Server gestito|FF9F2E
+cluster|Cluster|FF9F2E
+nodes|Cluster di server|FF9F2E
+hypervisor|Hypervisor|FF9F2E
+vm|Macchina virtuale|FF9F2E
+container|Container|FF9F2E
+boxes|Nodi|FF9F2E
+layers|Stack|FF9F2E
+rack|Armadio rack|FF9F2E
+server-nas|NAS|FF9F2E
+nas-2|NAS a due dischi|FF9F2E
+nas-4|NAS a quattro dischi|FF9F2E
+san|Storage SAN|FF9F2E
+balancer|Bilanciatore|FF9F2E
+database-backup|Backup|FF9F2E
+brain-circuit|Modello IA|FF9F2E
 hard-drive|Disco|FF9F2E
 database|Database|FF9F2E
 router|Router|FF9F2E

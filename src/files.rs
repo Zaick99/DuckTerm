@@ -1,0 +1,1257 @@
+//! I file di una macchina collegata in SSH: sfogliarli, spostarli e copiarli, da e verso questo
+//! computer o direttamente da una macchina all'altra.
+//!
+//! Tutto passa dalla connessione già aperta, su un canale suo: non si chiede un'altra password.
+
+use std::collections::{HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use russh::ChannelMsg;
+use russh::client::Handle;
+use russh_sftp::client::error::Error;
+use russh_sftp::client::rawsession::PendingWrite;
+use russh_sftp::client::{Config, RawSftpSession};
+use russh_sftp::protocol::{Data, FileAttributes, OpenFlags, SftpHandle, StatusCode};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{Notify, OnceCell, watch};
+use tokio::task::{JoinHandle, JoinSet};
+
+use crate::lang::tr;
+use crate::session::{runtime, ssh::Client};
+use crate::term::{Shared, lock};
+use crate::tf;
+
+/// Quante richieste viaggiano insieme: con una alla volta la velocità la decide la distanza.
+const WINDOW: usize = 64;
+
+/// Quale cartella è quella della shell: SFTP non lo sa, il sistema sì. La shell è la figlia dello
+/// stesso `sshd` che sta su un terminale.
+const WHERE: &str = "exec sh -c '\
+for f in $(grep -l \"^PPid:[[:space:]]*$PPID\\$\" /proc/[0-9]*/status 2>/dev/null); do \
+d=${f%/status}; case $(readlink $d/fd/0) in /dev/pts/*|/dev/tty*) readlink $d/cwd && exit;; esac; done; \
+for i in $(pgrep -P $PPID 2>/dev/null); do [ $i = $$ ] || lsof -a -p $i -d cwd -Fn 2>/dev/null | sed -n s/^n//p; done'";
+
+struct Sftp {
+    raw: RawSftpSession,
+    read: u32,
+    write: usize,
+    /// Il server sa sostituire un file in un colpo solo.
+    posix: bool,
+    /// Non risponde più: al prossimo uso si apre un canale nuovo.
+    lost: AtomicBool,
+}
+
+impl Sftp {
+    fn why(&self, e: Error) -> String {
+        if !matches!(e, Error::Status(_) | Error::Limited(_)) {
+            self.lost.store(true, Ordering::Relaxed);
+        }
+        explain(e)
+    }
+    fn lost(&self) -> bool {
+        self.lost.load(Ordering::Relaxed)
+    }
+}
+
+type Res<T> = Result<T, String>;
+
+fn explain(e: Error) -> String {
+    match e {
+        Error::Status(s) => match s.status_code {
+            StatusCode::NoSuchFile => tr("non esiste").into(),
+            StatusCode::PermissionDenied => tr("permesso negato").into(),
+            c if s.error_message.is_empty() => c.to_string(),
+            _ => clean(&s.error_message),
+        },
+        Error::Timeout => tr("il server non risponde").into(),
+        e => clean(&e.to_string()),
+    }
+}
+
+/// Un testo del server da mostrare: su una riga, senza caratteri di controllo.
+fn clean(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).take(200).collect()
+}
+
+fn missing(e: &Error) -> bool {
+    matches!(e, Error::Status(s) if s.status_code == StatusCode::NoSuchFile)
+}
+
+fn eof(e: &Error) -> bool {
+    matches!(e, Error::Status(s) if s.status_code == StatusCode::Eof)
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Entry {
+    pub name: String,
+    pub dir: bool,
+    pub link: bool,
+    pub size: u64,
+    /// Né file, né cartella: aprire una FIFO o un dispositivo può non finire mai.
+    odd: bool,
+    mode: Option<u32>,
+    mtime: Option<u32>,
+}
+
+/// I file della macchina all'altro capo di una sessione. Il canale si apre al primo uso.
+pub struct Remote {
+    h: Arc<Handle<Client>>,
+    sftp: tokio::sync::Mutex<Option<Arc<Sftp>>>,
+    /// Di quale macchina si tratta, per ritrovarci i pezzi lasciati a metà.
+    key: String,
+}
+
+impl Remote {
+    pub(crate) fn new(h: Arc<Handle<Client>>, key: String) -> Self {
+        Self { h, sftp: Default::default(), key }
+    }
+
+    async fn sftp(&self) -> Res<Arc<Sftp>> {
+        let mut slot = self.sftp.lock().await;
+        if let Some(s) = slot.as_ref().filter(|s| !s.lost()) {
+            return Ok(s.clone());
+        }
+        *slot = None;
+        let no = |_| tr("Questa macchina non offre SFTP").to_string();
+        let ch = self.h.channel_open_session().await.map_err(no)?;
+        ch.request_subsystem(true, "sftp").await.map_err(no)?;
+        let raw = RawSftpSession::new_with_config(ch.into_stream(), Config { request_timeout_secs: 30, ..Default::default() });
+        let v = raw.init().await.map_err(|_| tr("Questa macchina non offre SFTP").to_string())?;
+        // Senza limiti dichiarati vale quello che ogni server deve accettare.
+        let (mut read, mut write) = (32 * 1024, 32 * 1024);
+        if v.extensions.contains_key("limits@openssh.com")
+            && let Ok(l) = raw.limits().await
+        {
+            let most = |n: u64| if n == 0 { 32 * 1024 } else { n.min(64 * 1024) };
+            (read, write) = (most(l.max_read_len) as u32, most(l.max_write_len) as usize);
+        }
+        let posix = v.extensions.contains_key("posix-rename@openssh.com");
+        let s = Arc::new(Sftp { raw, read, write, posix, lost: AtomicBool::new(false) });
+        *slot = Some(s.clone());
+        Ok(s)
+    }
+
+    /// Un canale che risponde davvero: quello di prima, o uno nuovo se è morto.
+    async fn awake(&self) -> Res<Arc<Sftp>> {
+        let s = self.sftp().await?;
+        match real(&s, ".").await {
+            Err(_) if s.lost() => self.sftp().await,
+            _ => Ok(s),
+        }
+    }
+
+    /// Toglie i pezzi rimasti da una copia interrotta con la connessione o con l'app. Se uno sta
+    /// ancora crescendo lo sta scrivendo un'altra finestra, e non si tocca.
+    pub(crate) async fn sweep(&self) {
+        let old: Vec<String> = crate::store::pieces(&self.key).into_iter().filter(|p| leaf(p).starts_with(PIECE) && !lock(&LIVE).contains(p)).collect();
+        if old.is_empty() {
+            return;
+        }
+        let Ok(s) = self.sftp().await else { return };
+        let state = async |p: &String| match s.raw.lstat(p.clone()).await {
+            Ok(a) => Some(Some((a.attrs.size, a.attrs.mtime))),
+            Err(e) if missing(&e) => Some(None),
+            Err(_) => None,
+        };
+        let mut was = vec![];
+        for p in &old {
+            was.push(state(p).await);
+        }
+        if was.iter().any(|w| matches!(w, Some(Some(_)))) {
+            tokio::time::sleep(Duration::from_secs(if cfg!(debug_assertions) { 1 } else { 20 })).await;
+        }
+        for (p, was) in old.iter().zip(was) {
+            let gone = match was {
+                Some(None) => true,
+                Some(Some(_)) if state(p).await == was => s.raw.remove(p.clone()).await.is_ok(),
+                _ => false,
+            };
+            if gone {
+                crate::store::piece(&self.key, p, false);
+            }
+        }
+    }
+
+    /// La cartella della shell e quella personale.
+    pub(crate) async fn places(&self) -> Option<(String, String)> {
+        let cwd = self.cwd().await.ok()?;
+        Some((cwd, real(&*self.sftp().await.ok()?, ".").await.ok()?))
+    }
+
+    pub(crate) async fn names(&self, dir: &str) -> Option<Vec<String>> {
+        Some(list(&self.sftp().await.ok()?, dir).await.ok()?.into_iter().map(|e| e.name).collect())
+    }
+
+    pub(crate) async fn exists(&self, path: &str) -> bool {
+        match self.sftp().await {
+            Ok(s) => s.raw.lstat(path).await.is_ok(),
+            Err(_) => false,
+        }
+    }
+
+    async fn cwd(&self) -> Res<String> {
+        // Prima SFTP: un apparato che non lo offre non deve ricevere un comando da eseguire.
+        let s = self.sftp().await?;
+        if let Ok(Some(d)) = tokio::time::timeout(Duration::from_secs(4), self.ask_shell()).await {
+            return Ok(d);
+        }
+        real(&s, ".").await
+    }
+
+    async fn ask_shell(&self) -> Option<String> {
+        let mut ch = self.h.channel_open_session().await.ok()?;
+        ch.exec(true, WHERE).await.ok()?;
+        let mut out = vec![];
+        while let Some(m) = ch.wait().await {
+            match m {
+                ChannelMsg::Data { data } if out.len() < 64 * 1024 => out.extend_from_slice(&data),
+                ChannelMsg::Close => break,
+                _ => {}
+            }
+        }
+        let text = String::from_utf8(out).ok()?;
+        text.lines().next().filter(|l| l.starts_with('/') && !l.ends_with(" (deleted)")).map(Into::into)
+    }
+}
+
+async fn real(s: &Sftp, path: &str) -> Res<String> {
+    let n = s.raw.realpath(path).await.map_err(|e| format!("{path}: {}", s.why(e)))?;
+    n.files.first().map(|f| f.filename.to_string()).ok_or_else(|| format!("{path}: {}", tr("non esiste")))
+}
+
+async fn list(s: &Arc<Sftp>, dir: &str) -> Res<Vec<Entry>> {
+    let bad = |e| format!("{dir}: {}", s.why(e));
+    let h = s.raw.opendir(dir).await.map_err(bad)?.handle;
+    let mut out = vec![];
+    let end = loop {
+        match s.raw.readdir(h.clone()).await {
+            Ok(n) if n.files.is_empty() => break Ok(()),
+            Ok(n) => out.extend(n.files.into_iter().filter_map(|f| {
+                let name = f.filename.to_string();
+                // Il nome arriva dal server: non deve poter uscire dalla sua cartella.
+                let sane = !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\0']);
+                sane.then(|| {
+                    let t = f.attrs.file_type();
+                    Entry { name, dir: t.is_dir(), link: t.is_symlink(), odd: f.attrs.permissions.is_some() && t.is_other(), size: f.attrs.size.unwrap_or(0), mode: f.attrs.permissions, mtime: f.attrs.mtime }
+                })
+            })),
+            Err(e) if eof(&e) => break Ok(()),
+            Err(e) => break Err(bad(e)),
+        }
+    };
+    let _ = s.raw.close(h).await;
+    end?;
+    // Un collegamento può portare a una cartella: si chiede, molte domande insieme.
+    let links: Vec<usize> = (0..out.len()).filter(|i| out[*i].link).collect();
+    for some in links.chunks(WINDOW) {
+        let mut asks = JoinSet::new();
+        for &i in some {
+            let (s, path) = (s.clone(), join(dir, &out[i].name));
+            asks.spawn(async move { (i, s.raw.stat(path).await) });
+        }
+        while let Some(Ok((i, r))) = asks.join_next().await {
+            if let Ok(a) = r {
+                let t = a.attrs.file_type();
+                (out[i].dir, out[i].odd, out[i].size) = (t.is_dir(), a.attrs.permissions.is_some() && t.is_other(), a.attrs.size.unwrap_or(0));
+            }
+        }
+    }
+    out.sort_by_cached_key(|e| (!e.dir, e.name.to_lowercase()));
+    Ok(out)
+}
+
+pub fn join(dir: &str, name: &str) -> String {
+    format!("{}/{name}", dir.trim_end_matches('/'))
+}
+
+/// La cartella che contiene `path`.
+pub fn parent(path: &str) -> &str {
+    match path.trim_end_matches('/').rfind('/') {
+        Some(0) | None => "/",
+        Some(i) => &path[..i],
+    }
+}
+
+/// Un percorso remoto parte sempre dalla radice: uno vuoto è una cartella non ancora letta.
+fn rooted(path: &str) -> Res<()> {
+    if path.starts_with('/') { Ok(()) } else { Err(format!("«{path}»: {}", tr("non esiste"))) }
+}
+
+pub fn leaf(path: &str) -> &str {
+    path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
+}
+
+// ---- sfogliare ----
+
+#[derive(Default)]
+pub struct Shelf {
+    pub path: String,
+    pub list: Arc<Vec<Entry>>,
+    pub error: Option<String>,
+    pub busy: bool,
+    /// Quante volte l'elenco è cambiato: chi lo mostra sa quando rifare i suoi conti.
+    pub turn: u64,
+    /// La richiesta più recente: una risposta in ritardo non sostituisce quella dopo.
+    last: u64,
+}
+
+/// Una cartella remota aperta. Ogni operazione torna subito; l'esito si vede in `shelf`.
+#[derive(Clone)]
+pub struct Browser {
+    pub remote: Arc<Remote>,
+    shared: Arc<Shared>,
+    shelf: Arc<Mutex<Shelf>>,
+}
+
+impl Browser {
+    pub fn new(remote: Arc<Remote>, shared: Arc<Shared>) -> Self {
+        Self { remote, shared, shelf: Arc::default() }
+    }
+
+    pub fn shelf<R>(&self, f: impl FnOnce(&Shelf) -> R) -> R {
+        f(&lock(&self.shelf))
+    }
+
+    /// Fa qualcosa e poi rilegge la cartella. `None`: quella della shell.
+    fn act<F>(&self, to: Option<String>, work: impl FnOnce(Arc<Sftp>) -> F + Send + 'static)
+    where
+        F: Future<Output = Res<()>> + Send,
+    {
+        let me = self.clone();
+        let turn = {
+            let mut s = lock(&self.shelf);
+            s.last += 1;
+            s.busy = true;
+            s.last
+        };
+        runtime().spawn(async move {
+            let r = async {
+                let spot = async || match &to {
+                    Some(p) => {
+                        let s = me.remote.sftp().await?;
+                        let p = real(&s, p).await.map_err(|e| (e, s.lost()));
+                        Ok::<_, String>((s, p))
+                    }
+                    None => {
+                        let p = me.remote.cwd().await?;
+                        Ok((me.remote.sftp().await?, Ok(p)))
+                    }
+                };
+                // Un canale morto si riapre e si riprova, una volta.
+                let (s, path) = match spot().await? {
+                    (_, Err((_, true))) => spot().await?,
+                    x => x,
+                };
+                let path = path.map_err(|e| e.0)?;
+                let done = work(s.clone()).await;
+                let l = match list(&s, &path).await {
+                    Err(_) if s.lost() => list(&me.remote.sftp().await?, &path).await?,
+                    l => l?,
+                };
+                Ok::<_, String>((path, l, done.err()))
+            }
+            .await;
+            {
+                let mut s = lock(&me.shelf);
+                if s.last != turn {
+                    return;
+                }
+                s.busy = false;
+                match r {
+                    Ok((path, l, e)) => {
+                        (s.path, s.list, s.error) = (path, Arc::new(l), e);
+                        s.turn += 1;
+                    }
+                    Err(e) => s.error = Some(e),
+                }
+            }
+            me.shared.notify();
+        });
+    }
+
+    pub fn go(&self, to: Option<String>) {
+        self.act(to, |_| async { Ok(()) });
+    }
+
+    pub fn refresh(&self) {
+        self.go(self.here());
+    }
+
+    fn here(&self) -> Option<String> {
+        self.shelf(|s| s.path.clone()).starts_with('/').then(|| self.shelf(|s| s.path.clone()))
+    }
+
+    pub fn mkdir(&self, path: String) {
+        self.act(self.here(), |s| async move {
+            rooted(&path)?;
+            s.raw.mkdir(path.clone(), FileAttributes::empty()).await.map(drop).map_err(|e| format!("{path}: {}", s.why(e)))
+        });
+    }
+
+    /// Sposta o rinomina. Un nome già preso è un errore, non una sostituzione: non tutti i server
+    /// lo rifiutano da soli.
+    pub fn rename(&self, pairs: Vec<(String, String)>) {
+        self.act(self.here(), |s| async move {
+            for (a, b) in pairs {
+                rooted(&a)?;
+                rooted(&b)?;
+                // Dove maiuscole e minuscole si equivalgono, `readme` c'è già: è lui.
+                if a.to_lowercase() != b.to_lowercase() && s.raw.lstat(b.clone()).await.is_ok() {
+                    return Err(tf!("{}: c'è già", b));
+                }
+                s.raw.rename(a.clone(), b).await.map_err(|e| format!("{a}: {}", s.why(e)))?;
+            }
+            Ok(())
+        });
+    }
+
+    /// Le cartelle con tutto il contenuto; i collegamenti si tolgono senza seguirli. `dir` è quella
+    /// in cui si è scelto: intanto se ne può essere aperta un'altra.
+    pub fn remove(&self, dir: String, entries: Vec<Entry>) {
+        self.act(self.here(), |s| async move {
+            rooted(&dir)?;
+            let mut todo: Vec<(String, bool, bool)> = entries.into_iter().map(|e| (join(&dir, &e.name), e.dir && !e.link, false)).collect();
+            while let Some((path, dir, emptied)) = todo.pop() {
+                let r = if !dir {
+                    s.raw.remove(path.clone()).await
+                } else if emptied {
+                    s.raw.rmdir(path.clone()).await
+                } else {
+                    let inside = list(&s, &path).await?;
+                    todo.push((path.clone(), true, true));
+                    todo.extend(inside.into_iter().map(|e| (join(&path, &e.name), e.dir && !e.link, false)));
+                    continue;
+                };
+                r.map_err(|e| format!("{path}: {}", s.why(e)))?;
+            }
+            Ok(())
+        });
+    }
+}
+
+// ---- copiare ----
+
+/// Un file o una cartella: su questo computer, o su una macchina remota.
+#[derive(Clone)]
+pub enum Spot {
+    Here(PathBuf),
+    There(Arc<Remote>, String),
+}
+
+impl Spot {
+    fn name(&self) -> String {
+        match self {
+            Spot::Here(p) => p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned()),
+            Spot::There(_, p) => leaf(p).to_string(),
+        }
+    }
+}
+
+/// Dove copiare.
+#[derive(Clone)]
+pub enum Dest {
+    Here(PathBuf),
+    /// `None`: la cartella in cui sta la shell.
+    There(Arc<Remote>, Option<String>),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum End {
+    Done,
+    Stopped,
+    Failed(String),
+}
+
+/// Una copia in corso o finita.
+pub struct Move {
+    /// Le copie partite insieme su più macchine hanno lo stesso numero.
+    pub batch: u64,
+    pub label: String,
+    /// Verso una macchina remota, o verso questo computer.
+    pub up: bool,
+    total: AtomicU64,
+    done: AtomicU64,
+    since: Instant,
+    place: Mutex<String>,
+    end: Mutex<Option<(End, Instant)>>,
+    stop: Notify,
+    /// Il file a metà, da togliere se ci si ferma.
+    half: Mutex<Option<Spot>>,
+}
+
+impl Move {
+    pub fn end(&self) -> Option<(End, Instant)> {
+        lock(&self.end).clone()
+    }
+    pub fn stop(&self) {
+        self.stop.notify_one();
+    }
+    pub fn bytes(&self) -> (u64, u64) {
+        (self.done.load(Ordering::Relaxed), self.total.load(Ordering::Relaxed))
+    }
+    /// Byte al secondo, dalla partenza.
+    pub fn speed(&self) -> f64 {
+        let t = self.end().map_or_else(|| self.since.elapsed(), |e| e.1 - self.since);
+        self.bytes().0 as f64 / t.as_secs_f64().max(0.05)
+    }
+    /// La cartella d'arrivo, quando si sa.
+    pub fn place(&self) -> String {
+        lock(&self.place).clone()
+    }
+}
+
+/// La stessa domanda per tutte le copie partite insieme: si risponde una volta, vedendo ciò che
+/// c'è già su ognuna.
+#[derive(Clone)]
+pub struct Answer {
+    vote: Arc<Vote>,
+    who: String,
+}
+
+struct Vote {
+    /// Quante macchine devono ancora guardare cosa c'è.
+    left: watch::Sender<usize>,
+    found: Mutex<Vec<String>>,
+    /// La risposta, e quante delle cose trovate mostrava la domanda.
+    said: OnceCell<(bool, usize)>,
+}
+
+impl Default for Answer {
+    fn default() -> Self {
+        Self::all(vec![String::new()]).remove(0)
+    }
+}
+
+impl Answer {
+    /// Una per macchina, coi loro nomi.
+    pub fn all(who: Vec<String>) -> Vec<Self> {
+        let vote = Arc::new(Vote { left: watch::channel(who.len()).0, found: Mutex::default(), said: OnceCell::new() });
+        who.into_iter().map(|who| Self { vote: vote.clone(), who }).collect()
+    }
+
+    async fn ask(shared: &Shared, text: String) -> bool {
+        shared.ask(tr("Sostituire?"), text, vec![], tr("Sostituisci"), true).await.is_some()
+    }
+
+    async fn replace(self, shared: &Shared, place: &str, taken: &[String], mut seen: Seen) -> bool {
+        if taken.is_empty() {
+            return true;
+        }
+        let names = taken.iter().take(6).cloned().collect::<Vec<_>>().join("\n") + if taken.len() > 6 { "\n…" } else { "" };
+        let place = if self.who.is_empty() { place.to_string() } else { format!("{} · {place}", self.who) };
+        let mine = tf!("In {} ci sono già:\n\n{}", place, names);
+        let v = &self.vote;
+        let n = {
+            let mut f = lock(&v.found);
+            f.push(mine.clone());
+            f.len()
+        };
+        seen.done();
+        // Una macchina lenta non ferma le altre per sempre: se arriva dopo, chiede per sé.
+        let _ = tokio::time::timeout(Duration::from_secs(10), v.left.subscribe().wait_for(|n| *n == 0)).await;
+        let (yes, shown) = *v
+            .said
+            .get_or_init(|| async {
+                let all = lock(&v.found).clone();
+                (Self::ask(shared, all.join("\n\n")).await, all.len())
+            })
+            .await;
+        yes && (n <= shown || Self::ask(shared, mine).await)
+    }
+}
+
+/// Dice alle altre che questa ha guardato, anche se finisce prima per un errore.
+struct Seen(Option<Arc<Vote>>);
+
+impl Seen {
+    fn done(&mut self) {
+        if let Some(v) = self.0.take() {
+            v.left.send_modify(|n| *n -= 1);
+        }
+    }
+}
+
+impl Drop for Seen {
+    fn drop(&mut self) {
+        self.done();
+    }
+}
+
+/// Come comincia il nome di un file non ancora finito.
+const PIECE: &str = ".duck-";
+
+/// I pezzi remoti che questa finestra sta scrivendo.
+static LIVE: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
+
+/// Toglie il file a metà. Se la macchina non risponde se ne prende nota, e si toglie tornandoci.
+async fn tidy(m: &Move) {
+    let half = lock(&m.half).take();
+    match half {
+        Some(Spot::Here(p)) => drop(tokio::fs::remove_file(p).await),
+        Some(Spot::There(r, p)) => {
+            let gone = match r.sftp().await {
+                Ok(s) => match s.raw.remove(p.clone()).await {
+                    Ok(_) => true,
+                    Err(e) => missing(&e),
+                },
+                Err(_) => false,
+            };
+            crate::store::piece(&r.key, &p, !gone);
+            lock(&LIVE).remove(&p);
+        }
+        None => {}
+    }
+}
+
+/// Comincia a copiare. Le domande e lo stato vanno alla sessione di `shared`.
+pub fn copy(shared: &Arc<Shared>, batch: u64, from: Vec<Spot>, to: Dest, answer: Answer) -> Arc<Move> {
+    let label = match from.as_slice() {
+        [one] => one.name(),
+        all => tf!("{} elementi", all.len()),
+    };
+    let m = Arc::new(Move {
+        batch,
+        label,
+        up: matches!(to, Dest::There(..)),
+        total: AtomicU64::new(0),
+        done: AtomicU64::new(0),
+        since: Instant::now(),
+        place: Mutex::default(),
+        end: Mutex::new(None),
+        stop: Notify::new(),
+        half: Mutex::new(None),
+    });
+    shared.moving(m.clone());
+    let (m2, shared) = (m.clone(), shared.clone());
+    runtime().spawn(async move {
+        let end = tokio::select! {
+            r = run(&m2, &shared, from, to, answer) => r.unwrap_or_else(End::Failed),
+            _ = m2.stop.notified() => End::Stopped,
+        };
+        tidy(&m2).await;
+        *lock(&m2.end) = Some((end, Instant::now()));
+        shared.notify();
+    });
+    m
+}
+
+/// Una cosa da copiare, e dove rispetto alla cartella d'arrivo.
+struct Item {
+    from: Spot,
+    rel: Vec<String>,
+    dir: bool,
+    size: u64,
+    mode: Option<u32>,
+    mtime: Option<u32>,
+}
+
+async fn run(m: &Move, shared: &Shared, from: Vec<Spot>, to: Dest, answer: Answer) -> Res<End> {
+    let seen = Seen(Some(answer.vote.clone()));
+    let mut ends: Vec<Arc<Sftp>> = vec![];
+    if let Dest::There(r, _) = &to {
+        ends.push(r.awake().await?);
+    }
+    if let Some(Spot::There(r, _)) = from.first() {
+        ends.push(r.awake().await?);
+    }
+    let to = match to {
+        Dest::Here(p) => Spot::Here(p),
+        Dest::There(r, p) => {
+            let p = match p {
+                Some(p) => p,
+                None => r.cwd().await?,
+            };
+            rooted(&p)?;
+            Spot::There(r, p)
+        }
+    };
+    let place = match &to {
+        Spot::Here(p) => p.display().to_string(),
+        Spot::There(_, p) => p.clone(),
+    };
+    m.place.lock().unwrap_or_else(|e| e.into_inner()).clone_from(&place);
+
+    // Ciò che non si può copiare non ferma il resto: alla fine si dice.
+    let (mut items, mut bad) = (vec![], vec![]);
+    let mut used = HashSet::new();
+    let mut tops = HashSet::new();
+    for f in from {
+        let name = f.name();
+        let one = match &f {
+            Spot::Here(p) => p.display().to_string(),
+            Spot::There(_, p) => p.clone(),
+        };
+        if !tops.insert(one) {
+            continue;
+        }
+        // Due cose con lo stesso nome, prese in cartelle diverse: la seconda si numera.
+        let name = (1..).map(|n| numbered(&name, n)).find(|n| used.insert(same(&to, n))).expect("prima o poi è libero");
+        if let Err(e) = walk(f, name, &mut items, &mut bad).await {
+            bad.push(e);
+        }
+    }
+    m.total.store(items.iter().map(|i| i.size).sum(), Ordering::Relaxed);
+
+    let mut taken = vec![];
+    for i in items.iter().filter(|i| i.rel.len() == 1) {
+        if look(&at(&to, &i.rel)?).await?.is_some() {
+            taken.push(i.rel[0].clone());
+        }
+    }
+    if !answer.replace(shared, &place, &taken, seen).await {
+        return Ok(End::Stopped);
+    }
+
+    let (mut good, mut row) = (0, 0);
+    let mut written = HashSet::new();
+    for i in &mut items {
+        let r = async {
+            if i.dir {
+                return folder(&at(&to, &i.rel)?).await;
+            }
+            // Dentro una cartella due nomi diversi là possono essere lo stesso nome qui.
+            let last = i.rel.pop().unwrap_or_default();
+            let up = i.rel.join("/");
+            let name = (1..).map(|n| numbered(&last, n)).find(|n| written.insert(same(&to, &format!("{up}/{n}")))).expect("prima o poi è libero");
+            i.rel.push(name);
+            one(m, i, at(&to, &i.rel)?).await
+        }
+        .await;
+        match r {
+            Ok(()) => (good, row) = (good + 1, 0),
+            Err(e) => {
+                tidy(m).await;
+                bad.push(e);
+                row += 1;
+                // Se manca la connessione, o il disco è pieno, insistere non serve.
+                if row >= 20 || ends.iter().any(|s| s.lost()) {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(match bad.len() {
+        0 => End::Done,
+        1 if good == 0 => End::Failed(bad.remove(0)),
+        n => End::Failed(tf!("Non copiati: {}", n) + "\n" + &bad.iter().take(12).cloned().collect::<Vec<_>>().join("\n") + if n > 12 { "\n…" } else { "" }),
+    })
+}
+
+/// `x.txt`, `x (2).txt`, `x (3).txt`…
+fn numbered(name: &str, n: usize) -> String {
+    match name.rsplit_once('.') {
+        _ if n == 1 => name.into(),
+        Some((a, b)) if !a.is_empty() => format!("{a} ({n}).{b}"),
+        _ => format!("{name} ({n})"),
+    }
+}
+
+/// Due nomi uguali per chi li riceve danno lo stesso testo.
+fn same(to: &Spot, name: &str) -> String {
+    match to {
+        Spot::There(..) => name.into(),
+        Spot::Here(_) => {
+            let s = name.split('/').map(|n| local_name(n).unwrap_or_default()).collect::<Vec<_>>().join("/");
+            if cfg!(any(windows, target_os = "macos")) { s.to_lowercase() } else { s }
+        }
+    }
+}
+
+/// Il posto di un elemento dentro la cartella d'arrivo.
+fn at(dir: &Spot, rel: &[String]) -> Res<Spot> {
+    Ok(match dir {
+        Spot::Here(p) => {
+            let mut p = p.clone();
+            for n in rel {
+                p.push(local_name(n).ok_or_else(|| tf!("«{}» non è un nome valido qui", clean(n)))?);
+            }
+            Spot::Here(p)
+        }
+        Spot::There(r, p) => Spot::There(r.clone(), rel.iter().fold(p.clone(), |p, n| join(&p, n))),
+    })
+}
+
+/// Un nome scelto dal server, reso innocuo per questo computer. Su Windows `..\x`, `C:x` e `nul`
+/// uscirebbero dalla cartella o finirebbero su un dispositivo.
+fn local_name(n: &str) -> Option<String> {
+    if n.is_empty() || n == "." || n == ".." || n.contains(['/', '\0']) {
+        return None;
+    }
+    if !cfg!(windows) {
+        return Some(n.into());
+    }
+    let s: String = n.chars().map(|c| if c.is_control() || "\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+    let s = s.trim_end_matches(['.', ' ']).to_string();
+    let stem = s.split('.').next().unwrap_or("").trim_end().to_uppercase();
+    let device = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
+        || (stem.chars().count() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")));
+    Some(if s.is_empty() || device { format!("_{s}") } else { s })
+}
+
+/// Tutto ciò che c'è sotto. Dentro le cartelle i collegamenti ad altre cartelle non si seguono:
+/// potrebbero tornare indietro all'infinito.
+async fn walk(top: Spot, name: String, out: &mut Vec<Item>, bad: &mut Vec<String>) -> Res<()> {
+    match top {
+        Spot::Here(top) => {
+            top.file_name().ok_or_else(|| tf!("«{}» non si può copiare", top.display()))?;
+            let mut todo = vec![(top, vec![name])];
+            while let Some((path, rel)) = todo.pop() {
+                let why = |e: std::io::Error| format!("{}: {}", path.display(), told(&e));
+                let d = match tokio::fs::metadata(&path).await {
+                    Ok(d) => d,
+                    Err(e) => {
+                        bad.push(why(e));
+                        continue;
+                    }
+                };
+                if d.is_dir() {
+                    if rel.len() > 1 && tokio::fs::symlink_metadata(&path).await.is_ok_and(|m| m.is_symlink()) {
+                        continue;
+                    }
+                    match tokio::fs::read_dir(&path).await {
+                        Ok(mut r) => {
+                            while let Some(e) = r.next_entry().await.map_err(why)? {
+                                let mut rel = rel.clone();
+                                rel.push(e.file_name().to_string_lossy().into_owned());
+                                todo.push((e.path(), rel));
+                            }
+                        }
+                        Err(e) => bad.push(why(e)),
+                    }
+                } else if !d.is_file() {
+                    continue;
+                }
+                #[cfg(unix)]
+                let mode = Some(std::os::unix::fs::PermissionsExt::mode(&d.permissions()));
+                #[cfg(not(unix))]
+                let mode = None;
+                let mtime = d.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).and_then(|t| u32::try_from(t.as_secs()).ok());
+                out.push(Item { from: Spot::Here(path), rel, dir: d.is_dir(), size: if d.is_dir() { 0 } else { d.len() }, mode, mtime });
+            }
+        }
+        Spot::There(r, top) => {
+            rooted(&top)?;
+            let s = r.sftp().await?;
+            let a = s.raw.stat(top.clone()).await.map_err(|e| format!("{top}: {}", s.why(e)))?.attrs;
+            let t = a.file_type();
+            if a.permissions.is_some() && t.is_other() {
+                return Err(tf!("«{}» non si può copiare", top));
+            }
+            let e = Entry { name, dir: t.is_dir(), link: false, odd: false, size: a.size.unwrap_or(0), mode: a.permissions, mtime: a.mtime };
+            let rel = vec![e.name.clone()];
+            let mut todo = vec![(top, rel, e)];
+            while let Some((path, rel, e)) = todo.pop() {
+                if e.odd {
+                    continue;
+                }
+                if e.dir {
+                    if e.link {
+                        continue;
+                    }
+                    match list(&s, &path).await {
+                        Ok(l) => {
+                            for x in l {
+                                let mut rel = rel.clone();
+                                rel.push(x.name.clone());
+                                todo.push((join(&path, &x.name), rel, x));
+                            }
+                        }
+                        Err(e) if s.lost() => return Err(e),
+                        Err(e) => bad.push(e),
+                    }
+                }
+                out.push(Item { from: Spot::There(r.clone(), path), rel, dir: e.dir, size: if e.dir { 0 } else { e.size }, mode: e.mode.filter(|_| !e.link), mtime: e.mtime });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Cosa c'è già in quel posto.
+async fn look(at: &Spot) -> Res<Option<FileAttributes>> {
+    match at {
+        Spot::Here(p) => Ok(tokio::fs::metadata(p).await.ok().map(|_| FileAttributes::empty())),
+        Spot::There(r, p) => {
+            let s = r.sftp().await?;
+            match s.raw.stat(p.clone()).await {
+                Ok(a) => Ok(Some(a.attrs)),
+                Err(e) if missing(&e) => Ok(None),
+                Err(e) => Err(format!("{p}: {}", s.why(e))),
+            }
+        }
+    }
+}
+
+async fn folder(at: &Spot) -> Res<()> {
+    match at {
+        Spot::Here(p) => tokio::fs::create_dir_all(p).await.map_err(|e| format!("{}: {}", p.display(), told(&e))),
+        Spot::There(r, p) => {
+            let s = r.sftp().await?;
+            match s.raw.mkdir(p.clone(), FileAttributes::empty()).await {
+                Ok(_) => Ok(()),
+                Err(e) => match s.raw.stat(p.clone()).await {
+                    Ok(a) if a.attrs.file_type().is_dir() => Ok(()),
+                    _ => Err(format!("{p}: {}", s.why(e))),
+                },
+            }
+        }
+    }
+}
+
+/// Un file. Si scrive accanto con un altro nome e si mette al suo posto solo alla fine: chi lo sta
+/// usando non lo vede mai a metà, e fermandosi quello di prima è ancora lì.
+async fn one(m: &Move, i: &Item, to: Spot) -> Res<()> {
+    let mut src = Source::open(&i.from, i.size).await?;
+    match to {
+        Spot::Here(to) => {
+            let bad = |e: std::io::Error| format!("{}: {}", to.display(), told(&e));
+            // Attraverso un collegamento si sostituisce il file a cui porta, non il collegamento.
+            let old = tokio::fs::canonicalize(&to).await.ok();
+            let to = old.as_ref().unwrap_or(&to);
+            let part = beside(to);
+            let mut o = tokio::fs::OpenOptions::new();
+            o.write(true).create_new(true);
+            // Una chiave privata resta privata, già mentre arriva.
+            #[cfg(unix)]
+            o.mode(i.mode.map_or(0o666, |m| m & 0o777));
+            let mut f = o.open(&part).await.map_err(bad)?;
+            *lock(&m.half) = Some(Spot::Here(part.clone()));
+            while let Some(b) = src.chunk().await? {
+                f.write_all(&b).await.map_err(bad)?;
+                m.done.fetch_add(b.len() as u64, Ordering::Relaxed);
+            }
+            f.flush().await.map_err(bad)?;
+            // Chi si sostituisce tiene i suoi permessi.
+            #[cfg(unix)]
+            if old.is_some()
+                && let Ok(d) = tokio::fs::metadata(to).await
+            {
+                let _ = f.set_permissions(d.permissions()).await;
+            }
+            if let Some(t) = i.mtime {
+                let f = f.into_std().await;
+                let _ = tokio::task::spawn_blocking(move || f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(t.into()))).await;
+            }
+            tokio::fs::rename(&part, to).await.map_err(bad)?;
+            *lock(&m.half) = None;
+        }
+        Spot::There(r, to) => {
+            let s = r.sftp().await?;
+            let bad = |e| format!("{to}: {}", s.why(e));
+            // Attraverso un collegamento si sostituisce il file a cui porta, non il collegamento.
+            let old = s.raw.stat(to.clone()).await.ok().map(|a| a.attrs);
+            let to = if old.is_some() { real(&s, &to).await? } else { to.clone() };
+            let part = join(parent(&to), &aside());
+            let mut new = FileAttributes::empty();
+            new.permissions = i.mode.map(|m| m & 0o777);
+            let h = s.raw.open(part.clone(), OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE, new).await.map_err(bad)?.handle;
+            lock(&LIVE).insert(part.clone());
+            *lock(&m.half) = Some(Spot::There(r.clone(), part.clone()));
+            // Di una copia lunga si prende nota subito: l'app può chiudersi a metà.
+            let (since, mut noted) = (Instant::now(), false);
+            let (mut wait, mut off): (VecDeque<PendingWrite>, u64) = (VecDeque::new(), 0);
+            while let Some(b) = src.chunk().await? {
+                if !noted && since.elapsed() > Duration::from_secs(1) {
+                    noted = true;
+                    crate::store::piece(&r.key, &part, true);
+                }
+                for b in b.chunks(s.write) {
+                    if wait.len() >= WINDOW {
+                        wait.pop_front().expect("appena contate").await.map_err(bad)?;
+                    }
+                    wait.push_back(s.raw.write_nowait(&h, off, b).map_err(bad)?);
+                    off += b.len() as u64;
+                    m.done.fetch_add(b.len() as u64, Ordering::Relaxed);
+                }
+            }
+            for w in wait {
+                w.await.map_err(bad)?;
+            }
+            let mut a = FileAttributes::empty();
+            (a.atime, a.mtime) = (i.mtime, i.mtime);
+            let _ = s.raw.fsetstat(h.clone(), a).await;
+            if let Some(old) = &old {
+                // Permessi e proprietario restano quelli del file che si sostituisce.
+                let mut a = FileAttributes::empty();
+                a.permissions = old.permissions.map(|m| m & 0o7777);
+                let _ = s.raw.fsetstat(h.clone(), a).await;
+                let mut a = FileAttributes::empty();
+                (a.uid, a.gid) = (old.uid, old.gid);
+                let _ = s.raw.fsetstat(h.clone(), a).await;
+            }
+            s.raw.close(h).await.map_err(bad)?;
+            // Da qui non ci si ferma a metà: il file di prima potrebbe essere già da parte.
+            *lock(&m.half) = None;
+            let key = r.key.clone();
+            tokio::spawn(async move {
+                let r = swap(&s, &part, &to, old.is_some()).await;
+                let gone = r.is_ok() || s.raw.remove(part.clone()).await.is_ok();
+                if noted || !gone {
+                    crate::store::piece(&key, &part, !gone);
+                }
+                lock(&LIVE).remove(&part);
+                r
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+        }
+    }
+    Ok(())
+}
+
+/// Mette il file nuovo al posto del vecchio, che non si perde qualunque cosa vada storta.
+async fn swap(s: &Sftp, part: &str, to: &str, old: bool) -> Res<()> {
+    let bad = |e| format!("{to}: {}", s.why(e));
+    if s.posix {
+        match s.raw.posix_rename(part, to).await {
+            Ok(_) => return Ok(()),
+            Err(Error::Status(e)) if e.status_code == StatusCode::OpUnsupported => {}
+            Err(e) => return Err(bad(e)),
+        }
+    }
+    if !old {
+        return s.raw.rename(part, to).await.map(drop).map_err(bad);
+    }
+    let away = join(parent(to), &aside());
+    s.raw.rename(to, away.clone()).await.map_err(bad)?;
+    if let Err(e) = s.raw.rename(part, to).await {
+        let e = bad(e);
+        return Err(match s.raw.rename(away.clone(), to).await {
+            Ok(_) => e,
+            Err(_) => tf!("{}. Il file di prima è in {}", e, away),
+        });
+    }
+    let _ = s.raw.remove(away).await;
+    Ok(())
+}
+
+/// Un errore di questo computer, nella lingua dell'app quando è uno dei soliti.
+fn told(e: &std::io::Error) -> String {
+    use std::io::ErrorKind as K;
+    match e.kind() {
+        K::NotFound => tr("non esiste").into(),
+        K::PermissionDenied => tr("permesso negato").into(),
+        K::StorageFull => tr("disco pieno").into(),
+        _ => e.to_string(),
+    }
+}
+
+fn beside(p: &Path) -> PathBuf {
+    p.with_file_name(aside())
+}
+
+/// Un nome provvisorio, sempre diverso: più macchine di un gruppo possono avere la stessa cartella
+/// condivisa, e scrivere insieme lo stesso file.
+fn aside() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    format!("{PIECE}{:016x}", std::hash::RandomState::new().build_hasher().finish())
+}
+
+enum Source {
+    Here(tokio::fs::File, PathBuf),
+    There { s: Arc<Sftp>, h: SftpHandle, path: String, wait: VecDeque<(u64, JoinHandle<Result<Data, Error>>)>, next: u64, size: u64, over: bool },
+}
+
+impl Source {
+    async fn open(at: &Spot, size: u64) -> Res<Self> {
+        match at {
+            Spot::Here(p) => Ok(Self::Here(tokio::fs::File::open(p).await.map_err(|e| format!("{}: {}", p.display(), told(&e)))?, p.clone())),
+            Spot::There(r, p) => {
+                let s = r.sftp().await?;
+                let h = s.raw.open(p.clone(), OpenFlags::READ, FileAttributes::empty()).await.map_err(|e| format!("{p}: {}", s.why(e)))?.handle;
+                Ok(Self::There { s, h, path: p.clone(), wait: VecDeque::new(), next: 0, size, over: false })
+            }
+        }
+    }
+
+    /// Il pezzo che segue, nell'ordine; `None` alla fine.
+    async fn chunk(&mut self) -> Res<Option<Vec<u8>>> {
+        match self {
+            Self::Here(f, path) => {
+                let mut b = vec![0; 256 * 1024];
+                let n = f.read(&mut b).await.map_err(|e| format!("{}: {}", path.display(), told(&e)))?;
+                b.truncate(n);
+                Ok((n > 0).then_some(b))
+            }
+            Self::There { s, h, path, wait, next, size, over } => {
+                if *over {
+                    return Ok(None);
+                }
+                // Oltre la dimensione dichiarata si va avanti uno per volta: può essere cresciuto,
+                // o essere uno di quelli di /proc, che dicono di essere vuoti.
+                while wait.is_empty() || (wait.len() < WINDOW && *next < *size) {
+                    let (s, h, off) = (s.clone(), h.clone(), *next);
+                    *next += u64::from(s.read);
+                    wait.push_back((off, tokio::spawn(async move { s.raw.read(h, off, s.read).await })));
+                }
+                let (off, r) = wait.pop_front().expect("appena riempita");
+                let bad = |e| format!("{path}: {}", s.why(e));
+                let mut data = match r.await.map_err(|e| e.to_string())? {
+                    Ok(d) => d.data,
+                    Err(e) if eof(&e) => vec![],
+                    Err(e) => return Err(bad(e)),
+                };
+                // Il server può dare meno di quanto chiesto senza essere alla fine.
+                while !data.is_empty() && data.len() < s.read as usize {
+                    match s.raw.read(h.clone(), off + data.len() as u64, s.read - data.len() as u32).await {
+                        Ok(d) if d.data.is_empty() => break,
+                        Ok(d) => data.extend(d.data),
+                        Err(e) if eof(&e) => break,
+                        Err(e) => return Err(bad(e)),
+                    }
+                }
+                *over = data.len() < s.read as usize;
+                Ok((!data.is_empty()).then_some(data))
+            }
+        }
+    }
+}
+
+impl Drop for Source {
+    fn drop(&mut self) {
+        if let Self::There { s, h, .. } = self {
+            let (s, h) = (s.clone(), std::mem::take(h));
+            tokio::spawn(async move { drop(s.raw.close(h).await) });
+        }
+    }
+}
+
+// ---- questo computer ----
+
+/// Dove finisce ciò che si scarica senza dire dove.
+pub fn downloads() -> PathBuf {
+    personal("Downloads", "XDG_DOWNLOAD_DIR").unwrap_or_else(|p| p)
+}
+
+/// Dove finisce ciò che si trascina fuori dalla finestra.
+pub fn desktop() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(d) = known_desktop() {
+        return d;
+    }
+    personal("Desktop", "XDG_DESKTOP_DIR").unwrap_or_else(|_| downloads())
+}
+
+/// Su Windows la scrivania può stare altrove, per esempio in OneDrive: lo sa solo il sistema.
+#[cfg(windows)]
+fn known_desktop() -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    #[repr(C)]
+    struct Guid(u32, u16, u16, [u8; 8]);
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn SHGetKnownFolderPath(id: *const Guid, flags: u32, token: *mut std::ffi::c_void, out: *mut *mut u16) -> i32;
+    }
+    #[link(name = "ole32")]
+    unsafe extern "system" {
+        fn CoTaskMemFree(p: *mut std::ffi::c_void);
+    }
+    let id = Guid(0xB4BF_CC3A, 0xDB2C, 0x424C, [0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41]);
+    let mut p = std::ptr::null_mut();
+    // SAFETY: il sistema scrive in `p` una stringa terminata da zero, da liberare anche se fallisce.
+    unsafe {
+        let ok = SHGetKnownFolderPath(&id, 0, std::ptr::null_mut(), &mut p) == 0 && !p.is_null();
+        let path = ok.then(|| {
+            let n = (0..).take_while(|i| *p.add(*i) != 0).count();
+            PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(p, n)))
+        });
+        CoTaskMemFree(p.cast());
+        path.filter(|d| d.is_dir())
+    }
+}
+
+/// Una cartella personale; se non c'è, quella che le contiene.
+fn personal(name: &str, xdg: &str) -> Result<PathBuf, PathBuf> {
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let home = var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_else(|| ".".into());
+    if cfg!(target_os = "linux") {
+        let conf = var("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config")).join("user-dirs.dirs");
+        let text = std::fs::read_to_string(conf).unwrap_or_default();
+        let dir = text.lines().find_map(|l| l.trim().strip_prefix(xdg)?.strip_prefix('=')).map(|d| d.trim_matches('"'));
+        if let Some(d) = dir {
+            let d = d.strip_prefix("$HOME/").map_or_else(|| PathBuf::from(d), |r| home.join(r));
+            if d.is_dir() {
+                return Ok(d);
+            }
+        }
+    }
+    let d = home.join(name);
+    if d.is_dir() { Ok(d) } else { Err(home) }
+}
+
+/// La cartella in cui sta un processo di questo computer.
+pub fn folder_of(pid: u32) -> Option<PathBuf> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    return std::fs::read_link(format!("/proc/{pid}/cwd")).ok().filter(|p| p.is_dir());
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: la struttura è di soli numeri e array, e il sistema ne scrive al più `size` byte.
+        let info = unsafe {
+            let mut i: libc::proc_vnodepathinfo = std::mem::zeroed();
+            let size = size_of::<libc::proc_vnodepathinfo>() as i32;
+            let n = libc::proc_pidinfo(pid as i32, libc::PROC_PIDVNODEPATHINFO, 0, (&raw mut i).cast(), size);
+            (n == size).then_some(i)
+        }?;
+        let bytes: Vec<u8> = info.pvi_cdir.vip_path.iter().flatten().take_while(|c| **c != 0).map(|c| *c as u8).collect();
+        use std::os::unix::ffi::OsStringExt;
+        return Some(PathBuf::from(std::ffi::OsString::from_vec(bytes))).filter(|p| p.is_dir());
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// Mostra una cartella nel gestore di file.
+pub fn reveal(dir: &Path) {
+    let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    if let Ok(mut c) = std::process::Command::new(program).arg(dir).spawn() {
+        std::thread::spawn(move || c.wait());
+    }
+}
+
+/// `1,4 MB`: le dimensioni come le mostra un gestore di file.
+pub fn size(n: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
+    let (mut x, mut k) = (n as f64, 0);
+    while x >= 999.5 && k + 1 < UNITS.len() {
+        x /= 1000.0;
+        k += 1;
+    }
+    if k == 0 || x >= 99.5 { format!("{x:.0} {}", UNITS[k]) } else { format!("{x:.1} {}", UNITS[k]) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths() {
+        assert_eq!((parent("/a/b"), parent("/a"), parent("/"), parent("/a/b/")), ("/a", "/", "/", "/a"));
+        assert_eq!((leaf("/a/b"), leaf("/a/b/"), leaf("x")), ("b", "b", "x"));
+        assert_eq!((join("/", "x"), join("/a", "x")), ("/x".into(), "/a/x".into()));
+    }
+
+    #[test]
+    fn a_name_from_the_server_stays_in_its_folder() {
+        for n in ["", ".", "..", "a/b", "/etc/passwd", "../x"] {
+            assert!(local_name(n).is_none(), "{n}");
+        }
+        assert!(local_name("due punti: sì").is_some());
+        assert!(at(&Spot::Here("/tmp".into()), &["ok".into(), "..".into()]).is_err());
+    }
+
+    #[test]
+    fn the_same_name_twice() {
+        assert_eq!([numbered("a.txt", 1), numbered("a.txt", 2), numbered(".bashrc", 2), numbered("log", 3)], ["a.txt", "a (2).txt", ".bashrc (2)", "log (3)"]);
+    }
+
+    #[test]
+    fn sizes() {
+        assert_eq!([size(0), size(999), size(1000), size(1_440_000), size(250_000_000), size(999_960)], ["0 B", "999 B", "1.0 kB", "1.4 MB", "250 MB", "1.0 MB"]);
+    }
+}

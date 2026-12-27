@@ -16,8 +16,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def draw(tile=True, black=False):
-    svg = (ROOT / "assets/duck.svg").read_text()
+def draw(tile=True, black=False, round=88):
+    svg = (ROOT / "assets/duck.svg").read_text().replace('rx="88"', f'rx="{round}"')
     if black:
         assert svg.count('"#FFF"') == 2
         svg = svg.replace('"#FFF"', '"#000"')
@@ -49,7 +49,8 @@ def main():
     art.resize((512, 512), Image.LANCZOS).save(a / "duck.png", optimize=True)
     bare(True).save(a / "duck-black.png", optimize=True)
     bare(False).save(a / "duck-white.png", optimize=True)
-    art.resize((1024, 1024), Image.LANCZOS).save(a / "duck.icns")
+    # the Dock wants a tile of 824 in 1024, radius 185: ours is 480 of 512
+    padded(draw(round=108), 1024, 824 / 1024 * 512 / 480).save(a / "duck.icns")
     art.resize((256, 256), Image.LANCZOS).save(a / "duck.ico", sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])
     (a / "linux").mkdir(exist_ok=True)
     for n in (48, 128, 256):

@@ -99,3 +99,47 @@ pub fn trust_host(host: &str, port: u16, fingerprint: &str) -> std::io::Result<(
     k.hosts.insert(s, fingerprint.into());
     write_atomic(&known_path(), &serde_json::to_vec_pretty(&k)?)
 }
+
+// ---- pezzi lasciati a metà ----
+
+/// Sotto quale nome tenere ciò che riguarda una macchina: salato e ridotto a hash, come gli host.
+pub fn machine(user: &str, host: &str, port: u16) -> String {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let new = !known_path().exists();
+    let Ok(k) = load_known() else { return String::new() };
+    if new && !serde_json::to_vec_pretty(&k).is_ok_and(|b| write_atomic(&known_path(), &b).is_ok()) {
+        return String::new();
+    }
+    slot(&k, &format!("{user}@{host}"), port)
+}
+
+type Pieces = BTreeMap<String, Vec<String>>;
+
+fn load_pieces() -> Pieces {
+    std::fs::read(dir().join("pieces.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// I file non finiti lasciati su quella macchina.
+pub fn pieces(key: &str) -> Vec<String> {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    load_pieces().remove(key).unwrap_or_default()
+}
+
+/// Ne aggiunge o ne toglie uno.
+pub fn piece(key: &str, path: &str, add: bool) {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = load_pieces();
+    let had = all.get(key).is_some_and(|l| l.iter().any(|p| p == path));
+    if key.is_empty() || had == add {
+        return;
+    }
+    let l = all.entry(key.into()).or_default();
+    l.retain(|p| p != path);
+    if add {
+        l.push(path.into());
+    }
+    all.retain(|_, l| !l.is_empty());
+    if let Ok(b) = serde_json::to_vec_pretty(&all) {
+        let _ = write_atomic(&dir().join("pieces.json"), &b);
+    }
+}

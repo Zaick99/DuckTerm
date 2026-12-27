@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Button, CentralPanel, Context, Event, Frame, Id, Key, Layout, Margin, Modal, Modifiers, Panel, RichText, ScrollArea,
+    self, Align, Button, CentralPanel, Context, Event, Frame, Id, Key, Layout, Margin, Modifiers, Panel, RichText, ScrollArea,
     Sense, TextEdit, ThemePreference, Ui, ViewportCommand, vec2,
 };
 use tokio::sync::oneshot;
@@ -16,8 +16,10 @@ use crate::form::Form;
 use crate::glyphs;
 use crate::group::{self, Group, Member};
 use crate::history::{self, History};
+use crate::keep::{self, Keeper};
 use crate::keys;
 use crate::motion::Motion;
+use crate::probe::Probe;
 use crate::model::{Kind, Profile, Settings, ThemeChoice};
 use crate::session::{Session, local};
 use crate::sound::{self, Sound};
@@ -27,7 +29,7 @@ use crate::vault::{self, Vault};
 use crate::view::{self, Find, Out, View};
 use crate::{schemes, store};
 #[cfg(not(target_os = "android"))]
-use crate::sshconfig;
+use crate::import;
 
 pub enum Safe {
     None,
@@ -37,13 +39,17 @@ pub enum Safe {
     Open(Box<Vault>),
 }
 
+mod files;
 mod frame;
+mod memory;
 mod panes;
 mod settings;
+mod start;
 use panes::{Drag, Thing, Win, Zones};
 
 enum Page {
-    Connect(Box<Form>),
+    /// Le aperture rapide: la pagina dietro al `+`.
+    Start,
     Term(Box<Term>),
     Group(Box<Group>),
 }
@@ -53,8 +59,34 @@ struct Term {
     v: View,
     ask: Option<(Ask, Vec<String>, bool)>,
     group: String,
+    /// I salti attraversati: a cassaforte chiusa non si potrebbero ritrovare.
+    chain: Vec<Profile>,
     /// Scollegata di proposito: la scheda resta, pronta per essere ricollegata.
     parked: bool,
+    files: files::Drawer,
+    back: Back,
+    /// Dove si ricorda il suo testo, e da quando è scritto.
+    log: Option<keep::Log>,
+    kept: Instant,
+    /// Si è scritto `clear`: quando togliere ciò che c'era prima.
+    wipe: Option<Instant>,
+}
+
+/// Il ritorno da soli di una connessione caduta.
+#[derive(Default)]
+struct Back {
+    /// Da quando è aperta; resta finché non si decide cosa fare della caduta.
+    open: Option<Instant>,
+    /// È già stata collegata: chi non ha mai risposto non si insegue.
+    was: bool,
+    tries: usize,
+    next: Option<Instant>,
+}
+
+impl Back {
+    const WAITS: [u64; 12] = [2, 5, 10, 20, 30, 60, 60, 60, 60, 60, 60, 60];
+    /// Restata su almeno tanto, la caduta dopo si conta da capo.
+    const STEADY: Duration = Duration::from_secs(60);
 }
 
 struct Tab {
@@ -66,6 +98,8 @@ struct Tab {
 enum Whose {
     Tab(u64),
     Group(String),
+    /// La connessione che si sta scrivendo.
+    Form,
 }
 
 enum Dialog {
@@ -80,6 +114,10 @@ enum Dialog {
     NewGroup { tab: u64, name: String, focus: bool },
     Info(String, String),
     Update { version: String, admin: bool },
+    /// Chiudere una scheda (il suo numero), o tutto: quante sessioni e quante copie si fermano.
+    Close { win: Option<u64>, live: usize, copies: usize },
+    /// Togliere dei file dalla macchina di quella scheda.
+    Remove { tab: u64, dir: String, entries: Vec<crate::files::Entry> },
 }
 
 pub struct App {
@@ -90,6 +128,15 @@ pub struct App {
     /// Le impostazioni stanno sopra alle schede, e non ne occupano una.
     preferring: bool,
     prefs: settings::Prefs,
+    /// La connessione mostrata nelle impostazioni.
+    form: Form,
+    /// Le prove in corso e finite, e quelle che aspettano il loro turno.
+    probes: std::collections::HashMap<String, Probe>,
+    queue: std::collections::VecDeque<Profile>,
+    /// Il filtro delle aperture rapide.
+    quick: String,
+    /// Le schede non ci stanno tutte: il `+` si aggancia alle impostazioni.
+    crowded: bool,
     /// Le connessioni chiuse mentre il loro gruppo è aperto, per riprenderle.
     closed: Vec<Profile>,
     motion: Motion,
@@ -105,6 +152,8 @@ pub struct App {
     /// Le schede in alto, nell'ordine in cui si vedono.
     wins: Vec<Win>,
     drag: Option<Drag>,
+    /// I file di una macchina che si stanno portando altrove.
+    cargo: Option<files::Load>,
     zones: Zones,
     /// Le icone dei gruppi finché non c'è una cassaforte aperta.
     loose_icons: std::collections::BTreeMap<String, String>,
@@ -120,8 +169,16 @@ pub struct App {
     heard: Heard,
     pub(crate) updater: Updater,
     frame: frame::Win,
+    /// Si è già detto di sì alla chiusura.
+    leaving: bool,
     /// Uscendo, riaprirsi con la versione nuova.
     restart: bool,
+    /// Le schede e i testi da una volta all'altra; non c'è se un'altra finestra lo fa già.
+    keep: Option<Keeper>,
+    /// Le schede di prima aspettano la password; quante sono connessioni.
+    waiting: Option<usize>,
+    /// Le schede com'erano, e da quando sono cambiate.
+    look: (String, Option<Instant>),
 }
 
 /// Ciò che c'era al fotogramma prima: dalle differenze nascono i suoni.
@@ -134,6 +191,8 @@ struct Heard {
 
 /// Cosa chiede la finestra di connessione.
 pub enum Want {
+    /// L'impronta chiesta da quella prova: sì o no.
+    Trust(String, bool),
     Open(Profile),
     Save(Profile),
     SaveOpen(Profile),
@@ -142,12 +201,22 @@ pub enum Want {
     /// Scegliere l'icona della connessione che si sta scrivendo.
     Icon,
     GroupIcon(String),
-    Unlock,
+    /// Provarla, e sotto quale nome tenere l'esito.
+    Test(Profile, String),
+    TestAll,
+    /// Accenderla o spegnerla.
+    Switch(String),
+    /// Aprire o chiudere un gruppo dell'elenco.
+    Fold(String),
     /// Presa dall'elenco per trascinarla altrove.
     Drag(String),
 }
 
 fn icon() -> egui::IconData {
+    // Su macOS vale quella dell'app, con i margini che vuole il Dock: una vuota non la sostituisce.
+    if cfg!(target_os = "macos") {
+        return egui::IconData::default();
+    }
     eframe::icon_data::from_png_bytes(include_bytes!("../assets/linux/256.png")).expect("icona valida")
 }
 
@@ -177,7 +246,6 @@ pub fn options() -> eframe::NativeOptions {
 /// Quello che si sceglie dal tasto destro o dalle impostazioni.
 #[derive(Clone)]
 enum Deed {
-    New(Kind),
     Open(Profile),
     /// Ricollega o apre ciò che manca del gruppo.
     Gather(String),
@@ -188,6 +256,10 @@ enum Deed {
     /// Riapre una sessione chiusa, nella sua scheda.
     Again(u64),
     Edit(u64, Edit),
+    /// Apre o chiude il cassetto dei file.
+    Files(u64),
+    /// Comincia o smette di scrivere la sessione in un file.
+    Record(u64),
 }
 
 #[derive(Clone, Copy)]
@@ -230,6 +302,11 @@ impl App {
             unlock_error: None,
             preferring: false,
             prefs: settings::Prefs::default(),
+            form: Form::new(Profile::default()),
+            probes: Default::default(),
+            queue: Default::default(),
+            quick: String::new(),
+            crowded: false,
             closed: vec![],
             motion: Motion::default(),
             pending_save: None,
@@ -240,6 +317,7 @@ impl App {
             active: 0,
             wins: vec![],
             drag: None,
+            cargo: None,
             zones: Zones::default(),
             loose_icons: Default::default(),
             dwell: None,
@@ -251,13 +329,30 @@ impl App {
             heard: Heard::default(),
             updater: Updater::new(),
             frame: frame::Win::new(cc),
+            leaving: false,
             restart: false,
+            keep: Keeper::new(),
+            waiting: None,
+            look: Default::default(),
         };
         app.apply_theme(&cc.egui_ctx);
+        if duck::PHONE {
+            cc.egui_ctx.set_zoom_factor(1.1);
+            #[cfg(target_os = "android")]
+            crate::android::watch_insets(cc.egui_ctx.clone());
+        }
         app.hist.read_shells();
-        match open {
-            Some(p) => app.open(&cc.egui_ctx, p, None),
-            None => app.connect_tab(Kind::Ssh),
+        app.wake_up(&cc.egui_ctx);
+        // Dal telefono si va su altre macchine: senza nulla da riprendere si comincia da quelle.
+        if (app.tabs.is_empty() && !duck::PHONE) || open.is_some() {
+            app.open(&cc.egui_ctx, open.clone().unwrap_or_else(|| Profile::of(Kind::Local)), None);
+        }
+        // Senza la password le connessioni di prima non tornano: la si chiede subito.
+        if open.is_none() && app.waiting.is_some_and(|n| n > 0) {
+            app.start_tab();
+        }
+        if app.tabs.is_empty() {
+            app.start_tab();
         }
         app
     }
@@ -297,48 +392,102 @@ impl App {
         self.go(self.tabs.len() - 1);
     }
 
-    fn connect_tab(&mut self, kind: Kind) {
-        // Una pagina sola, dietro al `+`: se c'è già si torna lì, e ciò che vi era scritto resta.
-        let ready = self.wins.iter().position(|w| self.blank(w));
-        if let Some(w) = ready {
-            if let Some(i) = self.index(self.wins[w].focus)
-                && let Page::Connect(f) = &mut self.tabs[i].page
-                && f.p.kind != kind
-            {
-                **f = Form::new(Profile::of(kind));
-            }
-            return self.go_win(w);
+    /// Una pagina sola, dietro al `+`: se c'è già si torna lì.
+    fn start_tab(&mut self) {
+        match self.wins.iter().position(|w| self.blank(w)) {
+            Some(w) => self.go_win(w),
+            None => self.push(Page::Start),
         }
-        self.push(Page::Connect(Box::new(Form::new(Profile::of(kind)))));
     }
 
     /// `at`: la scheda da trasformare in terminale; altrimenti se ne apre una nuova.
-    fn open(&mut self, ctx: &Context, mut p: Profile, at: Option<usize>) {
+    fn open(&mut self, ctx: &Context, p: Profile, at: Option<usize>) {
+        self.open_as(ctx, p, at, None);
+    }
+
+    /// `old`: il testo da riprendere, e se resta scollegata.
+    fn open_as(&mut self, ctx: &Context, mut p: Profile, at: Option<usize>, old: Option<(String, bool)>) {
         self.closed.retain(|x| *x != p);
         if p.kind == Kind::Local && p.command.trim().is_empty() {
             p.command.clone_from(&self.set.shell);
         }
         // Un comando scritto a mano si esegue com'è.
         p.dressed = self.set.dress && (p.command.trim().is_empty() || local::shells().iter().any(|s| s.1 == p.command));
-        let chain = match self.chain(&p) {
+        let known = match at.map(|i| &self.tabs[i].page) {
+            Some(Page::Term(t)) if !matches!(self.safe, Safe::Open(_)) && t.s.profile.jump == p.jump => Some(t.chain.clone()),
+            _ => None,
+        };
+        let chain = match known.map_or_else(|| self.chain(&p), Ok) {
             Ok(c) => c,
             Err(e) => return self.info(tr("Salto SSH"), e),
         };
+        // Una connessione riprende nel suo schermo, con ciò che c'era.
+        if let Some(Page::Term(t)) = at.and_then(|i| self.tabs.get_mut(i)).map(|t| &mut t.page)
+            && t.s.reopen(p.clone(), chain.clone())
+        {
+            (t.ask, t.parked, t.back.next, t.chain) = (None, false, None, chain);
+            self.grab = true;
+            return;
+        }
         let scheme = schemes::pick(&self.set.scheme, ctx.global_style().visuals.dark_mode);
         // Riaprendo, la scheda resta quella: il gruppo può essere stato scelto lì.
-        let old = at.and_then(|i| match &self.tabs[i].page {
-            Page::Term(t) => Some(t.group.clone()),
+        let was = at.and_then(|i| match &self.tabs[i].page {
+            Page::Term(t) => {
+                self.retire(t);
+                Some((t.group.clone(), t.log.as_ref().map(|l| l.id.clone())))
+            }
             _ => None,
         });
-        let group = old.unwrap_or_else(|| p.group.clone());
-        let s = Session::open(ctx, p, chain, self.set.scrollback, scheme);
-        let page = Page::Term(Box::new(Term { s, v: View::default(), ask: None, group, parked: false }));
+        let (group, same) = was.unzip();
+        let parked = old.as_ref().is_some_and(|o| o.1);
+        let (log, text) = self.recall(&p, old.map(|o| o.0).or(same.flatten()).as_deref());
+        let group = group.unwrap_or_else(|| p.group.clone());
+        let s = Session::resume(ctx, p, chain.clone(), self.set.scrollback, scheme, &text, parked);
+        let page = Page::Term(Box::new(Term { s, v: View::default(), ask: None, group, chain, parked, files: Default::default(), back: Back::default(), log, kept: Instant::now(), wipe: None }));
         match at {
             Some(i) => {
                 self.tabs[i].page = page;
                 self.grab = true;
             }
             None => self.push(page),
+        }
+    }
+
+    /// Le connessioni cadute si riprovano da sole, sempre più di rado. Mai dopo un accesso rifiutato:
+    /// insistere con la password sbagliata bloccherebbe l'account.
+    fn revive(&mut self, ctx: &Context) {
+        for i in 0..self.tabs.len() {
+            let idle = self.asleep(&self.tabs[i]);
+            let Page::Term(t) = &mut self.tabs[i].page else { continue };
+            let now = Instant::now();
+            match t.s.shared.status() {
+                Status::Open => {
+                    t.back.open.get_or_insert(now);
+                    t.back.was = true;
+                    continue;
+                }
+                Status::Closed(Some(_)) if t.back.was => {}
+                _ => continue,
+            }
+            if t.back.open.take().is_some_and(|o| o.elapsed() > Back::STEADY) {
+                t.back.tries = 0;
+            }
+            if !self.set.revive || idle || t.parked || t.s.profile.kind == Kind::Local || t.s.shared.refused() {
+                t.back.next = None;
+                continue;
+            }
+            let Some(wait) = Back::WAITS.get(t.back.tries) else { continue };
+            let next = *t.back.next.get_or_insert(now + Duration::from_secs(*wait));
+            if let Some(left) = next.checked_duration_since(now).filter(|d| !d.is_zero()) {
+                ctx.request_repaint_after(left.min(Duration::from_millis(500)));
+                continue;
+            }
+            t.back.tries += 1;
+            let (p, grab) = (t.s.profile.clone(), self.grab);
+            t.back.next = None;
+            self.open(ctx, p, Some(i));
+            // Chi sta scrivendo altrove non perde la tastiera.
+            self.grab = grab;
         }
     }
 
@@ -398,7 +547,7 @@ impl App {
     /// Le connessioni del gruppo che non hanno una scheda: quelle salvate, e quelle chiuse da poco.
     fn unopened(&self, name: &str) -> Vec<Profile> {
         let has = |p: &Profile| self.holds(name, p);
-        let mut out: Vec<Profile> = if name.is_empty() { vec![] } else { self.profiles().into_iter().filter(|p| p.group == name && !has(p)).collect() };
+        let mut out: Vec<Profile> = if name.is_empty() { vec![] } else { self.profiles().into_iter().filter(|p| p.group == name && !p.off && !has(p)).collect() };
         for p in self.closed.iter().filter(|p| name.is_empty() || p.group == name) {
             if p.name.is_empty() || !(has(p) || out.iter().any(|x| x.name == p.name)) {
                 out.push(p.clone());
@@ -407,18 +556,22 @@ impl App {
         out
     }
 
+    /// La sua connessione è stata spenta.
+    fn asleep(&self, t: &Tab) -> bool {
+        matches!((&t.page, &self.safe), (Page::Term(t), Safe::Open(v)) if v.data.profiles.iter().any(|p| p.off && p.name == t.s.profile.name))
+    }
+
     /// Quante sessioni del gruppo sono vive e quante chiuse.
     fn group_state(&self, name: &str) -> (usize, usize) {
         let closed = |t: &&Tab| matches!(&t.page, Page::Term(t) if matches!(t.s.shared.status(), Status::Closed(_)));
-        let all = self.tabs.iter().filter(|t| Self::in_group(t, name));
-        let off = all.clone().filter(closed).count();
-        (all.count() - off, off)
+        let (off, live): (Vec<_>, Vec<_>) = self.tabs.iter().filter(|t| Self::in_group(t, name)).partition(closed);
+        (live.len(), off.into_iter().filter(|t| !self.asleep(t)).count())
     }
 
     /// Ricollega le sessioni chiuse nella loro scheda, apre quelle che mancano, poi la shell comune.
     fn open_group(&mut self, ctx: &Context, name: &str) {
         for i in 0..self.tabs.len() {
-            if !Self::in_group(&self.tabs[i], name) {
+            if !Self::in_group(&self.tabs[i], name) || self.asleep(&self.tabs[i]) {
                 continue;
             }
             if let Page::Term(t) = &self.tabs[i].page
@@ -443,6 +596,43 @@ impl App {
     }
 
     /// Con un comando in corso prima si chiede: interromperlo a metà non si può annullare.
+    /// Le sessioni remote vive e le copie in corso fra queste schede.
+    fn at_stake(&self, among: impl Fn(u64) -> bool) -> (usize, usize) {
+        let mut n = (0, 0);
+        for t in self.tabs.iter().filter(|t| among(t.id)) {
+            if let Page::Term(t) = &t.page {
+                n.0 += usize::from(t.s.profile.kind != Kind::Local && t.s.shared.status() == Status::Open);
+                n.1 += t.s.shared.moves(|_| true).iter().filter(|m| m.end().is_none()).count();
+            }
+        }
+        n
+    }
+
+    /// Una sessione sola si chiude e basta: riaprendola c'è ancora il suo testo.
+    fn ask_close(&mut self, w: usize) {
+        let Some(win) = self.wins.get(w) else { return };
+        let (live, copies) = self.at_stake(|id| win.root.has(id));
+        if live > 1 || copies > 0 {
+            self.dialog = Some(Dialog::Close { win: Some(win.id), live, copies });
+        } else {
+            self.close_win(w);
+        }
+    }
+
+    /// Uscendo le schede tornano la volta dopo: si chiede solo per ciò che andrebbe perso.
+    fn ask_exit(&mut self, ctx: &Context) {
+        if self.leaving || cfg!(target_os = "android") || !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        let (live, copies) = self.at_stake(|_| true);
+        let busy = self.tabs.iter().any(|t| matches!(&t.page, Page::Group(g) if g.busy()));
+        let lost = live > 1 && (busy || !self.set.reopen);
+        if copies > 0 || lost {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.dialog = Some(Dialog::Close { win: None, live: if lost { live } else { 0 }, copies });
+        }
+    }
+
     fn ask_disconnect(&mut self, name: &str) {
         let busy = self.tabs.iter().any(|t| matches!(&t.page, Page::Group(g) if g.busy() && (g.name == name || name.is_empty() || g.name.is_empty())));
         if busy {
@@ -490,6 +680,7 @@ impl App {
         let scheme = schemes::pick(&self.set.scheme, ui.visuals().dark_mode);
         let id = self.tabs[i].id;
         let grid = self.gridded(id, &g.name);
+        let area = ui.available_rect_before_wrap();
         let want = {
             let m = Self::members(&self.tabs, &g.name);
             let size = self.set.font_size.min(if grid { 12.0 } else { f32::MAX });
@@ -497,6 +688,8 @@ impl App {
             g.show(ui, &k, id, &m, &names, grab)
         };
         let name = g.name.clone();
+        let gone = files::strips(ui, p, area, false, Self::group_strips(&self.tabs, &name));
+        Self::forget_moves(&self.tabs, &gone);
         let ran = g.ran.take();
         self.tabs[i].page = Page::Group(g);
         if let Some(c) = ran {
@@ -567,6 +760,9 @@ impl App {
         let w = self.wins.iter().position(|w| w.root.has(id)).unwrap_or(0);
         self.detach(id);
         let gone = self.tabs.remove(i);
+        if let Page::Term(t) = &gone.page {
+            self.retire(t);
+        }
         let shell = |g: &str| self.tabs.iter().any(|t| matches!(&t.page, Page::Group(x) if x.name.is_empty() || x.name == g));
         if let Page::Term(t) = &gone.page
             && shell(&t.group)
@@ -582,7 +778,7 @@ impl App {
             self.active -= 1;
         }
         if self.tabs.is_empty() {
-            self.connect_tab(Kind::Ssh);
+            self.start_tab();
         } else if was {
             // Un altro riquadro della stessa finestra, altrimenti la scheda che ne prende il posto.
             self.go_win(w.min(self.wins.len() - 1));
@@ -625,7 +821,7 @@ impl App {
         self.safe = Safe::Working(rx);
     }
 
-    fn poll_safe(&mut self) {
+    fn poll_safe(&mut self, ctx: &Context) {
         let Safe::Working(rx) = &self.safe else { return };
         match rx.try_recv() {
             Err(mpsc::TryRecvError::Empty) => {}
@@ -635,6 +831,7 @@ impl App {
                 }
                 self.safe = Safe::Open(Box::new(v));
                 self.unlock_error = None;
+                self.unsealed(ctx);
                 if let Some(p) = self.pending_save.take() {
                     self.save_profile(p);
                 }
@@ -652,6 +849,9 @@ impl App {
         self.hist.lock();
         // Portano con sé le password.
         self.closed.clear();
+        self.form = Form::new(Profile::default());
+        self.probes.clear();
+        self.queue.clear();
         self.safe = Safe::Locked;
     }
 
@@ -660,10 +860,22 @@ impl App {
         self.work(ctx, move || Vault::unlock(store::dir(), &pw));
     }
 
+    /// Il nome di un'altra connessione salvata non si riusa: la si perderebbe, password compresa.
+    fn own_name(&mut self, mut q: Profile) -> Profile {
+        let all = self.profiles();
+        let free = |n: &String| self.form.from.as_ref() == Some(n) || all.iter().all(|x| x.name != *n);
+        let base = q.title();
+        q.name = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base} ({n})") }).find(free).unwrap_or(base);
+        self.form.p.name.clone_from(&q.name);
+        self.form.from = Some(q.name.clone());
+        q
+    }
+
     fn save_profile(&mut self, mut p: Profile) {
         match &mut self.safe {
             Safe::Open(v) => {
                 p.name = p.title();
+                self.probes.remove(&p.name);
                 let before = v.data.clone();
                 match v.data.profiles.iter_mut().find(|x| x.name == p.name) {
                     Some(x) => *x = p,
@@ -711,7 +923,6 @@ impl App {
     fn set_icon(&mut self, tab: u64, icon: &str) {
         let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab) else { return };
         match &mut t.page {
-            Page::Connect(f) => f.p.icon = icon.into(),
             Page::Term(t) => {
                 t.s.profile.icon = icon.into();
                 let name = t.s.profile.name.clone();
@@ -719,7 +930,58 @@ impl App {
                     self.save_profile(Profile { icon: icon.into(), ..p });
                 }
             }
-            Page::Group(_) => {}
+            Page::Group(_) | Page::Start => {}
+        }
+    }
+
+    /// Il gruppo scelto apposta: vale per la sessione e, se è salvata, anche per la connessione.
+    fn set_group(&mut self, tab: u64, group: &str) {
+        let Some(Page::Term(t)) = self.tabs.iter_mut().find(|t| t.id == tab).map(|t| &mut t.page) else { return };
+        t.group = group.into();
+        t.s.profile.group = group.into();
+        let name = t.s.profile.name.clone();
+        if let Some(p) = self.profiles().into_iter().find(|p| p.name == name && p.group != group) {
+            self.save_profile(Profile { group: group.into(), ..p });
+        }
+    }
+
+    /// Il gruppo a cui torna una sessione messa in un altro solo per ora.
+    fn home(&self, t: &Term) -> String {
+        self.profiles().into_iter().find(|p| p.name == t.s.profile.name).map_or_else(|| t.s.profile.group.clone(), |p| p.group)
+    }
+
+    /// Cambia qualcosa nella cassaforte e la scrive; se non riesce, torna com'era.
+    fn amend(&mut self, change: impl FnOnce(&mut vault::Contents)) {
+        let Safe::Open(v) = &mut self.safe else { return };
+        let before = v.data.clone();
+        change(&mut v.data);
+        if let Err(e) = v.save() {
+            v.data = before;
+            self.info(tr("Connessione non salvata"), e.to_string());
+        }
+    }
+
+    // ---- prove ----
+
+    fn test(&mut self, ctx: &Context, p: &Profile, key: String, seen: bool) {
+        let x = match self.chain(p) {
+            Ok(chain) => Probe::start(ctx, p, chain, schemes::pick(&self.set.scheme, true), seen),
+            Err(e) => Probe::failed(e),
+        };
+        self.probes.insert(key, x);
+    }
+
+    /// Dieci macchine si provano insieme, ma non cento.
+    fn poll_probes(&mut self, ctx: &Context) {
+        self.probes.values_mut().for_each(Probe::poll);
+        while self.probes.values().filter(|x| x.running()).count() < 8
+            && let Some(p) = self.queue.pop_front()
+        {
+            let name = p.name.clone();
+            self.test(ctx, &p, name, false);
+        }
+        if self.probes.values().any(Probe::running) {
+            ctx.request_repaint_after(Duration::from_millis(80));
         }
     }
 
@@ -736,35 +998,36 @@ impl App {
 
     #[cfg(not(target_os = "android"))]
     fn import(&mut self) {
-        let found = sshconfig::load();
+        let found = import::all();
         let Safe::Open(v) = &mut self.safe else {
             return self.info(tr("Cassaforte chiusa"), tr("Sblocca o crea la cassaforte prima di importare: le connessioni finiscono lì."));
         };
         let before = v.data.clone();
-        let mut n = 0;
-        for p in found {
-            if !v.data.profiles.iter().any(|x| x.name == p.name) {
-                v.data.profiles.push(p);
-                n += 1;
+        let mut lines = vec![];
+        for (from, list) in found {
+            let was = v.data.profiles.len();
+            for p in list {
+                if !v.data.profiles.iter().any(|x| x.name == p.name) {
+                    v.data.profiles.push(p);
+                }
             }
+            lines.push(tf!("{}: nuove {}", from, v.data.profiles.len() - was));
         }
         v.data.profiles.sort_by_key(|p| p.name.to_lowercase());
         if let Err(e) = v.save() {
             v.data = before;
             return self.info(tr("Importazione non riuscita"), e.to_string());
         }
-        self.info(tr("Importazione"), match n {
-            0 => tr("Nessuna connessione nuova in ~/.ssh/config.").into(),
-            1 => tr("Aggiunta 1 connessione.").to_string(),
-            n => tf!("Aggiunte {} connessioni.", n),
-        });
+        if lines.is_empty() {
+            return self.info(tr("Importazione"), tr("Non ho trovato connessioni di OpenSSH, PuTTY o Tabby su questo computer."));
+        }
+        self.info(tr("Importazione"), format!("{}\n\n{}", lines.join("\n"), tr("Le password non si importano: ogni programma le tiene chiuse a modo suo.")));
     }
 
     // ---- menu ----
 
     fn act(&mut self, ctx: &Context, d: Deed) {
         match d {
-            Deed::New(k) => self.connect_tab(k),
             Deed::Open(p) => self.open(ctx, p, None),
             Deed::Gather(g) => self.open_group(ctx, &g),
             Deed::Disconnect(g) => self.ask_disconnect(&g),
@@ -776,6 +1039,22 @@ impl App {
                 {
                     let p = t.s.profile.clone();
                     self.open(ctx, p, Some(i));
+                }
+            }
+            Deed::Files(tab) => {
+                if let Some(i) = self.index(tab) {
+                    self.toggle_files(i);
+                }
+            }
+            Deed::Record(tab) => {
+                let Some(Page::Term(t)) = self.tabs.iter().find(|t| t.id == tab).map(|t| &t.page) else { return };
+                if t.s.shared.recording().is_some() {
+                    t.s.shared.record(None);
+                    return;
+                }
+                match crate::journal::Journal::start(&t.s.profile.title()) {
+                    Ok(j) => t.s.shared.record(Some(j)),
+                    Err(e) => self.info(tr("Registro non avviato"), e.to_string()),
                 }
             }
             Deed::Edit(tab, e) => {
@@ -829,7 +1108,7 @@ impl App {
         if ui.button(tr("Shell comune")).clicked() {
             out = Some(Deed::Common(g.into()));
         }
-        let others: Vec<Profile> = self.profiles().into_iter().filter(|p| p.group != g && !self.holds(g, p)).collect();
+        let others: Vec<Profile> = self.profiles().into_iter().filter(|p| p.group != g && !p.off && !self.holds(g, p)).collect();
         if !others.is_empty() {
             duck::fold(ui, tr("Aggiungi solo per ora"), |ui| {
                 ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
@@ -851,6 +1130,14 @@ impl App {
         let mut out = None;
         if matches!(t.s.shared.status(), Status::Closed(_)) && ui.button(tr("Ricollega")).clicked() {
             out = Some(Deed::Again(tab.id));
+        }
+        if !duck::PHONE && (t.s.shared.remote().is_some() || t.files.open) && ui.button(if t.files.open { tr("Chiudi i file") } else { tr("File") }).clicked() {
+            out = Some(Deed::Files(tab.id));
+            ui.close();
+        }
+        if !cfg!(target_os = "android") && ui.button(if t.s.shared.recording().is_some() { tr("Smetti di registrare") } else { tr("Registra in un file") }).clicked() {
+            out = Some(Deed::Record(tab.id));
+            ui.close();
         }
         duck::fold(ui, tr("Modifica"), |ui| {
             for (e, name, keys) in Edit::list() {
@@ -894,13 +1181,15 @@ impl App {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             self.window_buttons(ui, p);
-            ui.add_space(if cfg!(target_os = "android") { 4.0 } else { 12.0 });
+            ui.add_space(if duck::PHONE { 4.0 } else { 12.0 });
             if settings::gear(ui, p, self.preferring).clicked() {
                 self.prefer(!self.preferring);
             }
-            if settings::plus(ui, p).clicked() {
-                self.plus();
+            if !self.preferring && self.has_files() && files::button(ui, p, matches!(&self.tabs[self.active].page, Page::Term(t) if t.files.open)).clicked() {
+                self.toggle_files(self.active);
             }
+            let crowded = self.crowded;
+            let mut plus = crowded && settings::plus(ui, p).clicked();
             match self.updater.state() {
                 State::Ready(v, how, _) => {
                     if duck::small_primary(ui, p, tr("Aggiorna")).on_hover_text(tf!("DuckTerm {} è pronto", v)).clicked() {
@@ -926,19 +1215,20 @@ impl App {
                 self.lights(ui);
                 ui.add_space(4.0);
                 // Resta sempre un po' di barra vuota, da cui prendere la finestra.
-                let room = (ui.available_width() - if cfg!(target_os = "android") { 0.0 } else { 40.0 }).max(0.0);
+                let plus_room = if crowded { 0.0 } else { settings::cell().x + 4.0 };
+                let room = (ui.available_width() - plus_room - if duck::PHONE { 0.0 } else { 40.0 }).max(0.0);
                 ScrollArea::horizontal().max_width(room).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                     ui.horizontal(|ui| self.tab_strip(ui, p, room));
                 });
+                if !crowded {
+                    ui.add_space(4.0);
+                    plus = settings::plus(ui, p).clicked();
+                }
             });
+            if plus {
+                self.start_tab();
+            }
         });
-    }
-
-    fn plus(&mut self) {
-        match self.wins.iter().position(|w| self.blank(w)) {
-            Some(w) => self.go_win(w),
-            None => self.connect_tab(Kind::Ssh),
-        }
     }
 
     fn tab_strip(&mut self, ui: &mut Ui, p: &Palette, room: f32) {
@@ -947,7 +1237,12 @@ impl App {
         let current = self.win();
         self.faces(p, ui.ctx());
         // Se non ci stanno tutte restano le icone, e il nome lo mostra quella sotto il mouse.
-        let tight = self.zones.faces.iter().map(|(_, f)| f.width(ui)).sum::<f32>() > room;
+        let share = self.share(ui, room, self.wins.get(current).map(|w| w.id).filter(|_| !self.preferring));
+        let tight = share.is_some();
+        if self.crowded != tight {
+            self.crowded = tight;
+            ui.ctx().request_repaint();
+        }
         let (mut over, mut last, mut deed) = (None, None, None);
         self.zones.strip.clear();
         // Trascinando verso un bordo della fila, la fila scorre.
@@ -967,24 +1262,25 @@ impl App {
             if taken == Some(win.id) {
                 continue;
             }
-            // La pagina per collegarsi non è una scheda: è il `+`.
+            // La pagina delle aperture rapide non è una scheda: è il `+`.
             let Some((face, i)) = self.face(win, p, ui.ctx()) else { continue };
             self.leaving(ui, p, last);
             last = Some(win.id);
             self.gap(ui, p, Some(win.id));
             let t = &self.tabs[i];
             let on = w == current && !self.preferring;
-            let (r, resp) = ui.allocate_exact_size(vec2(self.tab_width(ui, &face, win.id, tight, on), duck::BAR), Sense::click_and_drag());
+            let (r, resp) = ui.allocate_exact_size(vec2(self.tab_width(ui, &face, win.id, share, on), duck::BAR), Sense::click_and_drag());
             self.zones.strip.push((win.id, r));
             let open = r.width() > face.width(ui) * 0.8;
-            let x = egui::Rect::from_center_size(r.right_center() - vec2(20.0, 0.0), vec2(20.0, 20.0));
+            let x = egui::Rect::from_center_size(r.right_center() - vec2(20.0, 0.0), if duck::PHONE { vec2(36.0, duck::BAR) } else { vec2(20.0, 20.0) });
             let xr = ui.interact(x, ui.scope_id().with(("chiudi", win.id)), Sense::click());
-            let hover = resp.hovered() || xr.hovered();
+            let hover = self.drag.is_none() && (resp.hovered() || xr.hovered());
             if hover {
                 over = Some(win.id);
             }
-            face.paint(ui, p, r, on, hover);
-            if open && (on || hover) {
+            let away = self.landing(ui.ctx(), win.id, r);
+            face.paint(ui, p, r.translate(away), on, hover);
+            if away == egui::Vec2::ZERO && open && (on || hover) {
                 if xr.hovered() {
                     ui.painter().circle_filled(x.center(), 9.0, p.bg_pressed);
                 }
@@ -994,11 +1290,15 @@ impl App {
                 close = Some(w);
             } else if resp.clicked() || xr.clicked() {
                 go = Some(w);
-            } else if resp.drag_started() {
-                drag = Some(win.id);
+            }
+            // Come nei browser: la scheda si apre premendola, e da lì segue la mano.
+            if self.pulled(ui, &resp, 1.0) {
+                drag = Some((win.id, r));
+            } else if !duck::PHONE && !on && resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
+                go = Some(w);
             }
             // Col dito, lungo la barra si scorre; portandola fuori la scheda si stacca.
-            if cfg!(target_os = "android") && resp.dragged() {
+            if duck::PHONE && resp.dragged() {
                 ui.scroll_with_delta(vec2(resp.drag_delta().x, 0.0));
             }
             if let Page::Term(x) = &t.page {
@@ -1014,11 +1314,11 @@ impl App {
                     deed = self.session_menu(ui, t).or(deed.take());
                     duck::fold(ui, tr("Gruppo"), |ui| {
                         if ui.radio(x.group.is_empty(), tr("Nessuno")).clicked() {
-                            set = Some((i, String::new()));
+                            set = Some((t.id, String::new()));
                         }
                         for g in &groups {
                             if ui.radio(x.group == *g, g).clicked() {
-                                set = Some((i, g.clone()));
+                                set = Some((t.id, g.clone()));
                             }
                         }
                         if ui.button(tr("Nuovo…")).clicked() {
@@ -1043,17 +1343,27 @@ impl App {
                     }
                 });
             }
-            if on && self.grab {
-                resp.scroll_to_me(None);
+            // Una scheda scelta si porta in vista, e ci resta mentre le altre nascono e la fila
+            // cambia misura.
+            if on {
+                let (key, now) = (Id::unique("in vista"), ui.input(|i| i.time));
+                let is = (win.id, self.wins.len());
+                let (was, since) = ui.data(|d| d.get_temp::<((u64, usize), f64)>(key)).unwrap_or_default();
+                if was != is {
+                    ui.data_mut(|d| d.insert_temp(key, (is, now)));
+                }
+                let c = ui.clip_rect().expand(1.0);
+                if (self.grab || was != is || now - since < 0.8) && (r.left() < c.left() || r.right() > c.right()) {
+                    resp.scroll_to_me(None);
+                    ui.ctx().request_repaint();
+                }
             }
         }
         self.leaving(ui, p, last);
         self.gap(ui, p, None);
         self.zones.over = over;
-        if let Some((i, g)) = set
-            && let Page::Term(t) = &mut self.tabs[i].page
-        {
-            t.group = g;
+        if let Some((tab, g)) = set {
+            self.set_group(tab, &g);
         }
         if let Some(g) = badge {
             self.dialog = Some(Dialog::Icon { of: Whose::Group(g), filter: String::new(), focus: true });
@@ -1070,11 +1380,14 @@ impl App {
         if let Some(w) = go {
             self.go_win(w);
         }
-        if let Some(w) = drag {
-            self.start_drag(Thing::Win(w), p, ui.ctx());
+        if let Some(d) = self.drag.as_mut().filter(|_| taken.is_some()) {
+            d.fresh = false;
+        }
+        if let Some((w, r)) = drag {
+            self.start_drag(Thing::Win(w), Some(r), p, ui.ctx());
         }
         if let Some(w) = close {
-            self.close_win(w);
+            self.ask_close(w);
         }
     }
 
@@ -1096,6 +1409,9 @@ impl App {
             let how = if k.post_quantum { tr("post-quantum") } else { tr("classico") };
             out += &tf!("\nScambio {}: {}\nCifrario: {}", how, k.name, k.cipher);
         }
+        if let Some(f) = t.s.shared.recording() {
+            out += &tf!("\nRegistro: {}", f.display());
+        }
         let z = t.s.shared.size();
         out + &format!("\n{}×{}", z.num_cols, z.num_lines)
     }
@@ -1114,7 +1430,9 @@ impl App {
             let id = self.tabs[self.active].id;
             return self.paste(id, text, true);
         }
-        ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+        if !self.paste_files(ctx) {
+            ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+        }
         ctx.request_repaint();
         self.grab = true;
     }
@@ -1139,6 +1457,12 @@ impl App {
         let scheme = schemes::pick(&self.set.scheme, ui.visuals().dark_mode);
         let grab = self.take_grab(i);
         let set = Settings { font_size: self.font_for(id, ui.available_width()), ..self.set.clone() };
+        let whole = ui.available_rect_before_wrap();
+        let room = self.drawer(ui, p, i);
+        let told = matches!(&self.tabs[i].page, Page::Term(t) if self.wins[self.win()].root.panes().into_iter().filter_map(|x| self.index(x)).any(|x| matches!(&self.tabs[x].page, Page::Group(g) if g.name == t.group)));
+        let mut ui = ui.new_child(egui::UiBuilder::new().id_salt(("schermo", id)).max_rect(room));
+        ui.set_clip_rect(room.intersect(ui.clip_rect()));
+        let ui = &mut ui;
         let Page::Term(t) = &mut self.tabs[i].page else { return };
         t.s.shared.set_scheme(scheme.clone());
         let mut reconnect = false;
@@ -1172,7 +1496,7 @@ impl App {
                 });
             });
         }
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", feature = "phone"))]
         Panel::bottom(Id::unique(("tasti", id))).frame(Frame::new().fill(p.bg_sidebar).inner_margin(Margin::symmetric(4, 4))).show(ui, |ui| {
             touch_keys(ui, t, p);
         });
@@ -1180,7 +1504,14 @@ impl App {
             Panel::bottom(Id::unique(("chiusa", id))).frame(Frame::new().fill(p.bg_sidebar).inner_margin(Margin::symmetric(12, 8))).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        reconnect = duck::primary(ui, p, tr("Riapri")).clicked();
+                        reconnect = duck::primary(ui, p, if t.back.next.is_some() { tr("Riprova ora") } else { tr("Riapri") }).clicked();
+                        if let Some(next) = t.back.next {
+                            if duck::soft(ui, tr("Lascia chiusa")).clicked() {
+                                t.back = Back::default();
+                            }
+                            let left = next.saturating_duration_since(Instant::now()).as_secs() + 1;
+                            ui.label(RichText::new(tf!("riprovo fra {} s", left)).color(p.label_2));
+                        }
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                             ui.add(egui::Label::new(why.unwrap_or_else(|| tr("Sessione terminata. Invio la riapre.").into())).truncate());
                         });
@@ -1192,13 +1523,46 @@ impl App {
         if let Some(c) = t.s.shared.take_clipboard() {
             ui.ctx().copy_text(c);
         }
-        let mut pastes = vec![];
+        // Si vede che si sta registrando, e un clic apre la cartella.
+        if let Some(f) = t.s.shared.recording() {
+            let c = whole.intersect(room).right_top() + vec2(-12.0, 12.0);
+            ui.painter().circle_filled(c, 4.0, p.red);
+            let r = ui.interact(egui::Rect::from_center_size(c, vec2(18.0, 18.0)), Id::unique(("registro", id)), Sense::click());
+            if r.on_hover_text(f.display().to_string()).clicked()
+                && let Some(d) = f.parent()
+            {
+                crate::files::reveal(d);
+            }
+        }
+        // Con la shell comune accanto le copie si vedono già lì, tutte insieme.
+        let gone = if told { vec![] } else { {
+            // Dove non si sta scrivendo.
+            let low = {
+                use alacritty_terminal::grid::Dimensions;
+                let t = t.s.screen.lock();
+                (t.grid().cursor.point.line.0 as usize) < t.screen_lines() / 2
+            };
+            files::strips(ui, p, whole.intersect(room), low, files::term_strips(t))
+        } };
+        t.s.shared.moves(|m| !gone.iter().any(|g| std::ptr::eq(&**g, m)));
+        let (mut pastes, mut clip) = (vec![], false);
         for o in out {
             match o {
                 Out::Paste(x) => pastes.push(x),
+                Out::Clip => clip = true,
+                Out::Zoom(size) => {
+                    self.set.font_size = size;
+                    self.settle = true;
+                }
                 Out::Reconnect => reconnect = true,
-                Out::Ran(c) if self.set.suggest => self.hist.add(&history::place(&t.s.profile), &t.group, &c),
-                Out::Ran(_) => {}
+                Out::Ran(c) => {
+                    if group::wipes(&c).is_some() {
+                        t.wipe = Some(Instant::now() + Duration::from_millis(500));
+                    }
+                    if self.set.suggest {
+                        self.hist.add(&history::place(&t.s.profile), &t.group, &c);
+                    }
+                }
             }
         }
         if reconnect {
@@ -1208,6 +1572,10 @@ impl App {
         }
         for x in pastes {
             self.paste(id, x, true);
+        }
+        if clip {
+            self.go(i);
+            self.request_paste(&ui.ctx().clone());
         }
     }
 
@@ -1240,12 +1608,12 @@ impl App {
         let who = t.s.profile.title();
         let Some((a, values, fresh)) = &mut t.ask else { return };
         let mut done = None;
-        let r = Modal::new(Id::unique("domanda")).frame(Frame::popup(&ctx.global_style()).inner_margin(18)).show(ctx, |ui| {
+        let r = duck::modal("domanda").frame(Frame::popup(&ctx.global_style()).inner_margin(18)).show(ctx, |ui| {
             ui.set_width(dialog_width(ui));
             ui.heading(&a.title);
             duck::caption(ui, p, &who);
             if !a.text.is_empty() {
-                ui.add(egui::Label::new(&a.text).wrap().selectable(true));
+                duck::ask_text(ui, &a.text);
             }
             let mut enter = false;
             for (i, (label, echo)) in a.fields.iter().enumerate() {
@@ -1280,7 +1648,7 @@ impl App {
     fn dialogs(&mut self, ctx: &Context, p: &Palette) {
         let Some(mut d) = self.dialog.take() else { return };
         let mut keep = true;
-        let r = Modal::new(Id::unique("dialogo")).frame(Frame::popup(&ctx.global_style()).inner_margin(18)).show(ctx, |ui| {
+        let r = duck::modal("dialogo").frame(Frame::popup(&ctx.global_style()).inner_margin(18)).show(ctx, |ui| {
             ui.set_width(dialog_width(ui));
             match &mut d {
                 Dialog::Create { a, b, then, focus } => {
@@ -1335,6 +1703,32 @@ impl App {
                         if duck::danger(ui, p, tr("Elimina")).clicked() {
                             keep = false;
                             self.delete_profile(name);
+                            self.form.open = false;
+                        }
+                        if duck::soft(ui, tr("Annulla")).clicked() {
+                            keep = false;
+                        }
+                    });
+                }
+                Dialog::Close { win, live, copies } => {
+                    ui.heading(if *live > 1 { tf!("Chiudere {} sessioni?", live) } else { tr("Chiudere?").into() });
+                    if *copies > 0 {
+                        ui.label(tr("Ci sono copie di file in corso: si fermano a metà, e ciò che è incompleto viene tolto."));
+                    }
+                    if *live > 1 {
+                        ui.label(tr("Quello che sta girando si interrompe."));
+                    }
+                    ui.horizontal(|ui| {
+                        if duck::danger(ui, p, tr("Chiudi")).clicked() {
+                            keep = false;
+                            if let Some(id) = win {
+                                if let Some(w) = self.wins.iter().position(|w| w.id == *id) {
+                                    self.close_win(w);
+                                }
+                            } else {
+                                self.leaving = true;
+                                ctx.send_viewport_cmd(ViewportCommand::Close);
+                            }
                         }
                         if duck::soft(ui, tr("Annulla")).clicked() {
                             keep = false;
@@ -1357,7 +1751,7 @@ impl App {
                 }
                 Dialog::Icon { of, filter, focus } => {
                     match of {
-                        Whose::Tab(_) => ui.heading(tr("Icona della scheda")),
+                        Whose::Tab(_) | Whose::Form => ui.heading(tr("Icona della scheda")),
                         Whose::Group(g) => ui.heading(tf!("Icona del gruppo {}", g)),
                     };
                     if matches!(of, Whose::Group(_)) && !matches!(self.safe, Safe::Open(_)) {
@@ -1370,10 +1764,10 @@ impl App {
                     let now = match of {
                         Whose::Group(g) => self.group_icons().get(g).cloned(),
                         Whose::Tab(tab) => self.tabs.iter().find(|t| t.id == *tab).map(|t| match &t.page {
-                            Page::Connect(f) => f.p.icon.clone(),
                             Page::Term(t) => t.s.profile.icon.clone(),
-                            Page::Group(_) => String::new(),
+                            Page::Group(_) | Page::Start => String::new(),
                         }),
+                        Whose::Form => Some(self.form.p.icon.clone()),
                     };
                     let mut pick = glyphs::pick(ui, p, filter, &now.unwrap_or_default());
                     ui.horizontal(|ui| {
@@ -1389,6 +1783,7 @@ impl App {
                         match of {
                             Whose::Tab(tab) => self.set_icon(*tab, id),
                             Whose::Group(g) => self.set_group_icon(g, id),
+                            Whose::Form => self.form.p.icon = id.into(),
                         }
                     }
                 }
@@ -1407,7 +1802,7 @@ impl App {
                 }
                 Dialog::NewGroup { tab, name, focus } => {
                     ui.heading(tr("Gruppo della sessione"));
-                    duck::caption(ui, p, tr("Nome, nuovo o esistente. Per renderlo permanente scrivilo anche nella connessione salvata."));
+                    duck::caption(ui, p, tr("Nome, nuovo o esistente. Se la connessione è salvata, resta in questo gruppo."));
                     let r = ui.add(TextEdit::singleline(name).hint_text(tr("Switch di accesso")).desired_width(f32::INFINITY));
                     if std::mem::take(focus) {
                         r.request_focus();
@@ -1416,9 +1811,7 @@ impl App {
                     ui.horizontal(|ui| {
                         if (duck::primary(ui, p, tr("Aggiungi")).clicked() || enter) && !name.trim().is_empty() {
                             keep = false;
-                            if let Some(Page::Term(t)) = self.tabs.iter_mut().find(|t| t.id == *tab).map(|t| &mut t.page) {
-                                t.group = name.trim().into();
-                            }
+                            self.set_group(*tab, name.trim());
                         }
                         if duck::soft(ui, tr("Annulla")).clicked() {
                             keep = false;
@@ -1440,6 +1833,7 @@ impl App {
                                 State::Ready(_, How::Deb, next) => match update::apply(&How::Deb, &next) {
                                     Ok(()) => {
                                         self.updater.failed(String::new());
+                                        self.settle_memory();
                                         update::restart(&How::Deb);
                                         true
                                     }
@@ -1458,6 +1852,29 @@ impl App {
                             }
                         }
                         if duck::soft(ui, tr("Più tardi")).clicked() {
+                            keep = false;
+                        }
+                    });
+                }
+                Dialog::Remove { tab, dir, entries } => {
+                    let one = entries.len() == 1;
+                    ui.heading(if one { tf!("Eliminare «{}»?", entries[0].name) } else { tf!("Eliminare {} elementi?", entries.len()) });
+                    ui.label(if entries.iter().any(|e| e.dir && !e.link) {
+                        tr("Spariscono dalla macchina remota, le cartelle con tutto il contenuto. Non c'è un cestino.")
+                    } else {
+                        tr("Spariscono dalla macchina remota. Non c'è un cestino.")
+                    });
+                    duck::caption(ui, p, dir);
+                    ui.horizontal(|ui| {
+                        if duck::danger(ui, p, tr("Elimina")).clicked() {
+                            keep = false;
+                            if let Some(Page::Term(t)) = self.tabs.iter().find(|t| t.id == *tab).map(|t| &t.page)
+                                && let Some(b) = t.files.browser()
+                            {
+                                b.remove(std::mem::take(dir), std::mem::take(entries));
+                            }
+                        }
+                        if duck::soft(ui, tr("Annulla")).clicked() {
                             keep = false;
                         }
                     });
@@ -1508,7 +1925,7 @@ impl App {
         for h in hit {
             let (n, w) = (self.wins.len(), self.win());
             match h {
-                1 => self.connect_tab(Kind::Ssh),
+                1 => self.open(ctx, Profile::of(Kind::Local), None),
                 2 if self.preferring => self.prefer(false),
                 2 => self.close(self.active),
                 3 if self.preferring => self.prefs.search(),
@@ -1543,8 +1960,12 @@ fn two_passwords(ui: &mut Ui, p: &Palette, a: &mut String, b: &mut String, focus
     if std::mem::take(focus) {
         r.request_focus();
     }
+    let next = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
     duck::caption(ui, p, tr("Ripetila"));
     let r = ui.add(TextEdit::singleline(b).password(true).desired_width(f32::INFINITY));
+    if next {
+        r.request_focus();
+    }
     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
     let problem = if a.chars().count() < 8 {
         Some(tr("Almeno 8 caratteri; una frase di quattro parole è meglio"))
@@ -1567,49 +1988,66 @@ fn two_passwords(ui: &mut Ui, p: &Palette, a: &mut String, b: &mut String, focus
     out
 }
 
-/// I tasti che le tastiere dei telefoni non hanno.
-#[cfg(target_os = "android")]
+/// I tasti che una tastiera da telefono non ha: due file che riempiono la larghezza, le frecce
+/// a croce sotto al pollice. Di traverso lo schermo è basso: una fila sola.
+#[cfg(any(target_os = "android", feature = "phone"))]
 fn touch_keys(ui: &mut Ui, t: &mut Term, p: &Palette) {
-    ScrollArea::horizontal().scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+    #[derive(Clone, Copy)]
+    enum K {
+        Press(Key),
+        Put(&'static str),
+        Ctrl,
+        Alt,
+    }
+    use K::*;
+    let all = [
+        ("Esc", Press(Key::Escape)), ("|", Put("|")), ("/", Put("/")), ("-", Put("-")), ("~", Put("~")),
+        ("Home", Press(Key::Home)), ("↑", Press(Key::ArrowUp)), (tr("Fine"), Press(Key::End)),
+        ("Tab", Press(Key::Tab)), ("Ctrl", Ctrl), ("Alt", Alt), (tr("Pag↑"), Press(Key::PageUp)), (tr("Pag↓"), Press(Key::PageDown)),
+        ("←", Press(Key::ArrowLeft)), ("↓", Press(Key::ArrowDown)), ("→", Press(Key::ArrowRight)),
+    ];
+    let per = if ui.available_width() > 620.0 { all.len() } else { all.len() / 2 };
+    let size = vec2(ui.available_width() / per as f32, 38.0);
+    ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+    let mode = *t.s.screen.lock().mode();
+    for row in all.chunks(per) {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let key = |ui: &mut Ui, text: &str, on: bool| {
-                let b = Button::new(text).min_size(vec2(42.0, 38.0));
-                ui.add(if on { b.fill(p.chosen) } else { b }).clicked()
-            };
-            if key(ui, "⌨", false) {
-                crate::android::show_keyboard();
-            }
-            if key(ui, "Ctrl", t.v.sticky_ctrl) {
-                t.v.sticky_ctrl = !t.v.sticky_ctrl;
-            }
-            let mode = *t.s.screen.lock().mode();
-            for (l, k) in [
-                ("Esc", Key::Escape), ("Tab", Key::Tab), ("↑", Key::ArrowUp), ("↓", Key::ArrowDown), ("←", Key::ArrowLeft), ("→", Key::ArrowRight),
-            ] {
-                if key(ui, l, false)
-                    && let Some(b) = keys::encode(k, Modifiers::NONE, mode, false)
-                {
-                    t.v.type_bytes(&t.s, b);
+            for (name, k) in row {
+                let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+                // Toccarli non deve togliere la tastiera alla console.
+                t.v.hold |= resp.is_pointer_button_down_on() || resp.clicked();
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *name));
+                let on = matches!(k, Ctrl) && t.v.sticky_ctrl || matches!(k, Alt) && t.v.sticky_alt;
+                let down = resp.is_pointer_button_down_on();
+                let face = r.shrink2(vec2(2.0, 2.0));
+                ui.painter().rect_filled(face, duck::CONTROL, if on { p.accent } else if down { p.bg_pressed } else { p.bg_field_alt });
+                let tone = if on { p.accent_text } else { p.label };
+                ui.painter().text(face.center(), egui::Align2::CENTER_CENTER, name, egui::FontId::proportional(if name.chars().count() > 3 { 11.0 } else { 13.5 }), tone);
+                // Tenuto premuto si ripete, come su una tastiera vera.
+                let mut hit = resp.clicked();
+                if matches!(k, Press(_)) && down {
+                    let (now, dt) = ui.input(|i| (i.time - i.pointer.press_start_time().unwrap_or(i.time), f64::from(i.stable_dt)));
+                    let beat = |x: f64| ((x - 0.4) / 0.06).floor();
+                    hit |= now > 0.4 && beat(now) != beat(now - dt).max(-1.0);
+                    ui.ctx().request_repaint_after(Duration::from_millis(16));
                 }
-            }
-            for l in ["|", "/", "-", "~"] {
-                if key(ui, l, false) {
-                    t.v.type_bytes(&t.s, l.into());
+                if !hit {
+                    continue;
                 }
-            }
-            if key(ui, tr("Seleziona"), t.v.touch_select) {
-                t.v.touch_select = !t.v.touch_select;
-            }
-            for (l, k) in [("Home", Key::Home), (tr("Fine"), Key::End), (tr("Pag↑"), Key::PageUp), (tr("Pag↓"), Key::PageDown)] {
-                if key(ui, l, false)
-                    && let Some(b) = keys::encode(k, Modifiers::NONE, mode, false)
-                {
-                    t.v.type_bytes(&t.s, b);
+                match k {
+                    Press(k) => {
+                        let m = Modifiers { ctrl: std::mem::take(&mut t.v.sticky_ctrl), alt: std::mem::take(&mut t.v.sticky_alt), ..Modifiers::NONE };
+                        if let Some(b) = keys::encode(*k, m, mode, false) {
+                            t.v.type_bytes(&t.s, b);
+                        }
+                    }
+                    Put(x) => t.v.type_bytes(&t.s, (*x).into()),
+                    Ctrl => t.v.sticky_ctrl = !t.v.sticky_ctrl,
+                    Alt => t.v.sticky_alt = !t.v.sticky_alt,
                 }
             }
         });
-    });
+    }
 }
 
 impl eframe::App for App {
@@ -1622,10 +2060,21 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut egui::RawInput) {
         frame::grab_edges(ctx, raw);
         let in_term = matches!(self.tabs.get(self.active), Some(Tab { id, page: Page::Term(_) }) if ctx.memory(|m| m.has_focus(view::focus_id(*id))));
+        let in_page = !self.preferring && self.dialog.is_none() && !ctx.any_popup_open() && !self.wins.is_empty();
         let mac = cfg!(target_os = "macos");
         let mut paste = false;
         raw.events.retain_mut(|e| {
             let Event::Key { key, pressed: true, modifiers: m, .. } = e else { return true };
+            // Il gesto «indietro» chiude ciò che sta sopra; da una console lascia l'app aperta.
+            if *key == Key::BrowserBack {
+                if in_page {
+                    #[cfg(target_os = "android")]
+                    crate::android::to_back();
+                    return false;
+                }
+                *key = Key::Escape;
+                return true;
+            }
             let shift_insert = *key == Key::Insert && m.matches_exact(Modifiers::SHIFT);
             let cmd = if mac {
                 m.mac_cmd && !m.shift
@@ -1649,7 +2098,9 @@ impl eframe::App for App {
                 raw.events.push(Event::Paste(t));
                 return;
             }
-            ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+            if !self.paste_files(ctx) {
+                ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+            }
             ctx.request_repaint();
         }
     }
@@ -1660,6 +2111,14 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.save_history();
+        self.settle_memory();
+        // Le copie a metà tolgono i loro pezzi prima che il programma sparisca.
+        let moves: Vec<_> = self.tabs.iter().filter_map(|t| if let Page::Term(t) = &t.page { Some(t.s.shared.moves(|_| true)) } else { None }).flatten().filter(|m| m.end().is_none()).collect();
+        moves.iter().for_each(|m| m.stop());
+        let since = Instant::now();
+        while moves.iter().any(|m| m.end().is_none()) && since.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         if let State::Ready(_, how, next) = self.updater.state() {
             // Il pacchetto di sistema chiede una password: solo se lo si è chiesto.
             if (self.restart || how != How::Deb) && update::apply(&how, &next).is_ok() && self.restart {
@@ -1673,7 +2132,10 @@ impl eframe::App for App {
         // I tre pulsanti di macOS, in mezzo alla nostra barra; altrove non fa nulla.
         frame.set_traffic_lights_position(&ctx, egui::Rangef::new(0.0, duck::BAR), 12.0);
         let p = duck::window_palette(ui.visuals().dark_mode);
-        self.poll_safe();
+        self.poll_safe(&ctx);
+        self.ask_exit(&ctx);
+        self.poll_probes(&ctx);
+        self.revive(&ctx);
         self.shortcuts(&ctx);
         for t in &mut self.tabs {
             if let Page::Group(g) = &mut t.page
@@ -1697,13 +2159,39 @@ impl eframe::App for App {
         // Un po' d'aria fra la barra e quello che c'è sotto.
         let body = Frame::new().fill(p.bg_content).inner_margin(Margin { top: 3, ..Margin::ZERO });
         CentralPanel::default().frame(body).show(ui, |ui| if self.preferring { self.settings_page(ui, &p) } else { self.panes(ui, &p) });
+        if self.settle && !self.preferring && !ctx.input(|i| i.pointer.any_down()) {
+            self.settle = false;
+            self.save_settings();
+        }
         self.drag_step(&ctx, &p);
+        self.cargo_step(&ctx, &p);
+        // Se nessuno ascolta la tastiera (un menu chiuso, un clic su un tasto) torna alla console.
+        // Su Android vorrebbe dire far salire la tastiera da sola.
+        let asked = self.tabs.get(self.active).is_some_and(|t| matches!(&t.page, Page::Term(t) if t.ask.is_some()));
+        if !duck::PHONE
+            && !self.preferring
+            && !asked
+            && self.dialog.is_none()
+            && ctx.memory(|m| m.focused()).is_none()
+            && !egui::Popup::is_any_open(&ctx)
+            && !ctx.input(|i| i.pointer.any_down())
+        {
+            self.grab = true;
+        }
         // Una domanda della sessione che sta sotto aspetta che si esca dalle impostazioni.
         if !self.preferring {
             self.ask(&ctx, &p);
         }
         self.dialogs(&ctx, &p);
         self.motion.finish(&ctx);
+        #[cfg(target_os = "android")]
+        {
+            // Nessuno scrive più: la tastiera se ne va.
+            let (key, now) = (Id::unique("si scrive"), ctx.output(|o| o.ime.is_some()));
+            if ctx.data_mut(|d| std::mem::replace(d.get_temp_mut_or_default::<bool>(key), now)) && !now {
+                crate::android::hide_keyboard();
+            }
+        }
         #[cfg(target_os = "android")]
         ctx.output(|o| {
             for c in &o.commands {
@@ -1739,6 +2227,7 @@ impl eframe::App for App {
         if self.set.update {
             self.updater.tick(&ctx);
         }
+        self.remember(&ctx);
         frame::edge_cursor(&ctx);
         self.sounds();
 

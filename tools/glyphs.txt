@@ -9,11 +9,13 @@ wireguard openvpn tailscale ~headscale zerotier ~netbird pangolin nebula ~twinga
 @Sicurezza e identità
 ~wazuh ~crowdsec ~crowdstrike trendmicro kaspersky bitdefender malwarebytes mcafee ~microsoft-defender ~tenable qualys ~greenbone snyk trivy metasploit burpsuite owasp authentik ~keycloak authelia okta auth0 ~duo ~zitadel ~freeipa ~openldap ~lldap ~entra-id vaultwarden bitwarden 1password lastpass keepassxc passbolt openssl
 @Virtualizzazione e cloud
-proxmox vmware ~vmware-esxi ~xcp-ng ~xen-orchestra ~xen qemu virtualbox hyperv nutanix openstack apachecloudstack docker podman linuxcontainers ~incus kubernetes k3s redhatopenshift rancher ~harvester portainer helm containerd istio linkerd cilium argo ~harbor ~kasm cockpit webmin cpanel plesk ~ispconfig coolify ~dokploy amazonwebservices azure googlecloud ~ibm oracle alibabacloud digitalocean ~linode hetzner ovh vultr scaleway upcloud contabo ionos netlify vercel
+proxmox vmware ~vmware-esxi ~xcp-ng ~xen-orchestra ~xen qemu virtualbox hyperv nutanix talos longhorn openstack apachecloudstack docker podman linuxcontainers ~incus kubernetes k3s redhatopenshift rancher ~harvester portainer helm containerd istio linkerd cilium argo ~harbor ~kasm cockpit webmin cpanel plesk ~ispconfig coolify ~dokploy amazonwebservices azure googlecloud ~ibm oracle alibabacloud digitalocean ~linode hetzner ovh vultr scaleway upcloud contabo ionos netlify vercel
 @Archiviazione e backup
-truenas synology qnap unraid openmediavault netapp ceph rook minio veeam ~acronis veritas ~proxmox-backup-server borgbackup duplicati ~kopia syncthing rclone
+truenas synology qnap ~asustor ~terramaster ~ugreen unraid openmediavault ~casaos ~umbrel ~xigmanas ~rockstor freenas ~western-digital ~wd-mycloud seagate netapp ceph rook minio veeam ~acronis veritas ~proxmox-backup-server borgbackup duplicati ~kopia syncthing rclone
 @Automazione e sviluppo
-ansible ~awx ~semaphore terraform opentofu pulumi puppet chef saltproject vagrant packer consul vault nomad rundeck git github gitlab gitea forgejo bitbucket jenkins ~azure-devops teamcity bamboo circleci drone ~woodpecker-ci sonarqube ~nexus jfrog n8n nodered php nodedotjs python ruby go rust openjdk dotnet django flask gnubash powershell tmux zsh vim arduino espressif nvidia ollama ~openai anthropic huggingface jupyter
+ansible ~awx ~semaphore terraform opentofu pulumi puppet chef saltproject vagrant packer consul vault nomad rundeck git github gitlab gitea forgejo bitbucket jenkins ~azure-devops teamcity bamboo circleci drone ~woodpecker-ci sonarqube ~nexus jfrog n8n nodered php nodedotjs python ruby go rust openjdk dotnet django flask gnubash powershell tmux zsh vim arduino espressif
+@Intelligenza artificiale
+ollama ~openai anthropic claude ~hermes-agent-alt googlegemini mistralai huggingface nvidia ~open-webui ~librechat ~localai vllm lmstudio ~invoke-ai ~jan ~flowise langchain langgraph crewai modelcontextprotocol openrouter perplexity deepseek qwen ~grok ~kimi-ai meta githubcopilot cursor windsurf ~openclaw opencode qdrant milvus ~chroma jupyter pytorch tensorflow keras mlflow ray
 @Web
 nginx nginxproxymanager apache apachetomcat caddy traefikproxy haproxy envoyproxy kong ~lighttpd wordpress nextcloud owncloud drupal joomla ghost ~mediawiki
 @Dati
@@ -23,4 +25,4 @@ mysql mariadb postgresql sqlite microsoftsqlserver mongodb redis ~valkey elastic
 @Casa e dispositivi
 homeassistant frigate ~hikvision ~reolink ~axis siemens schneiderelectric ~apc zebratechnologies epson ~brother ~lexmark kyocera ~ricoh ~cups plex jellyfin emby immich
 @Generiche
-=server =server-cog =hard-drive =database =router =network =ethernet-port =shield =brick-wall-fire =wifi =radio-tower =cloud =laptop =monitor =smartphone =printer =camera =phone =cpu =terminal =globe =mail =folder =lock =key =house =building-2 =factory =flask-conical =bug =star =heart =zap =flag =triangle-alert =user =users =wrench =cable =usb =plug =battery =thermometer =tv =gamepad-2 =bot
+=server =server-cog +cluster +nodes +hypervisor +vm =container =boxes =layers +rack =server-nas +nas-2 +nas-4 +san +balancer =database-backup =brain-circuit =hard-drive =database =router =network =ethernet-port =shield =brick-wall-fire =wifi =radio-tower =cloud =laptop =monitor =smartphone =printer =camera =phone =cpu =terminal =globe =mail =folder =lock =key =house =building-2 =factory =flask-conical =bug =star =heart =zap =flag =triangle-alert =user =users =wrench =cable =usb =plug =battery =thermometer =tv =gamepad-2 =bot

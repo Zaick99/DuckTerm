@@ -10,7 +10,9 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 <a href="https://github.com/Zaick99/DuckTerm/releases/latest"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.3.11"></a>
 <a href="LICENSE"><img src="assets/readme/badge-license.svg" height="28" alt="MIT license"></a>
 
-[**Download**](#download) · [Guide](docs/guide.md) · [Changelog](CHANGELOG.md)
+<a href="#download"><img src="assets/readme/badge-download.svg" height="28" alt="Download"></a>
+<a href="docs/guide.md"><img src="assets/readme/badge-guide.svg" height="28" alt="Guide"></a>
+<a href="CHANGELOG.md"><img src="assets/readme/badge-changelog.svg" height="28" alt="Changelog"></a>
 
 <br>
 

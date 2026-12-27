@@ -47,6 +47,8 @@ pub struct Ask {
     /// Etichetta e se il testo si può mostrare mentre si scrive.
     pub fields: Vec<(String, bool)>,
     pub ok: &'static str,
+    /// Perché lo si chiede di nuovo: la risposta di prima non andava bene.
+    pub wrong: Option<&'static str>,
     pub reply: oneshot::Sender<Option<Vec<String>>>,
 }
 
@@ -66,6 +68,7 @@ pub struct Shared {
     title: Mutex<Option<String>>,
     kex: Mutex<Option<Kex>>,
     asks: Mutex<VecDeque<Ask>>,
+    wrong: Mutex<Option<&'static str>>,
     size: Mutex<WindowSize>,
     scheme: Mutex<Arc<Scheme>>,
     clipboard: Mutex<Option<String>>,
@@ -251,6 +254,10 @@ impl Shared {
     pub fn recording(&self) -> Option<std::path::PathBuf> {
         lock(&self.journal).as_ref().map(|j| j.path.clone())
     }
+    /// La prossima domanda dirà cosa non andava nella risposta.
+    pub fn wrong(&self, why: &'static str) {
+        *lock(&self.wrong) = Some(why);
+    }
     pub fn refuse(&self) {
         self.refused.store(true, Ordering::Release);
     }
@@ -265,6 +272,7 @@ impl Shared {
         *lock(&self.title) = None;
         *lock(&self.writer) = None;
         lock(&self.asks).clear();
+        *lock(&self.wrong) = None;
         self.set_status(Status::Connecting);
     }
     /// Invia un comando catturandone la risposta. Va chiamata senza tenere bloccato `screen`.
@@ -296,7 +304,8 @@ impl Shared {
         danger: bool,
     ) -> Option<Vec<String>> {
         let (reply, answer) = oneshot::channel();
-        lock(&self.asks).push_back(Ask { title: title.into(), text: text.into(), danger, fields, ok, reply });
+        let wrong = lock(&self.wrong).take();
+        lock(&self.asks).push_back(Ask { title: title.into(), text: text.into(), danger, fields, ok, wrong, reply });
         self.notify();
         answer.await.ok().flatten()
     }
@@ -387,6 +396,7 @@ pub fn new(ctx: &egui::Context, scrollback: usize, scheme: Arc<Scheme>) -> (Scre
         title: Mutex::new(None),
         kex: Mutex::new(None),
         asks: Mutex::default(),
+        wrong: Mutex::default(),
         size: Mutex::new(size),
         scheme: Mutex::new(scheme),
         clipboard: Mutex::new(None),

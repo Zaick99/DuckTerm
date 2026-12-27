@@ -467,6 +467,12 @@ impl App {
         self.form.show(q);
     }
 
+    /// Una connessione aperta al volo, da salvare: il modulo è già pieno.
+    pub(super) fn keep_connection(&mut self, q: crate::model::Profile) {
+        self.add_connection();
+        self.form.p = q;
+    }
+
     pub(super) fn settings_page(&mut self, ui: &mut Ui, p: &Palette) {
         let before = self.set.clone();
         let mut act = None;

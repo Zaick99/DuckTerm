@@ -22,6 +22,8 @@ pub struct Form {
     error: Option<&'static str>,
     /// La connessione da cui si è copiata questa, finché non la si salva.
     copied: Option<String>,
+    /// I dati dell'ultima prova del modulo: cambiati quelli, l'esito non vale più.
+    tried: Option<Profile>,
     /// La connessione salvata che si sta modificando.
     pub from: Option<String>,
     focus: bool,
@@ -38,7 +40,7 @@ fn copy_name(name: &str, taken: &[Profile]) -> String {
 
 impl Form {
     pub fn new(p: Profile) -> Self {
-        Form { p, filter: String::new(), more: false, keep: false, ports: None, error: None, copied: None, from: None, focus: false, open: false }
+        Form { p, filter: String::new(), more: false, keep: false, ports: None, error: None, copied: None, tried: None, from: None, focus: false, open: false }
     }
 
     /// Una connessione già fatta come modello: stessi campi, nome nuovo.
@@ -67,15 +69,8 @@ impl Form {
 
     /// Vero se i dati bastano per collegarsi; se no, dice cosa manca.
     fn ready(&mut self) -> bool {
-        // «utente@host:porta» scritto tutto nel campo host.
-        if self.p.kind == Kind::Ssh
-            && self.p.host.contains('@')
-            && let Some(t) = Profile::parse_target(&self.p.host)
-        {
-            if t.port != 22 {
-                self.p.port = t.port;
-            }
-            (self.p.user, self.p.host) = (t.user, t.host);
+        if matches!(self.p.kind, Kind::Ssh | Kind::Telnet | Kind::Raw) {
+            self.p.split_host();
         }
         self.error = self.p.problem();
         self.error.is_none()
@@ -118,7 +113,7 @@ pub fn show(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want>
     if duck::PHONE && !wide && !f.open {
         let frame = Frame::new().fill(k.p.bg_content).inner_margin(Margin::symmetric(14, 8));
         Panel::bottom(egui::Id::unique("nuova")).frame(frame).show_separator_line(false).show(ui, |ui| add(ui, f, k.p));
-        CentralPanel::default().frame(frame).show(ui, |ui| want = saved(ui, f, k));
+        CentralPanel::default().frame(frame).show(ui, |ui| want = saved(ui, f, k, true));
         return want;
     }
     if wide {
@@ -126,7 +121,7 @@ pub fn show(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want>
         Panel::left(egui::Id::unique("salvate")).default_size(236.0).size_range(170.0..=420.0).resizable(true).frame(frame).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             Panel::bottom(egui::Id::unique("nuova")).frame(Frame::new().inner_margin(Margin { top: 8, ..Margin::ZERO })).show_separator_line(false).show(ui, |ui| add(ui, f, k.p));
-            want = saved(ui, f, k);
+            want = saved(ui, f, k, true);
         });
     }
     CentralPanel::default().frame(Frame::new().fill(k.p.bg_content)).show(ui, |ui| {
@@ -137,7 +132,7 @@ pub fn show(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want>
                 want = want.take().or(w);
                 if !wide && !duck::PHONE {
                     ui.add_space(18.0);
-                    let w = saved(ui, f, k);
+                    let w = saved(ui, f, k, false);
                     want = want.take().or(w);
                     ui.add_space(8.0);
                     add(ui, f, k.p);
@@ -170,7 +165,8 @@ fn tone(p: &Palette, v: Verdict) -> egui::Color32 {
     }
 }
 
-fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look) -> Option<Want> {
+/// `own`: con una barra di scorrimento sua; dentro a una pagina che scorre già se ne vedrebbe un pezzetto.
+fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look, own: bool) -> Option<Want> {
     let p = k.p;
     let mut want = None;
     let real = |q: &&Profile| !q.off && q.kind != Kind::Local;
@@ -205,7 +201,7 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look) -> Option<Want> {
     // La barra ha una corsia sua: sopra alle righe coprirebbe testo e interruttori.
     let bar = &mut ui.spacing_mut().scroll;
     bar.floating_allocated_width = bar.bar_width + 4.0;
-    ScrollArea::vertical().id_salt("elenco").auto_shrink([false, true]).show(ui, |ui| {
+    ScrollArea::vertical().id_salt("elenco").scroll([false, own]).auto_shrink([false, true]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         for part in list.chunk_by(|a, b| a.group == b.group) {
             let group = part[0].group.as_str();
@@ -359,6 +355,7 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
     let p = k.p;
     let mut want = None;
     let mut enter = false;
+    let was = f.p.clone();
     ui.spacing_mut().item_spacing.y = 10.0;
 
     let labels: Vec<&str> = Kind::ALL.iter().map(|k| k.label()).collect();
@@ -481,19 +478,22 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
         options(ui, f, k);
     }
 
-    if let Some(e) = f.error {
-        ui.label(RichText::new(e).color(p.red));
+    if f.p != was {
+        f.error = None;
     }
     // Quella salvata che si sta modificando, anche mentre le si cambia nome.
     let mine = f.from.clone().filter(|n| k.profiles.iter().any(|q| q.name == *n));
     if mine.is_some() {
         f.copied = None;
     }
-    if let Some(from) = &f.copied {
-        duck::caption(ui, p, &tf!("Copia di «{}», non ancora salvata: cambia quello che serve e premi Salva.", from));
-    }
+    let saved = k.profiles.contains(&f.p);
     let note = if f.p.kind == Kind::Local { tr("Salva la connessione") } else { tr("Salva la connessione con le credenziali") };
-    ui.checkbox(&mut f.keep, note).on_hover_text(tr("Aprendola resta nella cassaforte cifrata: la prossima volta basta un clic."));
+    // Già nella cassaforte così com'è: la spunta lo dice, e non c'è altro da scegliere.
+    if saved {
+        ui.add_enabled(false, egui::Checkbox::new(&mut true, tr("Salvata nella cassaforte")));
+    } else {
+        ui.checkbox(&mut f.keep, note).on_hover_text(tr("Aprendola resta nella cassaforte cifrata: la prossima volta basta un clic."));
+    }
     // Su uno schermo stretto i tasti vanno a capo, invece di uscirne.
     ui.horizontal_wrapped(|ui| {
         if duck::primary(ui, p, tr("Apri")).clicked() || enter {
@@ -507,6 +507,7 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
             && f.ready()
         {
             let saved = k.profiles.contains(&f.p);
+            f.tried = Some(f.p.clone());
             want = Some(Want::Test(f.p.clone(), if saved { f.p.name.clone() } else { String::new() }));
         }
         if let Some(name) = &mine {
@@ -519,8 +520,16 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
             }
         }
     });
+    // Sotto ai tasti: comparendo non li sposta da sotto al puntatore.
+    if let Some(e) = f.error {
+        ui.label(RichText::new(e).color(p.red));
+    }
+    if let Some(from) = &f.copied {
+        duck::caption(ui, p, &tf!("Copia di «{}», non ancora salvata: cambia quello che serve e premi Salva.", from));
+    }
     let saved = k.profiles.contains(&f.p);
-    if let Some(x) = k.probes.get(if saved { f.p.name.as_str() } else { "" }) {
+    let probe = if saved { k.probes.get(&f.p.name) } else { k.probes.get("").filter(|_| f.tried.as_ref().is_some_and(|q| same_door(q, &f.p))) };
+    if let Some(x) = probe {
         if let Some(a) = &x.ask {
             let r = Frame::new().fill(p.bg_field_alt).stroke(egui::Stroke::new(1.0_f32, if a.danger { p.red } else { p.separator })).corner_radius(4).inner_margin(12).show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -558,6 +567,11 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
         });
     }
     want
+}
+
+/// Vero se cambia solo ciò che non tocca il collegamento.
+fn same_door(a: &Profile, b: &Profile) -> bool {
+    *a == Profile { name: a.name.clone(), group: a.group.clone(), icon: a.icon.clone(), ..b.clone() }
 }
 
 fn serial(ui: &mut Ui, f: &mut Form, p: &Palette) {
@@ -729,6 +743,13 @@ fn steps(ui: &mut Ui, p: &Palette, list: &mut Vec<Step>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_test_is_about_the_door_not_the_name() {
+        let a = Profile { host: "192.0.2.1".into(), ..Profile::default() };
+        assert!(same_door(&a, &Profile { name: "web".into(), group: "casa".into(), ..a.clone() }));
+        assert!(!same_door(&a, &Profile { port: 2222, ..a.clone() }));
+    }
 
     #[test]
     fn copies_never_take_a_name_in_use() {

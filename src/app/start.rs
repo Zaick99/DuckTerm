@@ -84,6 +84,11 @@ fn shelf(ui: &mut Ui, p: &Palette, title: &str, add: impl FnOnce(&mut Ui, f32)) 
     });
 }
 
+/// Vero se è un indirizzo scritto per intero, e non un pezzo di nome da cercare.
+fn whole(needle: &str) -> bool {
+    needle.contains('@') || Profile::parse_target(needle).is_some_and(|t| t.port != 22 || t.host.parse::<std::net::IpAddr>().is_ok())
+}
+
 /// Il margine ai due lati della pagina.
 fn side(room: f32) -> f32 {
     ((room - 700.0) / 2.0).max(18.0)
@@ -288,7 +293,7 @@ impl App {
             return Some(saved(q));
         }
         let address = || Profile::parse_target(&self.quick).map(|q| Goal::Address(Box::new(q)));
-        if needle.contains('@') {
+        if whole(&needle) {
             return address();
         }
         if let Some(q) = all.iter().find(|q| near(q, &needle)) {
@@ -417,5 +422,16 @@ impl App {
         if let Some(q) = edit {
             self.edit_connection(q);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_whole_address_is_not_a_search() {
+        assert!(["10.0.0.1", "root@web", "web:2222"].iter().all(|s| whole(s)));
+        assert!(!["web", "10.0.0", "bash"].iter().any(|s| whole(s)));
     }
 }

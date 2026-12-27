@@ -3987,3 +3987,45 @@ Conexión SSH
 Connexion SSH
 SSH-Verbindung
 Conexão SSH
+
+Collegati a
+Connect to
+Conectar a
+Se connecter à
+Verbinden mit
+Conectar a
+
+SSH · Invio, o un clic
+SSH · Enter, or a click
+SSH · Intro, o un clic
+SSH · Entrée, ou un clic
+SSH · Eingabe oder ein Klick
+SSH · Enter, ou um clique
+
+Salvata nella cassaforte
+Saved in the vault
+Guardada en la bóveda
+Enregistrée dans le coffre
+Im Tresor gespeichert
+Salva no cofre
+
+Salva la connessione…
+Save the connection…
+Guardar la conexión…
+Enregistrer la connexion…
+Verbindung speichern…
+Salvar a conexão…
+
+Il file della chiave non c'è: {}
+The key file is not there: {}
+El archivo de la clave no existe: {}
+Le fichier de la clé n'existe pas : {}
+Die Schlüsseldatei gibt es nicht: {}
+O arquivo da chave não existe: {}
+
+Questa è la chiave pubblica: serve quella privata, di solito il file con lo stesso nome senza .pub
+This is the public key: the private one is needed, usually the file with the same name without .pub
+Esta es la clave pública: hace falta la privada, normalmente el archivo con el mismo nombre sin .pub
+Ceci est la clé publique : il faut la clé privée, en général le fichier du même nom sans .pub
+Das ist der öffentliche Schlüssel: gebraucht wird der private, meist die Datei mit demselben Namen ohne .pub
+Esta é a chave pública: é preciso a privada, normalmente o arquivo com o mesmo nome sem .pub

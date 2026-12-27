@@ -270,6 +270,8 @@ enum Deed {
     Files(u64),
     /// Comincia o smette di scrivere la sessione in un file.
     Record(u64),
+    /// Mette nel modulo una connessione aperta e mai salvata.
+    Keep(Profile),
 }
 
 #[derive(Clone, Copy)]
@@ -407,7 +409,12 @@ impl App {
             self.back = Some(t.id);
         }
         match self.wins.iter().position(|w| self.blank(w)) {
-            Some(w) => self.go_win(w),
+            Some(w) => {
+                // In fondo, accanto al `+` che la apre: ciò che ci si sceglie nasce lì.
+                let x = self.wins.remove(w);
+                self.wins.push(x);
+                self.go_win(self.wins.len() - 1);
+            }
             None => self.push(Page::Start),
         }
     }
@@ -1104,6 +1111,7 @@ impl App {
                     self.toggle_files(i);
                 }
             }
+            Deed::Keep(q) => self.keep_connection(q),
             Deed::Record(tab) => {
                 let Some(Page::Term(t)) = self.tabs.iter().find(|t| t.id == tab).map(|t| &t.page) else { return };
                 if t.s.shared.recording().is_some() {
@@ -1195,6 +1203,12 @@ impl App {
         }
         if !cfg!(target_os = "android") && ui.button(if t.s.shared.recording().is_some() { tr("Smetti di registrare") } else { tr("Registra in un file") }).clicked() {
             out = Some(Deed::Record(tab.id));
+            ui.close();
+        }
+        let q = &t.s.profile;
+        let kept = |x: &Profile| (!q.name.is_empty() && x.name == q.name) || (x.kind, &x.host, x.port, &x.user, &x.device) == (q.kind, &q.host, q.port, &q.user, &q.device);
+        if q.kind != Kind::Local && !self.locked() && !self.profiles().iter().any(kept) && ui.button(tr("Salva la connessione…")).clicked() {
+            out = Some(Deed::Keep(q.clone()));
             ui.close();
         }
         duck::fold(ui, tr("Modifica"), |ui| {
@@ -1666,6 +1680,9 @@ impl App {
             if !a.text.is_empty() {
                 duck::ask_text(ui, &a.text);
             }
+            if let Some(why) = a.wrong {
+                ui.label(RichText::new(why).color(p.red));
+            }
             let mut enter = false;
             for (i, (label, echo)) in a.fields.iter().enumerate() {
                 duck::caption(ui, p, label);
@@ -2081,7 +2098,7 @@ fn two_passwords(ui: &mut Ui, p: &Palette, a: &mut String, b: &mut String, focus
     if std::mem::take(focus) {
         r.request_focus();
     }
-    let next = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+    let (first, next) = (r.id, r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)));
     duck::caption(ui, p, tr("Ripetila"));
     let r = duck::secret(ui, TextEdit::singleline(b).desired_width(f32::INFINITY));
     if next {
@@ -2095,7 +2112,12 @@ fn two_passwords(ui: &mut Ui, p: &Palette, a: &mut String, b: &mut String, focus
     } else {
         None
     };
-    duck::caption(ui, p, problem.unwrap_or(" "));
+    // Premuto Invio con qualcosa che non va, la tastiera resta sul campo da correggere.
+    if enter && problem.is_some() {
+        ui.memory_mut(|m| m.request_focus(if a.chars().count() < 8 { first } else { r.id }));
+    }
+    let late = problem.is_some() && b.chars().count() >= a.chars().count() && !b.is_empty();
+    ui.label(RichText::new(problem.unwrap_or(" ")).size(11.0).color(if late { p.red } else { p.label_2 }));
     let mut out = None;
     ui.horizontal(|ui| {
         let r = ui.add_enabled_ui(problem.is_none(), |ui| duck::primary(ui, p, ok)).inner;

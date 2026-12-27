@@ -480,11 +480,13 @@ async fn authenticate(h: &mut Handle<Client>, p: &Profile, sink: &mut Sink) -> R
                     continue;
                 }
                 sink.note(tr("Password non accettata"));
+                shared.wrong(tr("Password non accettata"));
             } else if a.can(MethodKind::KeyboardInteractive) {
                 if a.interactive(&shared, &mut saved).await? {
                     return Ok(());
                 }
                 sink.note(tr("Accesso non riuscito"));
+                shared.wrong(tr("Accesso non riuscito"));
             } else {
                 break;
             }
@@ -501,14 +503,26 @@ fn is_pem(s: &str) -> bool {
     s.contains("-----BEGIN") || s.trim_start().starts_with("PuTTY-User-Key-File")
 }
 
+/// La metà che si dà al server: scelta per sbaglio al posto dell'altra.
+fn is_public(s: &str) -> bool {
+    let s = s.trim_start();
+    ["ssh-ed25519 ", "ssh-rsa ", "ecdsa-sha2-", "sk-ssh-", "sk-ecdsa-", "---- BEGIN SSH2 PUBLIC KEY"].iter().any(|k| s.starts_with(k))
+}
+
 async fn load_key(p: &Profile, shared: &Shared) -> Result<PrivateKey, String> {
-    let text = if is_pem(&p.key) {
+    let text = if is_pem(&p.key) || is_public(&p.key) {
         p.key.clone()
     } else {
         let path = expand(p.key.trim());
-        std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?
+        std::fs::read_to_string(&path).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => tf!("Il file della chiave non c'è: {}", path.display()),
+            _ => format!("{}: {e}", path.display()),
+        })?
     };
     let text = zeroize::Zeroizing::new(text);
+    if is_public(&text) {
+        return Err(tr("Questa è la chiave pubblica: serve quella privata, di solito il file con lo stesso nome senza .pub").into());
+    }
     let mut pass = (!p.key_pass.is_empty()).then(|| p.key_pass.clone());
     for _ in 0..3 {
         match russh::keys::decode_secret_key(&text, pass.as_deref()) {
@@ -516,6 +530,9 @@ async fn load_key(p: &Profile, shared: &Shared) -> Result<PrivateKey, String> {
             Err(russh::keys::Error::KeyIsEncrypted) => {}
             Err(e) if pass.is_none() && !text.contains("ncryp") => return Err(tf!("Chiave non leggibile: {}", e)),
             Err(_) => {}
+        }
+        if pass.is_some() {
+            shared.wrong(tr("Passphrase della chiave errata"));
         }
         let f = vec![(tr("Passphrase").to_string(), false)];
         let a = shared.ask(tr("Chiave protetta"), tr("La chiave privata è cifrata."), f, tr("Sblocca"), false).await;

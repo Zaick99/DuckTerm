@@ -225,6 +225,24 @@ impl Profile {
         }
     }
 
+    /// Divide «utente@host:porta» scritto tutto nel campo host.
+    pub fn split_host(&mut self) {
+        let text = self.host.trim();
+        let rest = text.rsplit_once('@').map_or(text, |x| x.1);
+        let port = rest.starts_with('[') && rest.contains("]:") || !rest.starts_with('[') && rest.matches(':').count() == 1;
+        if !(port || rest.starts_with('[') || self.kind == Kind::Ssh && text.contains('@')) {
+            return;
+        }
+        let Some(t) = Profile::parse_target(text) else { return };
+        if port {
+            self.port = t.port;
+        }
+        if !t.user.is_empty() {
+            self.user = t.user;
+        }
+        self.host = t.host;
+    }
+
     /// Accetta `utente@host:porta`, `[::1]:22` e un IPv6 nudo.
     pub fn parse_target(text: &str) -> Option<Profile> {
         let text = text.trim();
@@ -344,6 +362,22 @@ pub fn put(list: &mut Vec<Profile>, p: Profile, was: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_address_in_the_host_field_is_divided() {
+        let of = |kind, host: &str| {
+            let mut p = Profile { kind, host: host.into(), user: "io".into(), port: 7, ..Profile::default() };
+            p.split_host();
+            (p.user, p.host, p.port)
+        };
+        let is = |u: &str, h: &str, p| (u.to_string(), h.to_string(), p);
+        assert_eq!(of(Kind::Ssh, " root@h:2222 "), is("root", "h", 2222));
+        assert_eq!(of(Kind::Ssh, "h:22"), is("io", "h", 22));
+        assert_eq!(of(Kind::Ssh, "root@h"), is("root", "h", 7));
+        assert_eq!(of(Kind::Telnet, "h:2323"), is("io", "h", 2323));
+        assert_eq!(of(Kind::Ssh, "[::1]:2222"), is("io", "::1", 2222));
+        assert_eq!(of(Kind::Ssh, "fe80::22"), is("io", "fe80::22", 7));
+    }
 
     #[test]
     fn saving_an_edited_connection_never_leaves_a_copy() {

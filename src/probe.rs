@@ -83,7 +83,11 @@ impl Probe {
                         self.ask = Some(a);
                         return;
                     }
-                    (Verdict::Asks, tf!("Risponde, ma per entrare chiede: {}", a.title))
+                    let what: Vec<&str> = a.fields.iter().map(|f| f.0.trim_end_matches(':')).collect();
+                    match a.wrong {
+                        Some(why) => (Verdict::Bad, why.into()),
+                        None => (Verdict::Asks, tf!("Risponde, ma per entrare chiede: {}", if what.is_empty() { a.title } else { what.join(", ") })),
+                    }
                 } else if self.since.elapsed() > PATIENCE {
                     (Verdict::Bad, tf!("Nessuna risposta in {} s", PATIENCE.as_secs()))
                 } else {

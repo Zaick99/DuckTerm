@@ -567,11 +567,18 @@ impl View {
             strikethrough: if l.strike { Stroke::new(1.0_f32, l.fg) } else { Stroke::NONE },
             ..Default::default()
         };
-        for (y, row) in self.cells.chunks(cols).enumerate() {
+        let blank = |c: &Cell| c.c == ' ' && !c.look.underline && !c.look.strike;
+        // Il percorso sopra il prompt, anche quando è andato a capo.
+        let rows: Vec<&[Cell]> = self.cells.chunks(cols).collect();
+        let mut above = vec![false; rows.len()];
+        for y in (0..rows.len().saturating_sub(1)).rev() {
+            let next = rows[y + 1].first().is_some_and(|c| c.c == '❯') || above[y + 1] && rows[y].last().is_some_and(|c| !blank(c));
+            above[y] = next && rows[y].iter().all(|c| blank(c) || c.look.fg == path);
+        }
+        for (y, row) in rows.into_iter().enumerate() {
             let pos = |x: usize| area.min + vec2(x as f32 * cell.x, y as f32 * cell.y);
-            let blank = |c: &Cell| c.c == ' ' && !c.look.underline && !c.look.strike;
-            if self.cells.get((y + 1) * cols).is_some_and(|c| c.c == '❯') && row.iter().all(|c| blank(c) || c.look.fg == path) {
-                // Il percorso sopra il prompt: in piccolo, appoggiato in basso.
+            if above[y] {
+                // In piccolo, appoggiato in basso.
                 let text: String = row.iter().map(|c| c.c).collect();
                 let g = p.layout_no_wrap(text.trim_end().into(), FontId::monospace(font.size * 0.8), path);
                 p.galley(pos(0) + vec2(0.0, cell.y - g.size().y), g, path);

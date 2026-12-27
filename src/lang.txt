@@ -768,13 +768,6 @@ Mises à jour automatiques
 Automatische Updates
 Atualizações automáticas
 
-Una volta al giorno chiede a GitHub se c'è una versione nuova, la scarica e la installa quando chiudi DuckTerm
-Once a day it asks GitHub for a new version, downloads it and installs it when you close DuckTerm
-Una vez al día pregunta a GitHub si hay una versión nueva, la descarga y la instala al cerrar DuckTerm
-Une fois par jour, demande à GitHub s'il y a une nouvelle version, la télécharge et l'installe à la fermeture de DuckTerm
-Fragt einmal täglich bei GitHub nach einer neuen Version, lädt sie und installiert sie beim Schließen von DuckTerm
-Uma vez por dia pergunta ao GitHub se há uma versão nova, baixa e instala quando você fecha o DuckTerm
-
 Controllo…
 Checking…
 Comprobando…
@@ -1006,13 +999,6 @@ Suggérer les commandes déjà utilisées
 Schon benutzte Befehle vorschlagen
 Sugerir comandos já usados
 
-Freccia destra o un clic accettano. Un comando che comincia con uno spazio non si ricorda
-The right arrow or a click accepts. A command that starts with a space is not remembered
-Flecha derecha o un clic aceptan. Un comando que empieza con un espacio no se recuerda
-Flèche droite ou un clic acceptent. Une commande qui commence par une espace n'est pas retenue
-Pfeil rechts oder ein Klick übernimmt. Ein Befehl mit Leerzeichen am Anfang wird nicht gemerkt
-Seta direita ou um clique aceitam. Um comando que começa com espaço não é lembrado
-
 Comandi ricordati
 Remembered commands
 Comandos recordados
@@ -1124,13 +1110,6 @@ Abierta
 Ouvert
 Offen
 Aberto
-
-Connessioni salvate: {}. ML-KEM-1024 e X25519, password con Argon2id
-Saved connections: {}. ML-KEM-1024 and X25519, password with Argon2id
-Conexiones guardadas: {}. ML-KEM-1024 y X25519, contraseña con Argon2id
-Connexions enregistrées : {}. ML-KEM-1024 et X25519, mot de passe avec Argon2id
-Gespeicherte Verbindungen: {}. ML-KEM-1024 und X25519, Passwort mit Argon2id
-Conexões salvas: {}. ML-KEM-1024 e X25519, senha com Argon2id
 
 Importa
 Import
@@ -1845,20 +1824,6 @@ Recibe los comandos
 Reçoit les commandes
 Erhält die Befehle
 Recebe os comandos
-
-Vai
-Go
-Ir
-Aller
-Hin
-Ir
-
-Apre la sua console
-Opens its console
-Abre su consola
-Ouvre sa console
-Öffnet ihre Konsole
-Abre o console dela
 
 Le macchine che ricevono il comando
 The machines that receive the command
@@ -3483,3 +3448,367 @@ Multimedia y descargas
 Médias et téléchargements
 Medien und Downloads
 Mídia e downloads
+
+Gruppo {}
+Group {}
+Grupo {}
+Groupe {}
+Gruppe {}
+Grupo {}
+
+insieme in un gruppo
+together in a group
+juntas en un grupo
+ensemble dans un groupe
+zusammen in einer Gruppe
+juntas em um grupo
+
+Stato
+Status
+Estado
+État
+Status
+Estado
+
+Aggiornata
+Up to date
+Actualizada
+À jour
+Aktuell
+Atualizada
+
+Nuova: {}
+New: {}
+Nueva: {}
+Nouvelle : {}
+Neu: {}
+Nova: {}
+
+Non riuscito
+Failed
+Falló
+Échec
+Fehlgeschlagen
+Falhou
+
+Installa adesso
+Install now
+Instalar ahora
+Installer maintenant
+Jetzt installieren
+Instalar agora
+
+DuckTerm si chiude e si riapre con la versione nuova
+DuckTerm closes and opens again with the new version
+DuckTerm se cierra y se vuelve a abrir con la versión nueva
+DuckTerm se ferme et se rouvre avec la nouvelle version
+DuckTerm schließt sich und öffnet sich mit der neuen Version
+O DuckTerm fecha e reabre com a nova versão
+
+Apre la pagina con i file da scaricare
+Opens the page with the files to download
+Abre la página con los archivos para descargar
+Ouvre la page des fichiers à télécharger
+Öffnet die Seite mit den Dateien zum Herunterladen
+Abre a página com os arquivos para baixar
+
+Cerca una versione nuova
+Look for a new version
+Buscar una versión nueva
+Chercher une nouvelle version
+Nach einer neuen Version suchen
+Procurar uma nova versão
+
+Novità
+What's new
+Novedades
+Nouveautés
+Neuigkeiten
+Novidades
+
+Cosa è cambiato, versione per versione
+What changed, version by version
+Qué ha cambiado, versión por versión
+Ce qui a changé, version par version
+Was sich geändert hat, Version für Version
+O que mudou, versão por versão
+
+Leggi
+Read
+Leer
+Lire
+Lesen
+Ler
+
+Automatici
+Automatic
+Automáticas
+Automatiques
+Automatisch
+Automáticas
+
+DuckTerm si tiene aggiornato da solo
+DuckTerm keeps itself up to date
+DuckTerm se mantiene actualizado solo
+DuckTerm se met à jour tout seul
+DuckTerm hält sich selbst aktuell
+O DuckTerm se mantém atualizado sozinho
+
+Come funziona
+How it works
+Cómo funciona
+Comment ça marche
+So funktioniert es
+Como funciona
+
+Cerca
+Look
+Buscar
+Chercher
+Suchen
+Procurar
+
+Una volta al giorno chiede a GitHub se c'è una versione nuova. Non manda nient'altro
+Once a day it asks GitHub whether there is a new version. It sends nothing else
+Una vez al día pregunta a GitHub si hay una versión nueva. No envía nada más
+Une fois par jour, il demande à GitHub s'il y a une nouvelle version. Il n'envoie rien d'autre
+Einmal am Tag fragt es bei GitHub nach einer neuen Version. Sonst wird nichts gesendet
+Uma vez por dia pergunta ao GitHub se há uma nova versão. Não envia mais nada
+
+Scarica e controlla
+Download and check
+Descargar y comprobar
+Télécharger et vérifier
+Herunterladen und prüfen
+Baixar e verificar
+
+L'impronta SHA-256 del file deve essere quella pubblicata, altrimenti si butta
+The SHA-256 of the file must be the published one, otherwise it is thrown away
+El SHA-256 del archivo debe ser el publicado; si no, se descarta
+Le SHA-256 du fichier doit être celui publié, sinon il est jeté
+Die SHA-256 der Datei muss der veröffentlichten entsprechen, sonst wird sie verworfen
+O SHA-256 do arquivo deve ser o publicado, senão é descartado
+
+Installa quando chiudi
+Install when you close
+Instalar al cerrar
+Installer à la fermeture
+Beim Schließen installieren
+Instalar ao fechar
+
+Le sessioni aperte non si interrompono mai da sole
+Open sessions are never interrupted on their own
+Las sesiones abiertas nunca se interrumpen solas
+Les sessions ouvertes ne sont jamais interrompues d'elles-mêmes
+Offene Sitzungen werden nie von selbst unterbrochen
+As sessões abertas nunca são interrompidas sozinhas
+
+Cifrata e chiusa
+Encrypted and locked
+Cifrada y cerrada
+Chiffré et fermé
+Verschlüsselt und geschlossen
+Cifrado e fechado
+
+Per usare le connessioni salvate serve la password.
+The saved connections need the password.
+Para usar las conexiones guardadas hace falta la contraseña.
+Les connexions enregistrées demandent le mot de passe.
+Für die gespeicherten Verbindungen ist das Passwort nötig.
+Para usar as conexões salvas é preciso a senha.
+
+Sul disco
+On disk
+En el disco
+Sur le disque
+Auf der Festplatte
+No disco
+
+vault.duck, cifrata con ML-KEM-1024 e X25519; la password passa da Argon2id.
+vault.duck, encrypted with ML-KEM-1024 and X25519; the password goes through Argon2id.
+vault.duck, cifrada con ML-KEM-1024 y X25519; la contraseña pasa por Argon2id.
+vault.duck, chiffré avec ML-KEM-1024 et X25519 ; le mot de passe passe par Argon2id.
+vault.duck, verschlüsselt mit ML-KEM-1024 und X25519; das Passwort läuft durch Argon2id.
+vault.duck, cifrado com ML-KEM-1024 e X25519; a senha passa pelo Argon2id.
+
+Cifrata
+Encrypted
+Cifrada
+Chiffré
+Verschlüsselt
+Cifrado
+
+In memoria
+In memory
+En memoria
+En mémoire
+Im Speicher
+Na memória
+
+Si legge finché non la chiudi; poi serve di nuovo la password.
+Readable until you lock it; then it needs the password again.
+Se lee hasta que la cierras; después vuelve a pedir la contraseña.
+Lisible tant que vous ne le fermez pas ; ensuite il redemande le mot de passe.
+Lesbar, bis du ihn schließt; danach ist wieder das Passwort nötig.
+Legível até você fechar; depois pede a senha de novo.
+
+Blocco
+Lock
+Bloqueo
+Verrouillage
+Sperre
+Bloqueio
+
+Chiudi la cassaforte
+Lock the vault
+Cerrar la caja fuerte
+Fermer le coffre
+Tresor schließen
+Fechar o cofre
+
+L'elenco si chiude e per riaprirlo serve la password. Le sessioni aperte restano collegate.
+The list closes and opens again only with the password. Open sessions stay connected.
+La lista se cierra y para abrirla hace falta la contraseña. Las sesiones abiertas siguen conectadas.
+La liste se ferme et ne se rouvre qu'avec le mot de passe. Les sessions ouvertes restent connectées.
+Die Liste schließt sich und öffnet sich nur mit dem Passwort. Offene Sitzungen bleiben verbunden.
+A lista fecha e só reabre com a senha. As sessões abertas continuam conectadas.
+
+Chiudi ora
+Lock now
+Cerrar ahora
+Fermer maintenant
+Jetzt schließen
+Fechar agora
+
+Da altri programmi
+From other programs
+De otros programas
+Depuis d'autres programmes
+Aus anderen Programmen
+De outros programas
+
+Cosa protegge
+What it protects
+Qué protege
+Ce qu'il protège
+Was er schützt
+O que protege
+
+Connessioni, password, chiavi, storico dei comandi e testo delle console. Chi copia solo vault.duck non lo apre, nemmeno con un computer quantistico.
+Connections, passwords, keys, command history and the text of the consoles. Whoever copies vault.duck alone cannot open it, not even with a quantum computer.
+Conexiones, contraseñas, claves, historial de comandos y texto de las consolas. Quien copia solo vault.duck no lo abre, ni con un ordenador cuántico.
+Connexions, mots de passe, clés, historique des commandes et texte des consoles. Qui copie seulement vault.duck ne l'ouvre pas, même avec un ordinateur quantique.
+Verbindungen, Passwörter, Schlüssel, Befehlsverlauf und den Text der Konsolen. Wer nur vault.duck kopiert, öffnet sie nicht, auch nicht mit einem Quantencomputer.
+Conexões, senhas, chaves, histórico de comandos e o texto dos consoles. Quem copia só o vault.duck não o abre, nem com um computador quântico.
+
+Cosa non protegge
+What it does not protect
+Qué no protege
+Ce qu'il ne protège pas
+Was er nicht schützt
+O que não protege
+
+La cassaforte aperta: chi usa il computer la legge. Quello che copi negli appunti e i registri delle sessioni, che sono testo in chiaro. Un malware nel tuo account. Se perdi la password non c'è recupero.
+The vault while it is open: whoever uses the computer reads it. What you copy to the clipboard, and the session logs, which are plain text. Malware in your account. If you lose the password there is no recovery.
+La caja fuerte abierta: quien usa el ordenador la lee. Lo que copias al portapapeles y los registros de las sesiones, que son texto sin cifrar. Un malware en tu cuenta. Si pierdes la contraseña no hay recuperación.
+Le coffre ouvert : qui utilise l'ordinateur le lit. Ce que vous copiez dans le presse-papiers et les journaux des sessions, qui sont en clair. Un logiciel malveillant dans votre compte. Si vous perdez le mot de passe, il n'y a pas de récupération.
+Den offenen Tresor: Wer den Computer benutzt, liest ihn. Was du in die Zwischenablage kopierst und die Sitzungsprotokolle, die Klartext sind. Schadsoftware in deinem Konto. Ohne Passwort gibt es keine Wiederherstellung.
+O cofre aberto: quem usa o computador o lê. O que você copia para a área de transferência e os registros das sessões, que são texto puro. Um malware na sua conta. Se perder a senha, não há recuperação.
+
+Il testo scelto col mouse va subito negli appunti
+Text chosen with the mouse goes straight to the clipboard
+El texto elegido con el ratón va directo al portapapeles
+Le texte choisi à la souris va aussitôt dans le presse-papiers
+Mit der Maus gewählter Text landet sofort in der Zwischenablage
+O texto escolhido com o mouse vai direto para a área de transferência
+
+Come in PuTTY
+As in PuTTY
+Como en PuTTY
+Comme dans PuTTY
+Wie in PuTTY
+Como no PuTTY
+
+Come si aprono
+How they open
+Cómo se abren
+Comment ils s'ouvrent
+Wie sie sich öffnen
+Como abrem
+
+In grigio, mentre scrivi
+In grey, while you type
+En gris, mientras escribes
+En gris, pendant que vous écrivez
+In Grau, während du tippst
+Em cinza, enquanto você digita
+
+Accettare un suggerimento
+Accept a suggestion
+Aceptar una sugerencia
+Accepter une suggestion
+Einen Vorschlag annehmen
+Aceitar uma sugestão
+
+Un tocco sul testo grigio
+A tap on the grey text
+Un toque en el texto gris
+Un toucher sur le texte gris
+Ein Tippen auf den grauen Text
+Um toque no texto cinza
+
+Freccia destra, Fine o un clic sul testo grigio
+Right arrow, End or a click on the grey text
+Flecha derecha, Fin o un clic en el texto gris
+Flèche droite, Fin ou un clic sur le texte gris
+Pfeil rechts, Ende oder ein Klick auf den grauen Text
+Seta direita, End ou um clique no texto cinza
+
+Non ricordare un comando
+Keep a command out of it
+No recordar un comando
+Ne pas retenir une commande
+Einen Befehl nicht merken
+Não lembrar um comando
+
+Fallo cominciare con uno spazio
+Start it with a space
+Empiézalo con un espacio
+Commencez-la par une espace
+Beginne ihn mit einem Leerzeichen
+Comece-o com um espaço
+
+Spazio
+Space
+Espacio
+Espace
+Leertaste
+Espaço
+
+Nel terminale
+In the terminal
+En el terminal
+Dans le terminal
+Im Terminal
+No terminal
+
+Storia dei comandi
+Command history
+Historial de comandos
+Historique des commandes
+Befehlsverlauf
+Histórico de comandos
+
+Informazioni
+About
+Información
+À propos
+Über
+Sobre
+
+Versione {}
+Version {}
+Versión {}
+Version {}
+Version {}
+Versão {}

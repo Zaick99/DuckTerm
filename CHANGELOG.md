@@ -10,6 +10,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   choose a shell, a group or a connection.
 - **A click beside the page opened with `+`** closes it like Esc, back to the tab you were on.
 - **The search box of that page stays at the top** while the list scrolls under it.
+- **Settings, redrawn.** They open on a page with the logo, the version and the author. Every section has its own colour
+  picture, at the top and in the list on the left; the keys are drawn as keys, and small drawings show what a switch does.
+- **The vault and update pages say how things stand**: on disk and in memory, what the vault protects and what it does not,
+  which version is ready, how an update is checked and installed.
+- **The machines of the common shell** line up in columns, with their state on the left.
+
+### Added
+
+- **Drop a console onto another one and they become a group**, with its common shell already below. When only one console is
+  left, the common shell goes away and that console takes the whole tab.
+
+### Fixed
+
+- In a narrow pane, a folder path too long for one row was drawn in two sizes.
 
 ## [0.3.9] - 2026-12-27
 

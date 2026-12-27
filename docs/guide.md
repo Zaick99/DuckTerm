@@ -15,7 +15,7 @@ included, and the tabs open a gap: what you see is what you get when you let go.
 | Drag | Onto | What happens |
 |---|---|---|
 | a tab | another place in the bar | the tabs change order |
-| a tab | the side of a terminal | the window splits on that side, as many times as you like |
+| a tab | the side of a terminal | the window splits on that side, as many times as you like; two consoles that meet become a group, with its common shell below |
 | the title of a pane | another pane | it moves to that side; on the centre, the two swap |
 | the title of a pane | the edge of the window | it takes the whole side |
 | the title of a pane | the bar | it becomes a tab again |
@@ -63,6 +63,8 @@ has it, `find / -name app.conf` with the servers that have the file.
 - **All the consoles at once.** Opening a group lays its machines out in a grid, ten of them as
   4 + 3 + 3, with the common shell below; the text shrinks to keep 80 columns. **Tabs** gives
   each console its own tab back, **Grid** gathers them again.
+- **A group on the fly.** Drop a console onto another one: they form a group for as long as they stay together. Closing
+  or pulling out consoles until one is left removes the common shell, and that console takes the whole tab.
 - **Every line says who wrote it.** The answers are one plain console, with the name of the machine
   in front; a click on the name goes to its session.
 - **Add just for now**, in the right click on the tab of a group, lends it a connection of another group

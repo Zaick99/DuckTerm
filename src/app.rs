@@ -43,6 +43,7 @@ mod files;
 mod frame;
 mod memory;
 mod panes;
+mod pics;
 mod settings;
 mod start;
 use panes::{Drag, Thing, Win, Zones};
@@ -771,6 +772,16 @@ impl App {
         {
             self.closed.push(Profile { group: t.group.clone(), ..t.s.profile.clone() });
         }
+        // Rimasta una sola, non c'è più niente da comandare insieme.
+        let mut alone = None;
+        if let Page::Term(t) = &gone.page
+            && !t.group.is_empty()
+        {
+            let left: Vec<u64> = self.tabs.iter().filter(|x| Self::in_group(x, &t.group)).map(|x| x.id).collect();
+            if let [last] = left[..] {
+                alone = Some((t.group.clone(), last));
+            }
+        }
         if let Page::Group(_) = &gone.page {
             let keep: Vec<bool> = self.closed.iter().map(|p| shell(&p.group)).collect();
             let mut keep = keep.into_iter();
@@ -784,6 +795,9 @@ impl App {
         } else if was {
             // Un altro riquadro della stessa finestra, altrimenti la scheda che ne prende il posto.
             self.go_win(w.min(self.wins.len() - 1));
+        }
+        if let Some((g, last)) = alone {
+            self.disband(&g, Some(last));
         }
         self.grab = true;
     }

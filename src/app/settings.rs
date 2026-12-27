@@ -7,8 +7,10 @@ use eframe::egui::{self, Align, CentralPanel, Color32, ComboBox, DragValue, Font
 
 use super::frame;
 use super::panes::Thing;
+use super::pics::{self, Art, Pic};
 use super::{App, Deed, Dialog, Edit, Page, Safe, Tab, Want, Whose};
 use crate::form;
+use crate::glyphs;
 use crate::duck::{self, Palette};
 use crate::motion::{self, Style};
 use crate::model::{Kind, ThemeChoice};
@@ -30,6 +32,8 @@ enum Do {
     Import,
     /// Ciò che si fa anche dal tasto destro delle schede.
     Tab(Deed),
+    /// Installa la versione nuova, o porta dove la si scarica.
+    Update,
     Icon(Whose),
     Gather(u64),
     #[cfg(not(target_os = "android"))]
@@ -74,40 +78,41 @@ pub fn plus(ui: &mut Ui, p: &Palette) -> egui::Response {
     resp
 }
 
-/// Una sezione: il gruppo dell'elenco in cui sta, il nome, cosa contiene, il segno sulla tessera e
-/// il suo colore, sul chiaro e sullo scuro.
+/// Una sezione: il gruppo dell'elenco in cui sta, il nome e cosa contiene.
 struct Section {
     group: &'static str,
     title: &'static str,
     about: &'static str,
-    glyph: char,
-    tone: [u32; 2],
 }
 
-const LOOK: usize = 0;
-const CONNECT: usize = 1;
-const GROUPS: usize = 2;
-const SHELL: usize = 3;
-const HINTS: usize = 4;
-const EDIT: usize = 5;
-const VAULT: usize = 6;
-const UPDATES: usize = 7;
-const SYSTEM: usize = 8;
+const NEWS: &str = "https://github.com/Zaick99/DuckTerm/blob/main/CHANGELOG.md";
+
+const HOME: usize = 0;
+const LOOK: usize = 1;
+const CONNECT: usize = 2;
+const GROUPS: usize = 3;
+const SHELL: usize = 4;
+const HINTS: usize = 5;
+const EDIT: usize = 6;
+const VAULT: usize = 7;
+const UPDATES: usize = 8;
+const SYSTEM: usize = 9;
 
 /// Nell'ordine delle costanti qui sopra.
-fn sections() -> [Section; 9] {
+fn sections() -> [Section; 10] {
     let (duck, term, data) = ("DuckTerm", tr("Terminale"), tr("Dati"));
-    let s = |group, title, about, glyph, tone| Section { group, title, about, glyph, tone };
+    let s = |group, title, about| Section { group, title, about };
     [
-        s(duck, tr("Aspetto"), tr("La lingua, il tema, i colori del terminale e i suoni."), '\u{f1fc}', [0x4C46B8, 0xA79BFF]),
-        s(duck, tr("Connessioni"), tr("Aggiungerne, provarle, accenderle e spegnerle."), '\u{f0c1}', [0x6D5FD6, 0x9385F0]),
-        s(duck, tr("Gruppi"), tr("Le macchine da comandare insieme."), '\u{f009}', [0x0E8C8C, 0x4FC3C7]),
-        s(term, tr("Shell locale"), tr("La shell locale, il prompt e lo storico."), '\u{f120}', [0xFF6A00, 0xFF7A1A]),
-        s(term, tr("Suggerimenti"), tr("I comandi già usati, proposti mentre scrivi."), '\u{f1da}', [0x1F9D45, 0x5FCB7A]),
-        s(term, tr("Modifica"), tr("Copiare, incollare e cercare nel terminale."), '\u{f0c5}', [0x2E6BE6, 0x5B8DEF]),
-        s(data, tr("Cassaforte"), tr("Le connessioni salvate, cifrate con una password."), '\u{f023}', [0xD6337A, 0xFF74B1]),
-        s(data, tr("Aggiornamenti"), tr("La versione in uso, e quella nuova quando c'è."), '\u{f021}', [0x2E6BE6, 0x5B8DEF]),
-        s(data, tr("Sistema"), tr("La versione, e dove stanno i dati."), '\u{f05a}', [0x767C84, 0x9AA0A6]),
+        s(duck, tr("Informazioni"), ""),
+        s(duck, tr("Aspetto"), tr("La lingua, il tema, i colori del terminale e i suoni.")),
+        s(duck, tr("Connessioni"), tr("Aggiungerne, provarle, accenderle e spegnerle.")),
+        s(duck, tr("Gruppi"), tr("Le macchine da comandare insieme.")),
+        s(term, tr("Shell locale"), tr("La shell locale, il prompt e lo storico.")),
+        s(term, tr("Suggerimenti"), tr("I comandi già usati, proposti mentre scrivi.")),
+        s(term, tr("Modifica"), tr("Copiare, incollare e cercare nel terminale.")),
+        s(data, tr("Cassaforte"), tr("Le connessioni salvate, cifrate con una password.")),
+        s(data, tr("Aggiornamenti"), tr("La versione in uso, e quella nuova quando c'è.")),
+        s(data, tr("Sistema"), tr("La versione, e dove stanno i dati.")),
     ]
 }
 
@@ -157,6 +162,16 @@ struct Sheet<'a> {
     hits: Option<Vec<Hit>>,
     show: Option<(String, Option<f64>)>,
     first: bool,
+    /// Cosa sta a sinistra della prossima riga.
+    lead: Option<Lead>,
+    /// Quanto è alta almeno la prossima riga.
+    tall: f32,
+}
+
+enum Lead {
+    Icon(String),
+    /// Il segno di un passo: a destra non c'è nulla, e il testo prende tutta la riga.
+    Step(char),
 }
 
 impl Sheet<'_> {
@@ -166,11 +181,9 @@ impl Sheet<'_> {
             return add(ui, self);
         }
         if !title.is_empty() {
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.add_space(16.0);
-                ui.label(RichText::new(title.to_uppercase()).size(11.0).color(self.p.label_3));
-            });
+            self.head(ui, title);
+        } else {
+            ui.add_space(8.0);
         }
         self.first = true;
         let frame = Frame::new().fill(self.p.bg_field_alt.gamma_multiply(duck::cover())).stroke(Stroke::new(1.0_f32, self.p.separator)).corner_radius(duck::PANEL).inner_margin(Margin::symmetric(0, 4));
@@ -187,7 +200,7 @@ impl Sheet<'_> {
         if let Some(h) = &mut self.hits {
             return h.push(Hit { section: self.section, name: name.into(), note: note.into() });
         }
-        let p = self.p;
+        let (p, lead, tall) = (self.p, self.lead.take(), std::mem::replace(&mut self.tall, 32.0));
         if !std::mem::take(&mut self.first) {
             let r = ui.max_rect().shrink2(vec2(16.0, 0.0));
             ui.painter().hline(r.x_range(), ui.cursor().top(), Stroke::new(1.0_f32, p.separator));
@@ -212,13 +225,30 @@ impl Sheet<'_> {
                 ui.horizontal_wrapped(add);
             } else {
                 ui.horizontal(|ui| {
-                    ui.set_min_height(32.0);
-                    let half = ui.available_width() * 0.54;
+                    ui.set_min_height(tall);
+                    let step = matches!(lead, Some(Lead::Step(_)));
+                    if let Some(l) = lead {
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(if step { 32.0 } else { 26.0 }), Sense::hover());
+                        let (glyph, size) = match l {
+                            Lead::Icon(id) => (Some('\u{f009}').filter(|_| !glyphs::paint(ui, &id, r)), 18.0),
+                            Lead::Step(g) => {
+                                ui.painter().rect_filled(r, duck::CONTROL, p.accent_soft);
+                                (Some(g), 15.0)
+                            }
+                        };
+                        if let Some(g) = glyph {
+                            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, g, FontId::proportional(size), p.accent);
+                        }
+                        ui.add_space(6.0);
+                    }
+                    let half = ui.available_width() * if step { 1.0 } else { 0.54 };
                     ui.scope(|ui| {
                         ui.set_width(half);
                         text(ui);
                     });
-                    ui.with_layout(Layout::right_to_left(Align::Center), add);
+                    if !step {
+                        ui.with_layout(Layout::right_to_left(Align::Center), add);
+                    }
                 });
             }
         });
@@ -242,11 +272,60 @@ impl Sheet<'_> {
     }
 
     fn check(&mut self, ui: &mut Ui, on: &mut bool, name: &str, note: &str) {
-        let p = self.p;
+        self.show(ui, on, name, note, None);
+    }
+
+    /// Un interruttore col disegno di cosa cambia.
+    fn show(&mut self, ui: &mut Ui, on: &mut bool, name: &str, note: &str, pic: impl Into<Option<Pic>>) {
+        let (p, pic) = (self.p, pic.into());
+        if pic.is_some() {
+            self.tall = pics::SIZE.y;
+        }
         self.row(ui, name, note, |ui| {
             if duck::switch(ui, p, *on, 20.0, name).clicked() {
                 *on = !*on;
             }
+            if let Some(k) = pic {
+                ui.add_space(8.0);
+                pics::pic(ui, p, k);
+            }
+        });
+    }
+
+    /// Come sta qualcosa, detto anche dal colore.
+    fn state(&mut self, ui: &mut Ui, name: &str, note: &str, now: &str, tone: Color32) {
+        self.row(ui, name, note, |ui| drop(duck::chip(ui, now, tone)));
+    }
+
+    /// Un passo di come funziona: niente da scegliere, solo da leggere.
+    fn step(&mut self, ui: &mut Ui, glyph: char, name: &str, note: &str) {
+        self.lead = Some(Lead::Step(glyph));
+        self.row(ui, name, note, |_| {});
+    }
+
+    /// Un riquadro da leggere, col suo segno e il suo colore.
+    fn notice(&mut self, ui: &mut Ui, title: &str, glyph: char, tone: Color32, text: &str) {
+        if let Some(h) = &mut self.hits {
+            return h.push(Hit { section: self.section, name: title.into(), note: text.into() });
+        }
+        self.head(ui, title);
+        let frame = Frame::new().fill(duck::alpha(tone, 0x14)).stroke(Stroke::new(1.0_f32, duck::alpha(tone, 0x50))).corner_radius(duck::PANEL).inner_margin(Margin::symmetric(16, 12));
+        frame.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                ui.label(RichText::new(glyph).size(15.0).color(tone));
+                ui.add_space(6.0);
+                ui.vertical(|ui| ui.label(text));
+            });
+        });
+        ui.add_space(8.0);
+    }
+
+    fn head(&self, ui: &mut Ui, title: &str) {
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.add_space(16.0);
+            ui.label(RichText::new(title.to_uppercase()).size(11.0).color(self.p.label_3));
         });
     }
 }
@@ -260,10 +339,7 @@ fn leave(ui: &mut Ui, p: &Palette) -> bool {
         ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
     }
     let key = Rect::from_min_size(r.min + vec2(8.0, 6.0), vec2(34.0, 19.0));
-    // Il bordo sotto più alto, come il lato di un tasto vero.
-    ui.painter().rect_filled(key.translate(vec2(0.0, 2.0)), duck::CONTROL, p.label_3);
-    ui.painter().rect(key, duck::CONTROL, p.solid, Stroke::new(1.0_f32, p.label_3), StrokeKind::Inside);
-    ui.painter().text(key.center(), egui::Align2::CENTER_CENTER, "ESC", FontId::proportional(10.0), p.label);
+    pics::cap(ui, p, key, "ESC", 10.0);
     let at = pos2(key.right() + 8.0, r.center().y - word.size().y / 2.0);
     ui.painter().galley(at, word, p.label_2);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -271,14 +347,6 @@ fn leave(ui: &mut Ui, p: &Palette) -> bool {
 
 fn ui_step() -> f32 {
     if duck::PHONE { 44.0 } else { 26.0 }
-}
-
-/// L'icona di una sezione sulla sua tessera colorata.
-fn tile(ui: &Ui, s: &Section, r: Rect) {
-    let dark = ui.visuals().dark_mode;
-    let [red, green, blue] = [16, 8, 0].map(|k| (s.tone[usize::from(dark)] >> k) as u8);
-    ui.painter().rect_filled(r, r.width() * 0.18, Color32::from_rgb(red, green, blue));
-    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, s.glyph, FontId::proportional(r.width() * 0.54), if dark { Color32::BLACK } else { Color32::WHITE });
 }
 
 /// Minuscole e senza accenti: «Velocità» e «velocita» sono la stessa cosa.
@@ -376,6 +444,10 @@ impl App {
     /// Entra nelle impostazioni o ne esce, tornando a ciò che c'era sotto.
     pub(super) fn prefer(&mut self, on: bool) {
         self.prefs.inside &= !on || !duck::PHONE;
+        // Si riapre sempre dalla prima pagina.
+        if on && !self.preferring {
+            (self.prefs.at, self.prefs.from) = (HOME, 0.0);
+        }
         self.preferring = on;
         self.grab = !on;
     }
@@ -442,6 +514,10 @@ impl App {
             }
             Some(Do::Create) => self.dialog = Some(Dialog::Create { a: String::new(), b: String::new(), then: None, focus: true }),
             Some(Do::Change) => self.dialog = Some(Dialog::ChangePassword { a: String::new(), b: String::new(), focus: true }),
+            Some(Do::Update) => match self.updater.state() {
+                State::Ready(v, how, _) => self.dialog = Some(Dialog::Update { version: v.to_string(), admin: how == crate::update::How::Deb }),
+                _ => ctx.open_url(egui::OpenUrl::new_tab(crate::update::PAGE)),
+            },
             Some(Do::Lock) => self.lock(),
             Some(Do::Unlock) => self.unlock(&ctx),
             #[cfg(not(target_os = "android"))]
@@ -515,7 +591,7 @@ impl App {
                 return;
             }
             let hits = (0..sections().len()).flat_map(|k| {
-                let mut s = Sheet { p, section: k, hits: Some(vec![]), show: None, first: true };
+                let mut s = Sheet { p, section: k, hits: Some(vec![]), show: None, first: true, lead: None, tall: 32.0 };
                 self.rows(ui, &mut s, act);
                 s.hits.unwrap_or_default()
             });
@@ -530,10 +606,10 @@ impl App {
                 if resp.hovered() || resp.has_focus() {
                     ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
                 }
-                tile(ui, s, Rect::from_center_size(r.left_center() + vec2(19.0, 0.0), Vec2::splat(22.0)));
+                self.badge(ui, p, h.section, Rect::from_center_size(r.left_center() + vec2(19.0, 0.0), Vec2::splat(26.0)));
                 let text = ui.painter().with_clip_rect(r.shrink2(vec2(4.0, 0.0)).intersect(ui.clip_rect()));
-                text.text(r.left_center() + vec2(39.0, -7.0), egui::Align2::LEFT_CENTER, &h.name, FontId::proportional(12.5), p.label);
-                text.text(r.left_center() + vec2(39.0, 9.0), egui::Align2::LEFT_CENTER, s.title, FontId::proportional(11.0), p.label_3);
+                text.text(r.left_center() + vec2(41.0, -7.0), egui::Align2::LEFT_CENTER, &h.name, FontId::proportional(12.5), p.label);
+                text.text(r.left_center() + vec2(41.0, 9.0), egui::Align2::LEFT_CENTER, s.title, FontId::proportional(11.0), p.label_3);
                 // Invio nella casella apre la prima.
                 let enter = n == 0 && ui.input(|i| i.key_pressed(Key::Enter));
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() || enter {
@@ -563,8 +639,16 @@ impl App {
         ui.spacing_mut().item_spacing.y = 1.0;
         let plate = ui.painter().add(Shape::Noop);
         let top = ui.cursor().top();
+        if duck::PHONE {
+            self.plate(ui, p, 84.0);
+            ui.add_space(12.0);
+        }
         let mut group = "";
         for (k, s) in sections().iter().enumerate() {
+            // Sul telefono sta già in cima all'elenco.
+            if duck::PHONE && k == HOME {
+                continue;
+            }
             if s.group != group {
                 if !group.is_empty() {
                     ui.add_space(if narrow { 8.0 } else { 14.0 });
@@ -589,9 +673,9 @@ impl App {
             } else if resp.hovered() || resp.has_focus() {
                 ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
             }
-            tile(ui, s, Rect::from_center_size(r.left_center() + vec2(19.0, 0.0), Vec2::splat(22.0)));
+            self.badge(ui, p, k, Rect::from_center_size(r.left_center() + vec2(19.0, 0.0), Vec2::splat(26.0)));
             if !narrow {
-                ui.painter().text(r.left_center() + vec2(39.0, 0.0), egui::Align2::LEFT_CENTER, s.title, FontId::proportional(13.0), p.label);
+                ui.painter().text(r.left_center() + vec2(41.0, 0.0), egui::Align2::LEFT_CENTER, s.title, FontId::proportional(13.0), p.label);
             }
             if k == UPDATES && news {
                 ui.painter().circle_filled(if narrow { r.right_top() + vec2(-6.0, 6.0) } else { r.right_center() - vec2(12.0, 0.0) }, 3.5, p.accent);
@@ -604,12 +688,37 @@ impl App {
         open
     }
 
+    /// Chi è: il logo, il nome, la versione e di chi è.
+    fn plate(&self, ui: &mut Ui, p: &Palette, size: f32) {
+        ui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+            egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, r);
+            ui.add_space(size * 0.08);
+            ui.label(RichText::new("DuckTerm").size(size * 0.2));
+            ui.label(RichText::new(tf!("Versione {}", env!("CARGO_PKG_VERSION"))).size(13.0).color(p.label_2));
+            ui.label(RichText::new("By Zaick").size(13.0).color(p.accent_text));
+        });
+    }
+
     /// Dice se si è scelto di uscire.
     fn section(&mut self, ui: &mut Ui, p: &Palette, act: &mut Option<Do>) -> bool {
         let mut quit = false;
         let k = self.prefs.at;
         let all = sections();
         let s = &all[k];
+        if k == HOME && !duck::PHONE {
+            let from = motion::mark(ui);
+            let page = ui.available_rect_before_wrap();
+            let corner = Rect::from_min_max(pos2(page.left(), page.top() + 30.0), pos2(page.right() - 24.0, page.top() + 62.0));
+            ui.scope_builder(UiBuilder::new().max_rect(corner).layout(Layout::right_to_left(Align::Center)), |ui| quit = leave(ui, p));
+            ui.scope_builder(UiBuilder::new().max_rect(page), |ui| {
+                ui.add_space(((page.height() - 270.0) / 2.0).max(50.0));
+                self.plate(ui, p, 160.0);
+            });
+            self.motion.track(ui, Id::unique(("sezione", k)), from, Style::Rise(self.prefs.from), false);
+            return quit;
+        }
         // La colonna sta al centro, larga quanto si legge bene.
         let column = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
             let r = ui.available_rect_before_wrap();
@@ -623,18 +732,21 @@ impl App {
                 if duck::PHONE {
                     quit = duck::back(ui, p);
                     ui.label(RichText::new(s.title).size(19.0));
+                    if let Some(a) = self.art(k) {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let (r, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                            pics::art(ui, p, a, r);
+                        });
+                    }
                     return;
                 }
-                let (r, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
-                if k == LOOK {
-                    egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, r.expand(4.0));
-                } else {
-                    tile(ui, s, r.shrink(3.0));
-                }
-                ui.add_space(8.0);
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
+                self.badge(ui, p, k, r);
+                ui.add_space(10.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 3.0;
-                    ui.add_space(3.0);
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(s.group.to_uppercase()).size(10.5).color(p.accent_text));
                     ui.label(RichText::new(s.title).size(19.0));
                     duck::caption(ui, p, s.about);
                 });
@@ -650,7 +762,7 @@ impl App {
         let area = ScrollArea::vertical().id_salt(("sezione", k)).auto_shrink(false);
         area.show(ui, |ui| {
             column(ui, &mut |ui| {
-                let mut sheet = Sheet { p, section: k, hits: None, show: self.prefs.show.take(), first: true };
+                let mut sheet = Sheet { p, section: k, hits: None, show: self.prefs.show.take(), first: true, lead: None, tall: 32.0 };
                 self.rows(ui, &mut sheet, act);
                 self.prefs.show = sheet.show;
                 ui.add_space(24.0);
@@ -658,6 +770,34 @@ impl App {
         });
         self.motion.track(ui, Id::unique(("sezione", k)), from, Style::Rise(self.prefs.from), false);
         quit
+    }
+
+    /// L'illustrazione di una sezione, in testa alla pagina e nell'elenco.
+    fn badge(&self, ui: &Ui, p: &Palette, section: usize, r: Rect) {
+        match self.art(section) {
+            Some(a) => pics::art(ui, p, a, r),
+            None => egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, r.expand(r.width() * 0.06)),
+        }
+    }
+
+    /// Quale illustrazione; la prima ha il logo. Il lucchetto dice come sta la cassaforte.
+    fn art(&self, section: usize) -> Option<Art> {
+        Some(match section {
+            LOOK => Art::Look,
+            CONNECT => Art::Connections,
+            GROUPS => Art::Groups,
+            SHELL => Art::Shell,
+            HINTS => Art::Hints,
+            EDIT => Art::Edit,
+            VAULT => match &self.safe {
+                Safe::None => Art::VaultNew,
+                Safe::Open(_) => Art::VaultOpen,
+                _ => Art::Vault,
+            },
+            UPDATES => Art::Updates,
+            SYSTEM => Art::System,
+            _ => return None,
+        })
     }
 
     fn rows(&mut self, ui: &mut Ui, s: &mut Sheet, act: &mut Option<Do>) {
@@ -670,31 +810,28 @@ impl App {
                 self.edit_rows(ui, s, act);
                 let set = &mut self.set;
                 s.card(ui, tr("Copia e incolla"), |ui, s| {
-                    s.check(ui, &mut set.copy_on_select, tr("Selezionare copia"), "");
+                    s.show(ui, &mut set.copy_on_select, tr("Selezionare copia"), tr("Il testo scelto col mouse va subito negli appunti"), Pic::Select);
                     if !duck::PHONE {
-                        s.check(ui, &mut set.right_click_paste, tr("Il clic destro incolla"), "");
+                        s.show(ui, &mut set.right_click_paste, tr("Il clic destro incolla"), tr("Come in PuTTY"), Pic::RightClick);
                     }
-                    s.check(ui, &mut set.warn_multiline_paste, tr("Chiedi prima di incollare più righe"), tr("Ogni riga incollata viene eseguita"));
+                    s.show(ui, &mut set.warn_multiline_paste, tr("Chiedi prima di incollare più righe"), tr("Ogni riga incollata viene eseguita"), Pic::Lines);
                 });
             }
             GROUPS => {
-                s.card(ui, "", |ui, s| {
-                    s.check(ui, &mut self.set.grid, tr("Apri i gruppi a griglia"), tr("Tutte le console in una finestra, con la shell comune sotto"));
-                    s.check(ui, &mut self.set.revive, tr("Ricollega ciò che cade"), tr("Da solo, sempre più di rado. Mai dopo un accesso rifiutato"));
-                    s.check(ui, &mut self.set.reopen, tr("Riapri le schede di prima"), tr("All'avvio, ricollegate e disposte com'erano"));
+                s.card(ui, tr("Come si aprono"), |ui, s| {
+                    s.show(ui, &mut self.set.grid, tr("Apri i gruppi a griglia"), tr("Tutte le console in una finestra, con la shell comune sotto"), Pic::Grid);
+                    s.show(ui, &mut self.set.revive, tr("Ricollega ciò che cade"), tr("Da solo, sempre più di rado. Mai dopo un accesso rifiutato"), Pic::Revive);
+                    s.show(ui, &mut self.set.reopen, tr("Riapri le schede di prima"), tr("All'avvio, ricollegate e disposte com'erano"), Pic::Tabs);
                     let had = self.set.recall;
-                    s.check(ui, &mut self.set.recall, tr("Ricorda il testo delle console"), tr("Riaprendo una connessione si rilegge ciò che c'era, fino a clear"));
+                    s.show(ui, &mut self.set.recall, tr("Ricorda il testo delle console"), tr("Riaprendo una connessione si rilegge ciò che c'era, fino a clear"), Pic::Recall);
                     if had && !self.set.recall {
                         *act = Some(Do::Blank);
                     }
                 });
                 self.group_rows(ui, s, act);
             }
-            VAULT => s.card(ui, "", |ui, s| self.vault_rows(ui, s, act)),
-            UPDATES => s.card(ui, "", |ui, s| {
-                self.update_row(ui, s);
-                s.check(ui, &mut self.set.update, tr("Aggiornamenti automatici"), tr("Una volta al giorno chiede a GitHub se c'è una versione nuova, la scarica e la installa quando chiudi DuckTerm"));
-            }),
+            VAULT => self.vault_rows(ui, s, act),
+            UPDATES => self.update_rows(ui, s, act),
             SYSTEM => s.card(ui, "", |ui, s| {
                 let p = s.p;
                 #[cfg(not(target_os = "android"))]
@@ -716,8 +853,9 @@ impl App {
         }
     }
 
-    fn update_row(&mut self, ui: &mut Ui, sheet: &mut Sheet) {
+    fn update_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
         let s = self.updater.state();
+        let p = sheet.p;
         let note = match &s {
             State::Idle => String::new(),
             State::Checking => tr("Controllo…").into(),
@@ -727,12 +865,46 @@ impl App {
             State::ByHand(v, why) => tf!("C'è la {}. {}", v, why),
             State::Failed(e) => tf!("Non riuscito: {}", e),
         };
-        sheet.row(ui, concat!("DuckTerm ", env!("CARGO_PKG_VERSION")), &note, |ui| {
-            let busy = matches!(s, State::Checking | State::Downloading(_) | State::Ready(..));
-            if ui.add_enabled(!busy, egui::Button::new(tr("Controlla ora"))).clicked() {
-                let ctx = ui.ctx().clone();
-                self.updater.check(&ctx);
+        sheet.card(ui, tr("Stato"), |ui, sheet| {
+            sheet.row(ui, concat!("DuckTerm ", env!("CARGO_PKG_VERSION")), &note, |ui| match &s {
+                State::Checking | State::Downloading(_) => drop(ui.spinner()),
+                State::Latest => drop(duck::chip(ui, tr("Aggiornata"), p.green)),
+                State::Ready(v, ..) | State::ByHand(v, _) => drop(duck::chip(ui, &tf!("Nuova: {}", v), p.accent)),
+                State::Failed(_) => drop(duck::chip(ui, tr("Non riuscito"), p.red)),
+                State::Idle => {}
+            });
+            match &s {
+                State::Ready(..) => sheet.row(ui, tr("Installa adesso"), tr("DuckTerm si chiude e si riapre con la versione nuova"), |ui| {
+                    if duck::primary(ui, p, tr("Riavvia ora")).clicked() {
+                        *act = Some(Do::Update);
+                    }
+                }),
+                State::ByHand(..) => sheet.row(ui, tr("Installa adesso"), tr("Apre la pagina con i file da scaricare"), |ui| {
+                    if duck::primary(ui, p, tr("Aggiorna")).clicked() {
+                        *act = Some(Do::Update);
+                    }
+                }),
+                _ => sheet.row(ui, tr("Cerca una versione nuova"), "", |ui| {
+                    let busy = matches!(s, State::Checking | State::Downloading(_));
+                    if ui.add_enabled(!busy, egui::Button::new(tr("Controlla ora"))).clicked() {
+                        let ctx = ui.ctx().clone();
+                        self.updater.check(&ctx);
+                    }
+                }),
             }
+            sheet.row(ui, tr("Novità"), tr("Cosa è cambiato, versione per versione"), |ui| {
+                if ui.button(tr("Leggi")).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(NEWS));
+                }
+            });
+        });
+        sheet.card(ui, tr("Automatici"), |ui, sheet| {
+            sheet.check(ui, &mut self.set.update, tr("Aggiornamenti automatici"), tr("DuckTerm si tiene aggiornato da solo"));
+        });
+        sheet.card(ui, tr("Come funziona"), |ui, sheet| {
+            sheet.step(ui, '\u{f0c2}', tr("Cerca"), tr("Una volta al giorno chiede a GitHub se c'è una versione nuova. Non manda nient'altro"));
+            sheet.step(ui, '\u{f019}', tr("Scarica e controlla"), tr("L'impronta SHA-256 del file deve essere quella pubblicata, altrimenti si butta"));
+            sheet.step(ui, '\u{f011}', tr("Installa quando chiudi"), tr("Le sessioni aperte non si interrompono mai da sole"));
         });
     }
 
@@ -766,6 +938,7 @@ impl App {
                 }
             });
             if !duck::PHONE {
+                sheet.tall = pics::SIZE.y;
                 sheet.row(ui, tr("Trasparenza della finestra"), tr("Lascia intravedere quello che c'è dietro. Il testo resta pieno."), |ui| {
                     ui.allocate_ui_with_layout(vec2(220.0, 24.0), Layout::left_to_right(Align::Center), |ui| {
                         ui.spacing_mut().slider_width = 150.0;
@@ -782,6 +955,7 @@ impl App {
                             frame::glass(ui.ctx());
                         }
                     });
+                    pics::pic(ui, p, Pic::Glass);
                 });
             }
         });
@@ -817,10 +991,10 @@ impl App {
                     s.font_size = (s.font_size - 1.0).max(7.0);
                 }
             });
-            sheet.check(ui, &mut s.tint, tr("Colora il testo"), tr("Indirizzi IP e MAC, interfacce, percorsi, esiti ed errori"));
+            sheet.show(ui, &mut s.tint, tr("Colora il testo"), tr("Indirizzi IP e MAC, interfacce, percorsi, esiti ed errori"), Pic::Tint);
         });
         sheet.card(ui, tr("Suoni"), |ui, sheet| {
-            sheet.check(ui, &mut s.sounds, tr("Gocce d'acqua"), tr("Una goccia d'acqua quando si apre una scheda e quando ci si collega"));
+            sheet.show(ui, &mut s.sounds, tr("Gocce d'acqua"), tr("Una goccia d'acqua quando si apre una scheda e quando ci si collega"), Pic::Drop);
         });
     }
 
@@ -840,11 +1014,15 @@ impl App {
                     });
                 });
             }
-            sheet.check(ui, &mut s.dress, tr("Prompt e file con le icone"), tr("Nelle shell locali, dalla prossima che si apre. I tuoi file di configurazione restano come sono"));
+            sheet.show(ui, &mut s.dress, tr("Prompt e file con le icone"), tr("Nelle shell locali, dalla prossima che si apre. I tuoi file di configurazione restano come sono"), Pic::Prompt);
         });
+        let sheet_p = sheet.p;
         sheet.card(ui, tr("Storico"), |ui, sheet| {
+            sheet.tall = pics::SIZE.y;
             sheet.row(ui, tr("Righe di storico"), tr("Quante righe si possono scorrere all'indietro, nelle prossime sessioni"), |ui| {
                 ui.add(DragValue::new(&mut s.scrollback).range(0..=200_000).speed(100));
+                ui.add_space(8.0);
+                pics::pic(ui, sheet_p, Pic::Scroll);
             });
         });
     }
@@ -853,7 +1031,22 @@ impl App {
         let empty = self.hist.is_empty();
         let s = &mut self.set;
         sheet.card(ui, "", |ui, sheet| {
-            sheet.check(ui, &mut s.suggest, tr("Suggerisci i comandi già usati"), tr("Freccia destra o un clic accettano. Un comando che comincia con uno spazio non si ricorda"));
+            let p = sheet.p;
+            sheet.show(ui, &mut s.suggest, tr("Suggerisci i comandi già usati"), tr("In grigio, mentre scrivi"), Pic::Ghost);
+            sheet.row(ui, tr("Accettare un suggerimento"), if duck::PHONE { tr("Un tocco sul testo grigio") } else { tr("Freccia destra, Fine o un clic sul testo grigio") }, |ui| {
+                if !duck::PHONE {
+                    pics::keys(ui, p, tr("Fine"));
+                    pics::keys(ui, p, "→");
+                }
+            });
+        });
+        sheet.card(ui, tr("Storia dei comandi"), |ui, sheet| {
+            let p = sheet.p;
+            sheet.row(ui, tr("Non ricordare un comando"), tr("Fallo cominciare con uno spazio"), |ui| {
+                if !duck::PHONE {
+                    pics::keys(ui, p, tr("Spazio"));
+                }
+            });
             sheet.row(ui, tr("Comandi ricordati"), tr("Cifrati nella cassaforte; a cassaforte chiusa non si scrivono"), |ui| {
                 if ui.add_enabled(!empty, egui::Button::new(tr("Dimentica tutti"))).clicked() {
                     *act = Some(Do::Forget);
@@ -946,6 +1139,7 @@ impl App {
                 for g in groups {
                     let (live, off) = self.group_state(&g);
                     let new = self.unopened(&g).len();
+                    sheet.lead = Some(Lead::Icon(self.group_icon(&g)));
                     sheet.put(ui, &g, &tf!("Aperte {} · chiuse {}", live, off + new), false, |ui| {
                         if ui.button(tr("Icona…")).clicked() {
                             *act = Some(Do::Icon(Whose::Group(g.clone())));
@@ -981,12 +1175,25 @@ impl App {
 
     /// Sulla sessione che sta sotto alle impostazioni.
     fn edit_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
-        let Some(Tab { id, page: Page::Term(t) }) = self.tabs.get(self.active) else { return };
-        sheet.card(ui, &t.s.profile.title(), |ui, sheet| {
+        let here = if let Some(Tab { id, page: Page::Term(t) }) = self.tabs.get(self.active) { Some((*id, t.s.profile.title())) } else { None };
+        let p = sheet.p;
+        let title = here.as_ref().map_or_else(|| tr("Nel terminale").to_string(), |h| h.1.clone());
+        sheet.card(ui, &title, |ui, sheet| {
             for (e, name, keys) in Edit::list() {
-                sheet.row(ui, name, &keys, |ui| {
-                    if ui.button(tr("Esegui")).clicked() {
+                let drawn = !duck::PHONE && !keys.is_empty();
+                // Senza una sessione restano solo i tasti da imparare.
+                if here.is_none() && !drawn {
+                    continue;
+                }
+                sheet.row(ui, name, "", |ui| {
+                    if let Some((id, _)) = &here
+                        && ui.button(tr("Esegui")).clicked()
+                    {
                         *act = Some(Do::Tab(Deed::Edit(*id, e)));
+                    }
+                    if drawn {
+                        ui.add_space(8.0);
+                        pics::keys(ui, p, &keys);
                     }
                 });
             }
@@ -996,40 +1203,54 @@ impl App {
     fn vault_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
         let p = sheet.p;
         match &self.safe {
-            Safe::None => sheet.row(ui, tr("Non c'è ancora"), tr("Serve per salvare le connessioni, cifrate con una password"), |ui| {
-                if duck::primary(ui, p, tr("Crea")).clicked() {
-                    *act = Some(Do::Create);
-                }
+            Safe::None => sheet.card(ui, tr("Stato"), |ui, sheet| {
+                sheet.row(ui, tr("Non c'è ancora"), tr("Serve per salvare le connessioni, cifrate con una password"), |ui| {
+                    if duck::primary(ui, p, tr("Crea")).clicked() {
+                        *act = Some(Do::Create);
+                    }
+                });
             }),
-            Safe::Working(_) => sheet.row(ui, tr("Un momento…"), "", |ui| drop(ui.spinner())),
-            Safe::Locked => {
+            Safe::Working(_) => sheet.card(ui, tr("Stato"), |ui, sheet| sheet.row(ui, tr("Un momento…"), "", |ui| drop(ui.spinner()))),
+            Safe::Locked => sheet.card(ui, tr("Stato"), |ui, sheet| {
+                sheet.state(ui, tr("Cifrata e chiusa"), tr("Per usare le connessioni salvate serve la password."), tr("Chiusa"), p.accent);
                 let error = self.unlock_error.clone().unwrap_or_default();
-                sheet.row(ui, tr("Chiusa"), &error, |ui| {
+                sheet.row(ui, tr("Password"), &error, |ui| {
                     let go = duck::primary(ui, p, tr("Sblocca")).clicked();
                     let r = ui.add(TextEdit::singleline(&mut self.unlock).password(true).hint_text(tr("Password")).desired_width(180.0));
                     if go || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
                         *act = Some(Do::Unlock);
                     }
                 });
-            }
+            }),
             Safe::Open(v) => {
                 let n = v.data.profiles.len();
-                sheet.row(ui, tr("Aperta"), &tf!("Connessioni salvate: {}. ML-KEM-1024 e X25519, password con Argon2id", n), |ui| {
-                    if ui.button(tr("Chiudi")).clicked() {
-                        *act = Some(Do::Lock);
-                    }
-                    if ui.button(tr("Cambia password…")).clicked() {
-                        *act = Some(Do::Change);
-                    }
+                sheet.card(ui, tr("Stato"), |ui, sheet| {
+                    sheet.state(ui, tr("Sul disco"), tr("vault.duck, cifrata con ML-KEM-1024 e X25519; la password passa da Argon2id."), tr("Cifrata"), p.green);
+                    sheet.state(ui, tr("In memoria"), tr("Si legge finché non la chiudi; poi serve di nuovo la password."), tr("Aperta"), p.accent);
+                    sheet.row(ui, tr("Connessioni salvate"), "", |ui| drop(ui.label(RichText::new(n.to_string()).monospace().color(p.label_2))));
+                });
+                sheet.card(ui, tr("Blocco"), |ui, sheet| {
+                    sheet.put(ui, tr("Chiudi la cassaforte"), tr("L'elenco si chiude e per riaprirlo serve la password. Le sessioni aperte restano collegate."), true, |ui| {
+                        if duck::primary(ui, p, tr("Chiudi ora")).clicked() {
+                            *act = Some(Do::Lock);
+                        }
+                        if ui.button(tr("Cambia password…")).clicked() {
+                            *act = Some(Do::Change);
+                        }
+                    });
                 });
                 #[cfg(not(target_os = "android"))]
-                sheet.row(ui, tr("Importa da altri programmi"), tr("Le connessioni di OpenSSH, PuTTY e Tabby che non ci sono già"), |ui| {
-                    if ui.button(tr("Importa")).clicked() {
-                        *act = Some(Do::Import);
-                    }
+                sheet.card(ui, tr("Da altri programmi"), |ui, sheet| {
+                    sheet.row(ui, tr("Importa da altri programmi"), tr("Le connessioni di OpenSSH, PuTTY e Tabby che non ci sono già"), |ui| {
+                        if ui.button(tr("Importa")).clicked() {
+                            *act = Some(Do::Import);
+                        }
+                    });
                 });
             }
         }
+        sheet.notice(ui, tr("Cosa protegge"), '\u{f00c}', p.green, tr("Connessioni, password, chiavi, storico dei comandi e testo delle console. Chi copia solo vault.duck non lo apre, nemmeno con un computer quantistico."));
+        sheet.notice(ui, tr("Cosa non protegge"), '\u{f071}', p.red, tr("La cassaforte aperta: chi usa il computer la legge. Quello che copi negli appunti e i registri delle sessioni, che sono testo in chiaro. Un malware nel tuo account. Se perdi la password non c'è recupero."));
     }
 }
 

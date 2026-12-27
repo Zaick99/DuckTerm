@@ -147,6 +147,16 @@ impl Node {
         *self = Node::Split { stacked: side.stacked(), kids };
     }
 
+    /// Mette `new` sotto a tutto, e gliene dà la parte `share`.
+    pub fn under(&mut self, new: Node, share: f32) {
+        self.beside(Side::Bottom, new);
+        if let Node::Split { kids, .. } = self
+            && let Some((last, rest)) = kids.split_last_mut()
+        {
+            last.1 = rest.iter().map(|k| k.1).sum::<f32>() * share / (1.0 - share);
+        }
+    }
+
     /// Divide il riquadro `at` e mette `new` dal lato scelto.
     pub fn split(&mut self, at: u64, side: Side, new: Node) {
         match self {
@@ -423,6 +433,19 @@ mod tests {
         assert_eq!(n.panes(), [3, 1, 2]);
         n.swap(3, 2);
         assert_eq!(n.panes(), [2, 1, 3]);
+    }
+
+    #[test]
+    fn under_takes_its_share_of_everything() {
+        for side in [Side::Right, Side::Bottom] {
+            let mut n = Node::Pane(1);
+            n.split(1, side, Node::Pane(2));
+            n.under(Node::Pane(3), 0.25);
+            let (panes, _) = rects(&n);
+            let common = panes.iter().find(|p| p.0 == 3).unwrap().1;
+            let all = panes.iter().map(|p| p.1.bottom()).fold(0.0, f32::max);
+            assert!((common.height() / all - 0.25).abs() < 0.02 && common.bottom() == all, "{panes:?}");
+        }
     }
 
     #[test]

@@ -33,6 +33,9 @@ impl Win {
     }
 }
 
+/// Quanto prende la console del gruppo, sotto alle altre.
+const COMMON: f32 = 0.34;
+
 /// Cosa si sta trascinando.
 #[derive(Clone, PartialEq)]
 pub enum Thing {
@@ -781,7 +784,6 @@ impl App {
             return;
         }
         let at = self.wins.iter().position(|w| w.root.has(group)).unwrap_or(self.wins.len());
-        const COMMON: f32 = 0.34;
         let rows = match Node::grid(&ids, vec2(area.x, area.y * (1.0 - COMMON))) {
             Node::Split { stacked: true, kids } => kids.into_iter().map(|k| k.0).collect(),
             one => vec![one],
@@ -990,7 +992,9 @@ impl App {
         }
         let drop = self.target(at, float.center().x, &thing);
         if !down {
+            let pairs = self.pairs();
             let done = drop.is_some_and(|x| self.drop_on(ctx, &thing, x));
+            self.part(&pairs);
             // Lasciata dove non succede nulla: si torna a guardare quello che si era preso.
             if !done
                 && let Thing::Win(w) = thing
@@ -1053,6 +1057,7 @@ impl App {
         let mut say = None;
         match drop {
             Some(Drop::Swap(_)) => say = Some(tr("scambia").to_string()),
+            Some(x) if self.drag.as_ref().is_some_and(|d| self.meets(&d.thing, x)) => say = Some(tr("insieme in un gruppo").to_string()),
             Some(Drop::Group(g) | Drop::Join(g)) => {
                 let tab = |id: u64| self.group_of(id).as_deref() == Some(g);
                 for (_, r) in z.groups.iter().filter(|x| x.0 == *g) {
@@ -1118,6 +1123,7 @@ impl App {
         }
         // Dove si va, prima di staccare: la finestra d'arrivo può cambiare posto nell'elenco.
         let dest = self.wins[self.win()].id;
+        let meet = self.meets(thing, &drop);
         let (root, focus) = match thing {
             Thing::Win(w) => {
                 if drop == Drop::Strip(Some(*w)) {
@@ -1149,11 +1155,17 @@ impl App {
         };
         let win = self.wins.iter().position(|w| w.id == dest);
         // Dentro la finestra di un gruppo se ne fa parte, finché ci si sta.
-        let ids = root.panes();
+        let mut ids = root.panes();
         match &drop {
             Drop::Strip(_) if matches!(thing, Thing::Pane(_)) => ids.into_iter().for_each(|id| self.go_home(id)),
             Drop::Side(..) | Drop::Edge(_) | Drop::Pair(..) => {
-                if let Some(g) = win.and_then(|w| self.group_in(&self.wins[w])) {
+                let mut g = win.and_then(|w| self.group_in(&self.wins[w]));
+                // Al contrario, chi porta la sua console di gruppo accoglie quelle che trova.
+                if let Some(w) = win.filter(|_| g.is_none()) {
+                    g = ids.iter().find_map(|id| self.group_of(*id));
+                    ids.extend(self.wins[w].root.panes());
+                }
+                if let Some(g) = g {
                     for id in ids {
                         if let Some(i) = self.index(id)
                             && let Page::Term(t) = &mut self.tabs[i].page
@@ -1184,7 +1196,88 @@ impl App {
                 self.wins.insert(k.unwrap_or(self.wins.len()), Win { id, root, focus, big: None, fit: false });
             }
         }
+        if let Some(w) = self.wins.iter().position(|w| w.id == dest).filter(|_| meet) {
+            self.unite(w);
+        }
         self.show_pane(focus)
+    }
+
+    /// Lasciandola qui due console si incontrano, e nessuna delle due ha già una console di gruppo.
+    fn meets(&self, thing: &Thing, drop: &Drop) -> bool {
+        if !matches!(drop, Drop::Side(..) | Drop::Edge(_) | Drop::Pair(..)) {
+            return false;
+        }
+        let here = &self.wins[self.win()];
+        let bare = |w: &Win| w.root.panes().into_iter().filter_map(|id| self.index(id)).all(|i| !matches!(self.tabs[i].page, Page::Group(_)));
+        let guest = match thing {
+            Thing::Win(w) => self.wins.iter().find(|x| x.id == *w).is_some_and(|x| x.id != here.id && bare(x) && self.terms(x) > 0),
+            Thing::Pane(id) => !here.root.has(*id) && self.index(*id).is_none_or(|i| matches!(self.tabs[i].page, Page::Term(_))),
+            Thing::Saved(_) => true,
+        };
+        guest && bare(here) && self.terms(here) > 0
+    }
+
+    /// Quante console ci sono in quella finestra.
+    fn terms(&self, w: &Win) -> usize {
+        w.root.panes().into_iter().filter_map(|id| self.index(id)).filter(|i| matches!(self.tabs[*i].page, Page::Term(_))).count()
+    }
+
+    /// Le console di quella finestra diventano un gruppo, con la sua console sotto. Se il gruppo che
+    /// hanno già ne ha altre altrove se ne fa uno nuovo: un comando non deve finire dove non si vede.
+    fn unite(&mut self, w: usize) {
+        let ids: Vec<u64> = self.wins[w].root.panes().into_iter().filter(|id| self.index(*id).is_some_and(|i| matches!(self.tabs[i].page, Page::Term(_)))).collect();
+        if ids.len() < 2 {
+            return;
+        }
+        let own = self.index(ids[0]).and_then(|i| if let Page::Term(t) = &self.tabs[i].page { Some(t.group.clone()) } else { None });
+        let own = own.filter(|g| !g.is_empty() && self.tabs.iter().all(|t| Self::in_group(t, g) == ids.contains(&t.id)));
+        let name = own.unwrap_or_else(|| {
+            let taken = self.groups();
+            let shell = |n: &String| self.tabs.iter().any(|t| matches!(&t.page, Page::Group(g) if g.name == *n));
+            (1..).map(|n| tf!("Gruppo {}", n)).find(|n| !taken.contains(n) && !shell(n)).unwrap_or_default()
+        });
+        for id in &ids {
+            if let Some(i) = self.index(*id)
+                && let Page::Term(t) = &mut self.tabs[i].page
+            {
+                t.group.clone_from(&name);
+            }
+        }
+        let dest = self.wins[w].id;
+        self.group_tab(&name);
+        let shell = self.tabs[self.active].id;
+        self.detach(shell);
+        if let Some(w) = self.wins.iter_mut().find(|w| w.id == dest) {
+            w.root.under(Node::Pane(shell), COMMON);
+        }
+    }
+
+    /// Le finestre con una console di gruppo e almeno due console.
+    fn pairs(&self) -> Vec<u64> {
+        self.wins.iter().filter(|w| self.group_in(w).is_some() && self.terms(w) > 1).map(|w| w.id).collect()
+    }
+
+    /// Fra quelle, dove è rimasta una console sola la console di gruppo non serve più.
+    fn part(&mut self, before: &[u64]) {
+        for id in before {
+            let Some(w) = self.wins.iter().find(|w| w.id == *id).filter(|w| self.terms(w) == 1) else { continue };
+            let Some(g) = self.group_in(w) else { continue };
+            let last = w.root.panes().into_iter().find(|id| self.index(*id).is_some_and(|i| matches!(self.tabs[i].page, Page::Term(_))));
+            self.disband(&g, last);
+        }
+    }
+
+    /// Via la console del gruppo: chi resta prende tutta la scheda e torna al gruppo che ha salvato.
+    pub(super) fn disband(&mut self, g: &str, last: Option<u64>) {
+        if let Some(i) = self.tabs.iter().position(|t| matches!(&t.page, Page::Group(x) if x.name == g)) {
+            self.close(i);
+        }
+        if let Some(id) = last {
+            self.go_home(id);
+            if let Some(w) = self.wins.iter_mut().find(|w| w.root == Node::Pane(id)) {
+                (w.fit, w.big) = (false, None);
+            }
+        }
     }
 
     fn show_pane(&mut self, id: u64) -> bool {

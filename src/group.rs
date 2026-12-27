@@ -308,7 +308,7 @@ impl Group {
                 if !k.grid && !narrow {
                     ui.label(RichText::new(if self.name.is_empty() { tr("Tutte") } else { &self.name }).size(12.5).strong());
                 }
-                self.who(ui, p, members, &mut out);
+                self.who(ui, p, members);
                 let hit = self.runs.last().map_or(0, |r| tally(r)[0]);
                 let bad = self.runs.last().map_or(0, |r| r.machines.iter().filter(|m| !m.errors.is_empty() || matches!(m.state, State::Failed(_))).count());
                 let count = |l: &str, n: usize| if n > 0 { format!("{l} {n}") } else { l.into() };
@@ -423,7 +423,7 @@ impl Group {
     }
 
     /// A quante macchine va il comando; aprendolo si scelgono una per una.
-    fn who(&mut self, ui: &mut Ui, p: &Palette, members: &[Member], out: &mut Option<Ask>) {
+    fn who(&mut self, ui: &mut Ui, p: &Palette, members: &[Member]) {
         let state = |m: &Member| match m.s.shared.status() {
             _ if m.asking => (p.accent, tr("aspetta una risposta")),
             Status::Open => (p.green, tr("connessa")),
@@ -442,20 +442,20 @@ impl Group {
             ui.set_width(250.0);
             ui.spacing_mut().item_spacing.y = 2.0;
             ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                // Gli stati in colonna, poi i nomi: si scorrono con un'occhiata sola.
+                let font = FontId::proportional(11.0);
+                let wide = members.iter().map(|m| ui.painter().layout_no_wrap(state(m).1.into(), font.clone(), p.label).size().x).fold(0.0, f32::max);
                 for m in members {
                     ui.horizontal(|ui| {
                         let mut on = !self.off.contains(&m.tab);
                         let (tone, tip) = state(m);
+                        let (r, resp) = ui.allocate_exact_size(egui::vec2(wide + 16.0, 20.0), egui::Sense::hover());
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, tip));
+                        duck::mark(ui, r.left_center() + egui::vec2(4.0, 0.0), 6.0, tone);
+                        ui.painter().text(r.left_center() + egui::vec2(13.0, 0.0), egui::Align2::LEFT_CENTER, tip, font.clone(), tone);
                         if ui.checkbox(&mut on, &m.name).on_hover_text(tr("Riceve i comandi")).changed() && !self.off.remove(&m.tab) {
                             self.off.insert(m.tab);
                         }
-                        ui.label(RichText::new(tip).size(11.0).color(tone));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if duck::small(ui, tr("Vai")).on_hover_text(tr("Apre la sua console")).clicked() {
-                                *out = Some(Ask::Go(m.tab));
-                                ui.close();
-                            }
-                        });
                     });
                 }
             });

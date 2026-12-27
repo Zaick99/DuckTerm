@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align, Button, CentralPanel, Context, Event, Frame, Id, Key, Layout, Margin, Modifiers, Panel, RichText, ScrollArea,
-    Sense, TextEdit, ThemePreference, Ui, ViewportCommand, vec2,
+    Sense, ThemePreference, Ui, ViewportCommand, vec2,
 };
 use tokio::sync::oneshot;
 
@@ -707,7 +707,7 @@ impl App {
             g.show(ui, &k, id, &m, &names, grab)
         };
         let name = g.name.clone();
-        let gone = files::strips(ui, p, area, false, Self::group_strips(&self.tabs, &name));
+        let gone = files::strips(ui, p, area.with_min_y(area.top() + 30.0), false, Self::group_strips(&self.tabs, &name));
         Self::forget_moves(&self.tabs, &gone);
         let ran = g.ran.take();
         self.tabs[i].page = Page::Group(g);
@@ -879,6 +879,7 @@ impl App {
             Ok(Err(e)) => {
                 self.safe = if Vault::exists(store::dir()) { Safe::Locked } else { Safe::None };
                 self.unlock_error = Some(e.to_string());
+                self.grab = true;
             }
             Err(_) => self.safe = Safe::Locked,
         }
@@ -1395,11 +1396,11 @@ impl App {
                     }
                     deed = self.session_menu(ui, t).or(deed.take());
                     duck::fold(ui, tr("Gruppo"), |ui| {
-                        if ui.radio(x.group.is_empty(), tr("Nessuno")).clicked() {
+                        if duck::option(ui, x.group.is_empty(), tr("Nessuno")).clicked() {
                             set = Some((t.id, String::new()));
                         }
                         for g in &groups {
-                            if ui.radio(x.group == *g, g).clicked() {
+                            if duck::option(ui, x.group == *g, g).clicked() {
                                 set = Some((t.id, g.clone()));
                             }
                         }
@@ -1547,7 +1548,7 @@ impl App {
     fn terminal(&mut self, ui: &mut Ui, p: &Palette, i: usize) {
         let id = self.tabs[i].id;
         let scheme = schemes::pick(&self.set.scheme, ui.visuals().dark_mode);
-        let grab = self.take_grab(i);
+        let grab = self.take_grab(i) && !matches!(&self.tabs[i].page, Page::Term(t) if t.files.writing());
         let set = Settings { font_size: self.font_for(id, ui.available_width()), ..self.set.clone() };
         let whole = ui.available_rect_before_wrap();
         let room = self.drawer(ui, p, i);
@@ -1567,7 +1568,9 @@ impl App {
             Panel::bottom(Id::unique(("chiusa", id))).frame(Frame::new().fill(p.bg_sidebar).inner_margin(Margin::symmetric(12, 8))).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        reconnect = duck::primary(ui, p, if t.back.next.is_some() { tr("Riprova ora") } else { tr("Riapri") }).clicked();
+                        let word = if t.back.next.is_some() { tr("Riprova ora") } else { tr("Riapri") };
+                        // In una griglia caduta tutta insieme, pieno è solo quello del riquadro attivo.
+                        reconnect = if i == self.active { duck::primary(ui, p, word) } else { duck::soft(ui, word) }.clicked();
                         if let Some(next) = t.back.next {
                             if duck::soft(ui, tr("Lascia chiusa")).clicked() {
                                 t.back = Back::default();
@@ -1680,6 +1683,7 @@ impl App {
         let mut done = None;
         let r = duck::modal("domanda").frame(Frame::popup(&ctx.global_style()).inner_margin(18)).show(ctx, |ui| {
             ui.set_width(dialog_width(ui));
+            ui.spacing_mut().item_spacing.y = 10.0;
             ui.heading(&a.title);
             duck::caption(ui, p, &who);
             if !a.text.is_empty() {
@@ -1691,7 +1695,8 @@ impl App {
             let mut enter = false;
             for (i, (label, echo)) in a.fields.iter().enumerate() {
                 duck::caption(ui, p, label);
-                let edit = TextEdit::singleline(&mut values[i]).desired_width(f32::INFINITY);
+                ui.add_space(-6.0);
+                let edit = duck::field(&mut values[i]).desired_width(f32::INFINITY);
                 let r = if *echo { ui.add(edit) } else { duck::secret(ui, edit) };
                 if std::mem::take(fresh) {
                     r.request_focus();
@@ -1724,6 +1729,7 @@ impl App {
         let mut keep = true;
         let r = duck::modal("dialogo").frame(Frame::popup(&ctx.global_style()).inner_margin(18)).show(ctx, |ui| {
             ui.set_width(dialog_width(ui));
+            ui.spacing_mut().item_spacing.y = 10.0;
             match &mut d {
                 Dialog::Create { a, b, then, focus } => {
                     ui.heading(tr("Crea la cassaforte"));
@@ -1754,8 +1760,8 @@ impl App {
                     ui.heading(tf!("Incollare {} righe?", n));
                     ui.label(tr("Il programma in ascolto le eseguirà una dopo l'altra."));
                     Frame::new().fill(p.bg_field_alt).corner_radius(duck::FIELD).inner_margin(8).show(ui, |ui| {
-                        ScrollArea::both().max_height(200.0).show(ui, |ui| {
-                            let head: String = text.chars().take(4000).collect();
+                        ScrollArea::both().max_height(200.0).auto_shrink([false, true]).show(ui, |ui| {
+                            let head: String = text.trim_end().chars().take(4000).collect();
                             ui.add(egui::Label::new(RichText::new(head).monospace()).wrap_mode(egui::TextWrapMode::Extend));
                         });
                     });
@@ -1831,7 +1837,7 @@ impl App {
                     if matches!(of, Whose::Group(_)) && !matches!(self.safe, Safe::Open(_)) {
                         duck::caption(ui, p, tr("Senza una cassaforte aperta vale fino alla chiusura di DuckTerm."));
                     }
-                    let r = ui.add(TextEdit::singleline(filter).hint_text(tr("Cerca: ubuntu, cisco, database…")).desired_width(f32::INFINITY));
+                    let r = ui.add(duck::field(filter).hint_text(tr("Cerca: ubuntu, cisco, database…")).desired_width(f32::INFINITY));
                     if std::mem::take(focus) {
                         r.request_focus();
                     }
@@ -1877,7 +1883,7 @@ impl App {
                 Dialog::NewGroup { tab, name, focus } => {
                     ui.heading(tr("Gruppo della sessione"));
                     duck::caption(ui, p, tr("Nome, nuovo o esistente. Se la connessione è salvata, resta in questo gruppo."));
-                    let r = ui.add(TextEdit::singleline(name).hint_text(tr("Switch di accesso")).desired_width(f32::INFINITY));
+                    let r = ui.add(duck::field(name).hint_text(tr("Switch di accesso")).desired_width(f32::INFINITY));
                     if std::mem::take(focus) {
                         r.request_focus();
                     }
@@ -1934,7 +1940,12 @@ impl App {
                     let one = entries.len() == 1;
                     ui.heading(if one { tf!("Eliminare «{}»?", entries[0].name) } else { tf!("Eliminare {} elementi?", entries.len()) });
                     let here = self.tabs.iter().any(|t| t.id == *tab && matches!(&t.page, Page::Term(t) if t.s.profile.kind == Kind::Local));
-                    ui.label(if here {
+                    let file = one && !entries[0].dir;
+                    ui.label(if file && here {
+                        tr("Sparisce da questo computer. Non passa dal cestino.")
+                    } else if file {
+                        tr("Sparisce dalla macchina remota. Non c'è un cestino.")
+                    } else if here {
                         tr("Spariscono da questo computer, le cartelle con tutto il contenuto. Non passano dal cestino.")
                     } else if entries.iter().any(|e| e.dir && !e.link) {
                         tr("Spariscono dalla macchina remota, le cartelle con tutto il contenuto. Non c'è un cestino.")
@@ -2042,7 +2053,7 @@ fn find_bar(ui: &Ui, p: &Palette, id: u64, t: &mut Term, room: egui::Rect) -> bo
         frame.show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                let r = ui.add(TextEdit::singleline(&mut f.text).id(id.with("testo")).hint_text(tr("Cerca nello storico")).desired_width(wide).align(egui::Align2::LEFT_CENTER).frame(Frame::NONE));
+                let r = ui.add(duck::field(&mut f.text).id(id.with("testo")).hint_text(tr("Cerca nello storico")).desired_width(wide).frame(Frame::NONE));
                 if std::mem::take(&mut f.focus) {
                     r.request_focus();
                     let mut s = egui::text_edit::TextEditState::load(ui.ctx(), r.id).unwrap_or_default();
@@ -2098,14 +2109,17 @@ fn find_bar(ui: &Ui, p: &Palette, id: u64, t: &mut Term, room: egui::Rect) -> bo
 
 /// `Some(true)` confermato, `Some(false)` annullato.
 fn two_passwords(ui: &mut Ui, p: &Palette, a: &mut String, b: &mut String, focus: &mut bool, ok: &str) -> Option<bool> {
+    // Ogni etichetta sta vicina al suo campo, non a metà fra due.
     duck::caption(ui, p, tr("Password"));
-    let r = duck::secret(ui, TextEdit::singleline(a).desired_width(f32::INFINITY));
+    ui.add_space(-6.0);
+    let r = duck::secret(ui, duck::field(a).desired_width(f32::INFINITY));
     if std::mem::take(focus) {
         r.request_focus();
     }
     let (first, next) = (r.id, r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)));
     duck::caption(ui, p, tr("Ripetila"));
-    let r = duck::secret(ui, TextEdit::singleline(b).desired_width(f32::INFINITY));
+    ui.add_space(-6.0);
+    let r = duck::secret(ui, duck::field(b).desired_width(f32::INFINITY));
     if next {
         r.request_focus();
     }
@@ -2169,7 +2183,7 @@ fn touch_keys(ui: &mut Ui, t: &mut Term, p: &Palette) {
                 let down = resp.is_pointer_button_down_on();
                 let face = r.shrink2(vec2(2.0, 2.0));
                 ui.painter().rect_filled(face, duck::CONTROL, if on { p.accent } else if down { p.bg_pressed } else { p.bg_field_alt });
-                let tone = if on { p.accent_text } else { p.label };
+                let tone = if on { p.on_accent } else { p.label };
                 ui.painter().text(face.center(), egui::Align2::CENTER_CENTER, name, egui::FontId::proportional(if name.chars().count() > 3 { 11.0 } else { 13.5 }), tone);
                 // Tenuto premuto si ripete, come su una tastiera vera.
                 let mut hit = resp.clicked();

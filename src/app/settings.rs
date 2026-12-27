@@ -3,7 +3,7 @@
 
 use crate::lang::{self, tr};
 use crate::tf;
-use eframe::egui::{self, Align, CentralPanel, Color32, ComboBox, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel, Rect, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2, pos2, vec2};
+use eframe::egui::{self, Align, CentralPanel, Color32, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel, Rect, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2};
 
 use super::frame;
 use super::panes::Thing;
@@ -255,7 +255,10 @@ impl Sheet<'_> {
         let now = ui.input(|i| i.time);
         if let Some((_, since)) = self.show.as_mut().filter(|s| s.0 == name) {
             if since.is_none() {
-                ui.scroll_to_rect(done.response.rect, Some(Align::Center));
+                // Una riga più alta della pagina si mostra dal suo titolo.
+                let r = done.response.rect;
+                let tall = r.height() > ui.clip_rect().height() - 24.0;
+                ui.scroll_to_rect(if tall { r.expand2(vec2(0.0, 24.0)) } else { r }, Some(if tall { Align::Min } else { Align::Center }));
             }
             let k = 1.0 - (now - *since.get_or_insert(now)) as f32 / 1.8;
             if k > 0.0 {
@@ -434,7 +437,7 @@ fn picture(ui: &mut Ui, p: &Palette, theme: ThemeChoice, name: &str, on: bool) -
 fn swatch(ui: &mut Ui, x: &Scheme) {
     let (r, _) = ui.allocate_exact_size(vec2(62.0, 16.0), Sense::hover());
     let c = |c: alacritty_terminal::vte::ansi::Rgb| Color32::from_rgb(c.r, c.g, c.b);
-    ui.painter().rect_filled(r, 0, c(x.bg));
+    ui.painter().rect_filled(r, duck::CONTROL, c(x.bg));
     for (i, k) in [1usize, 3, 2, 6, 4, 5].iter().enumerate() {
         duck::mark(ui, r.left_center() + vec2(8.0 + 9.0 * i as f32, 0.0), 6.0, c(x.ansi[*k]));
     }
@@ -488,9 +491,13 @@ impl App {
             self.phone_settings(ui, p, &mut act, &mut quit);
         } else {
         let narrow = small && !self.prefs.wide;
-        let side = Panel::left("sezioni").exact_size(if narrow { 58.0 } else { 212.0 }).resizable(false);
+        // Cercando in una finestra stretta, accanto all'elenco alla pagina resterebbe una striscia.
+        let alone = small && !narrow && ui.available_width() < 520.0;
+        let side = Panel::left("sezioni").exact_size(if alone { ui.available_width() } else if narrow { 58.0 } else { 212.0 }).resizable(false);
         side.frame(Frame::new().fill(p.bg_sidebar).inner_margin(Margin { left: 10, right: 10, top: 14, bottom: 10 })).show(ui, |ui| self.side(ui, p, narrow, &mut act));
-        CentralPanel::default().frame(Frame::new().fill(p.bg_content)).show(ui, |ui| quit |= self.section(ui, p, &mut act));
+        if !alone {
+            CentralPanel::default().frame(Frame::new().fill(p.bg_content)).show(ui, |ui| quit |= self.section(ui, p, &mut act));
+        }
         }
         self.motion.track(ui, Id::unique("impostazioni"), from, Style::Pane, true);
         if quit {
@@ -580,7 +587,7 @@ impl App {
                 self.prefs.search();
             }
         } else {
-            let field = ui.add(TextEdit::singleline(&mut self.prefs.find).id_salt("cerca").hint_text(tr("Cerca…")).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 6)));
+            let field = ui.add(duck::field(&mut self.prefs.find).id_salt("cerca").hint_text(tr("Cerca…")).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 6)));
             if std::mem::take(&mut self.prefs.focus) {
                 field.request_focus();
             }
@@ -591,7 +598,9 @@ impl App {
         }
         ui.add_space(8.0);
         let mut open = None;
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        // Stretta, la barra di scorrimento finirebbe sulle icone.
+        let bar = if narrow { egui::scroll_area::ScrollBarVisibility::AlwaysHidden } else { egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded };
+        ScrollArea::vertical().auto_shrink(false).scroll_bar_visibility(bar).show(ui, |ui| {
             if self.prefs.find.trim().is_empty() {
                 open = self.list(ui, p, narrow);
                 return;
@@ -613,9 +622,10 @@ impl App {
                     ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
                 }
                 self.badge(ui, p, h.section, Rect::from_center_size(r.left_center() + vec2(19.0, 0.0), Vec2::splat(26.0)));
-                let text = ui.painter().with_clip_rect(r.shrink2(vec2(4.0, 0.0)).intersect(ui.clip_rect()));
-                text.text(r.left_center() + vec2(41.0, -7.0), egui::Align2::LEFT_CENTER, &h.name, FontId::proportional(12.5), p.label);
-                text.text(r.left_center() + vec2(41.0, 9.0), egui::Align2::LEFT_CENTER, s.title, FontId::proportional(11.0), p.label_3);
+                for (text, size, y, c) in [(h.name.as_str(), 12.5, -7.0, p.label), (s.title, 11.0, 9.0, p.label_3)] {
+                    let g = duck::line(ui, text, size, c, r.width() - 47.0);
+                    ui.painter().galley(r.left_center() + vec2(41.0, y - g.size().y / 2.0), g, c);
+                }
                 // Invio nella casella apre la prima.
                 let enter = n == 0 && ui.input(|i| i.key_pressed(Key::Enter));
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() || enter {
@@ -661,7 +671,8 @@ impl App {
                 }
                 if !narrow {
                     ui.horizontal(|ui| {
-                        ui.add_space(9.0);
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.add_space(6.0);
                         ui.label(RichText::new(s.group).size(11.0).color(p.label_3));
                     });
                     ui.add_space(3.0);
@@ -751,6 +762,8 @@ impl App {
                 self.badge(ui, p, k, r);
                 ui.add_space(10.0);
                 ui.vertical(|ui| {
+                    // Il tasto per uscire ha il suo posto: la riga va a capo prima di finirci sotto.
+                    ui.set_max_width((ui.available_width() - 112.0).max(120.0));
                     ui.spacing_mut().item_spacing.y = 3.0;
                     ui.add_space(4.0);
                     ui.label(RichText::new(s.group.to_uppercase()).size(10.5).color(p.accent_text));
@@ -920,10 +933,10 @@ impl App {
             sheet.row(ui, &title, tr("Menu, pagine e avvisi. Vale subito."), |ui| {
                 let name = |c: &str| lang::ALL.iter().find(|l| l.0 == c).map_or(tr("Come il sistema"), |l| l.1);
                 let was = s.language.clone();
-                ComboBox::from_id_salt("lingua").width(220.0).height(380.0).selected_text(name(&s.language)).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut s.language, String::new(), tr("Come il sistema"));
+                duck::combo("lingua").width(220.0).height(380.0).selected_text(name(&s.language)).show_ui(ui, |ui| {
+                    duck::choice(ui, &mut s.language, String::new(), tr("Come il sistema"));
                     for (code, l) in lang::ALL {
-                        ui.selectable_value(&mut s.language, code.into(), l);
+                        duck::choice(ui, &mut s.language, code.into(), l);
                     }
                 });
                 if s.language != was {
@@ -934,7 +947,7 @@ impl App {
         sheet.card(ui, tr("Tema"), |ui, sheet| {
             let p = sheet.p;
             sheet.put(ui, tr("Colori"), tr("Con «Come il sistema» DuckTerm cambia insieme al sistema, anche a finestra aperta."), true, |ui| {
-                ui.spacing_mut().item_spacing.x = 14.0;
+                ui.spacing_mut().item_spacing = vec2(14.0, 10.0);
                 for (t, l) in [(ThemeChoice::System, tr("Come il sistema")), (ThemeChoice::Light, tr("Chiaro")), (ThemeChoice::Dark, tr("Scuro"))] {
                     if picture(ui, p, t, l, s.theme == t) {
                         s.theme = t;
@@ -944,7 +957,8 @@ impl App {
             if !duck::PHONE {
                 sheet.tall = pics::SIZE.y;
                 sheet.row(ui, tr("Trasparenza della finestra"), tr("Lascia intravedere quello che c'è dietro. Il testo resta pieno."), |ui| {
-                    ui.allocate_ui_with_layout(vec2(220.0, 24.0), Layout::left_to_right(Align::Center), |ui| {
+                    let mut moved = ui.add(DragValue::new(&mut s.transparency).range(0..=duck::CLEAREST).suffix("%")).changed();
+                    ui.scope(|ui| {
                         ui.spacing_mut().slider_width = 150.0;
                         // Sul fondo del riquadro la barra di egui non si distinguerebbe.
                         let v = ui.visuals_mut();
@@ -954,11 +968,12 @@ impl App {
                             w.fg_stroke = Stroke::new(2.0_f32, p.label);
                         }
                         ui.spacing_mut().slider_rail_height = 5.0;
-                        if ui.add(egui::Slider::new(&mut s.transparency, 0..=duck::CLEAREST).suffix("%").trailing_fill(true)).changed() {
-                            duck::set_glass(s.transparency);
-                            frame::glass(ui.ctx());
-                        }
+                        moved |= ui.add(egui::Slider::new(&mut s.transparency, 0..=duck::CLEAREST).show_value(false).trailing_fill(true)).changed();
                     });
+                    if moved {
+                        duck::set_glass(s.transparency);
+                        frame::glass(ui.ctx());
+                    }
                     pics::pic(ui, p, Pic::Glass);
                 });
             }
@@ -973,12 +988,12 @@ impl App {
                     _ => n.to_string(),
                 };
                 let now = if s.scheme.is_empty() { auto.to_string() } else { shown(&s.scheme) };
-                ComboBox::from_id_salt("schema").width(220.0).height(380.0).selected_text(now).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut s.scheme, String::new(), auto);
+                duck::combo("schema").width(220.0).height(380.0).selected_text(now).show_ui(ui, |ui| {
+                    duck::choice(ui, &mut s.scheme, String::new(), auto);
                     for x in schemes::all() {
                         ui.horizontal(|ui| {
                             swatch(ui, x);
-                            ui.selectable_value(&mut s.scheme, x.name.clone(), shown(&x.name));
+                            duck::choice(ui, &mut s.scheme, x.name.clone(), shown(&x.name));
                         });
                     }
                 });
@@ -1010,10 +1025,10 @@ impl App {
                 sheet.row(ui, tr("Shell locale"), tr("Vale per le prossime che si aprono"), |ui| {
                     let auto = tf!("La più veloce ({})", shells[0].0);
                     let now = shells.iter().find(|x| x.1 == s.shell).map_or_else(|| auto.clone(), |x| x.0.clone());
-                    ComboBox::from_id_salt("shell").width(220.0).selected_text(now).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut s.shell, String::new(), auto);
+                    duck::combo("shell").width(220.0).selected_text(now).show_ui(ui, |ui| {
+                        duck::choice(ui, &mut s.shell, String::new(), auto);
                         for (name, command) in shells {
-                            ui.selectable_value(&mut s.shell, command.clone(), name);
+                            duck::choice(ui, &mut s.shell, command.clone(), name);
                         }
                     });
                 });
@@ -1196,7 +1211,9 @@ impl App {
                         *act = Some(Do::Tab(Deed::Edit(*id, e)));
                     }
                     if drawn {
-                        ui.add_space(8.0);
+                        if here.is_some() {
+                            ui.add_space(8.0);
+                        }
                         pics::keys(ui, p, &keys);
                     }
                 });
@@ -1220,7 +1237,7 @@ impl App {
                 let error = self.unlock_error.clone().unwrap_or_default();
                 sheet.row(ui, tr("Password"), &error, |ui| {
                     let go = duck::primary(ui, p, tr("Sblocca")).clicked();
-                    let r = duck::secret(ui, TextEdit::singleline(&mut self.unlock).hint_text(tr("Password")).desired_width(180.0));
+                    let r = duck::secret(ui, duck::field(&mut self.unlock).hint_text(tr("Password")).desired_width(180.0));
                     if (go || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))) && !self.unlock.is_empty() {
                         *act = Some(Do::Unlock);
                     }
@@ -1236,9 +1253,9 @@ impl App {
                 sheet.card(ui, tr("Blocco"), |ui, sheet| {
                     sheet.row(ui, tr("Chiudi da sola"), tr("Dopo un po' che non tocchi DuckTerm. Le sessioni aperte restano collegate."), |ui| {
                         let name = |m: u32| if m == 0 { tr("Mai").to_string() } else { tf!("{} minuti", m) };
-                        ComboBox::from_id_salt("riposo").width(120.0).selected_text(name(self.set.lock_after)).show_ui(ui, |ui| {
+                        duck::combo("riposo").width(120.0).selected_text(name(self.set.lock_after)).show_ui(ui, |ui| {
                             for m in [0, 5, 15, 30, 60] {
-                                ui.selectable_value(&mut self.set.lock_after, m, name(m));
+                                duck::choice(ui, &mut self.set.lock_after, m, name(m));
                             }
                         });
                     });

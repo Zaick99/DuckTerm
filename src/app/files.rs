@@ -52,6 +52,8 @@ struct Edit {
     old: Option<String>,
     text: String,
     focus: bool,
+    /// La cartella in cui si sta scrivendo il nome: cambiandola non vale più.
+    dir: String,
 }
 
 /// Cosa chiede il cassetto.
@@ -135,6 +137,11 @@ impl Drawer {
         (self.cwd, self.stamp) = (cwd, stamp);
     }
 
+    /// Un suo campo aspetta la tastiera: non va ridata al terminale.
+    pub fn writing(&self) -> bool {
+        self.open && (self.typing || self.edit.is_some())
+    }
+
     pub fn browser(&self) -> Option<&Browser> {
         self.at.as_ref()
     }
@@ -165,6 +172,7 @@ impl Drawer {
             self.turn = turn;
             self.typed = if local && cfg!(windows) { native(&path).display().to_string() } else { path.clone() };
             self.pick.retain(|n| list.iter().any(|e| e.name == *n));
+            self.edit = self.edit.take().filter(|e| e.dir == path);
         }
         // Su Windows il percorso si mostra e si scrive com'è là.
         let shown_path = if local && cfg!(windows) && path != "/" { native(&path).display().to_string() } else { path.clone() };
@@ -172,13 +180,14 @@ impl Drawer {
         ui.spacing_mut().item_spacing.y = 4.0;
         ui.allocate_ui_with_layout(vec2(ui.available_width(), 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
+            ui.spacing_mut().interact_size.y = 22.0;
             if sign(ui, p, '\u{f062}', tr("Cartella superiore")).clicked() && path != "/" {
                 b.go(Some(parent(&path).into()));
             }
             let room = ui.available_width() - 2.0 * 26.0;
             let hint = tr("Vuoto e Invio: la cartella in cui sta la shell");
             if self.typing {
-                let r = ui.add_sized([room, 22.0], TextEdit::singleline(&mut self.typed).font(FontId::proportional(12.0)).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 0))).align(Align2::LEFT_CENTER));
+                let r = ui.add_sized([room, 22.0], TextEdit::singleline(&mut self.typed).font(FontId::proportional(12.0)).frame(egui::Frame::NONE.fill(p.bg_hover).corner_radius(duck::CONTROL).inner_margin(egui::Margin::symmetric(4, 0))).align(Align2::LEFT_CENTER));
                 if r.lost_focus() {
                     if ui.input(|i| i.key_pressed(Key::Enter)) {
                         b.go(Some(self.typed.trim().to_string()).filter(|t| !t.is_empty()));
@@ -193,13 +202,12 @@ impl Drawer {
                 // Di un percorso lungo conta la fine.
                 let (r, resp) = ui.allocate_exact_size(vec2(room, 22.0), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &path));
-                let g = ui.painter().layout_no_wrap(shown_path.clone(), FontId::proportional(12.0), p.label);
-                let x = if g.size().x > room - 8.0 { r.right() - 4.0 - g.size().x } else { r.left() + 4.0 };
-                ui.painter().with_clip_rect(r.shrink2(vec2(4.0, 0.0)).intersect(ui.clip_rect())).galley(pos2(x, r.center().y - g.size().y * 0.5), g, p.label);
+                let g = duck::path_line(ui, &shown_path, 12.0, p.label, room - 8.0);
+                ui.painter().galley(pos2(r.left() + 4.0, r.center().y - g.size().y * 0.5), g, p.label);
                 self.typing = resp.on_hover_text(format!("{shown_path}\n{hint}")).on_hover_cursor(CursorIcon::Text).clicked();
             }
             if sign(ui, p, '\u{f067}', tr("Nuova cartella")).clicked() {
-                self.edit = Some(Edit { old: None, text: String::new(), focus: true });
+                self.edit = Some(Edit { old: None, text: String::new(), focus: true, dir: path.clone() });
             }
             if sign(ui, p, '\u{f021}', tr("Rileggi")).clicked() {
                 b.refresh();
@@ -218,9 +226,16 @@ impl Drawer {
             ui.add(egui::Label::new(egui::RichText::new(e).size(11.5).color(p.red)).wrap());
         }
         if let Some(e) = &mut self.edit {
-            let r = ui.add(TextEdit::singleline(&mut e.text).hint_text(tr("Nome")).desired_width(f32::INFINITY));
+            let r = ui.add(duck::field(&mut e.text).hint_text(tr("Nome")).desired_width(f32::INFINITY));
             if std::mem::take(&mut e.focus) {
                 r.request_focus();
+                // Si riscrive il nome, di rado l'estensione.
+                let stem = if e.old.as_ref().is_some_and(|o| list.iter().any(|x| x.name == *o && x.dir)) { None } else { e.text.rfind('.').filter(|n| *n > 0) };
+                let end = stem.map_or(e.text.chars().count(), |n| e.text[..n].chars().count());
+                if let Some(mut s) = egui::text_edit::TextEditState::load(ui.ctx(), r.id) {
+                    s.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(end))));
+                    s.store(ui.ctx(), r.id);
+                }
             } else if r.lost_focus() {
                 let name = e.text.trim().to_string();
                 let good = !name.is_empty() && !name.contains('/') && name != "." && name != "..";
@@ -270,7 +285,9 @@ impl Drawer {
                 let end = paint.text(r.right_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, size, FontId::proportional(11.0), p.label_3);
                 let name = if e.link { format!("{} ↗", e.name) } else { e.name.clone() };
                 let room = Rect::from_min_max(pos2(r.left() + 25.0, r.top()), pos2(end.left() - 6.0, r.bottom()));
-                paint.with_clip_rect(room.intersect(ui.clip_rect())).text(room.left_center(), Align2::LEFT_CENTER, name, FontId::proportional(12.5), dim);
+                let g = duck::line(ui, &name, 12.5, dim, room.width());
+                let resp = if g.elided { resp.on_hover_text(&name) } else { resp };
+                ui.painter().galley(room.left_center() - vec2(0.0, g.size().y * 0.5), g, dim);
                 if self.moving.is_some() {
                     if resp.clicked() && !off {
                         b.go(Some(full.clone()));
@@ -319,7 +336,7 @@ impl Drawer {
                         ui.close();
                     }
                     if ui.button(tr("Rinomina…")).clicked() {
-                        self.edit = Some(Edit { old: Some(e.name.clone()), text: e.name.clone(), focus: true });
+                        self.edit = Some(Edit { old: Some(e.name.clone()), text: e.name.clone(), focus: true, dir: path.clone() });
                         ui.close();
                     }
                     if ui.button(tr("Elimina…")).clicked() {
@@ -328,12 +345,16 @@ impl Drawer {
                         ui.close();
                     }
                     ui.separator();
-                    ui.checkbox(&mut self.hidden, tr("File nascosti"));
+                    if duck::option(ui, self.hidden, tr("File nascosti")).clicked() {
+                        self.hidden = !self.hidden;
+                    }
                 });
             }
         });
         duck::context(&blank, |ui| {
-            ui.checkbox(&mut self.hidden, tr("File nascosti"));
+            if duck::option(ui, self.hidden, tr("File nascosti")).clicked() {
+                self.hidden = !self.hidden;
+            }
         });
         if shown.is_empty() && !busy && error.is_none() {
             ui.painter().text(body.center(), Align2::CENTER_CENTER, tr("Cartella vuota"), FontId::proportional(12.0), p.label_3);
@@ -364,6 +385,7 @@ impl Drawer {
         }
         let hint = match self.pick.len() {
             0 => tr("Trascina i file, dentro e fuori").into(),
+            1 => tr("1 scelto").into(),
             n => tf!("{} scelti", n),
         };
         ui.painter().text(pos2(inner.left() + 2.0, area.bottom() - foot * 0.5), Align2::LEFT_CENTER, hint, FontId::proportional(11.0), p.label_3);
@@ -379,7 +401,7 @@ fn sign(ui: &mut Ui, p: &Palette, glyph: char, name: &str) -> egui::Response {
         ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
     }
     ui.painter().text(r.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(12.0), if resp.hovered() { p.label } else { p.label_2 });
-    resp.on_hover_text(name)
+    resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(name)
 }
 
 // ---- copie in corso ----
@@ -392,10 +414,19 @@ pub struct Strip {
 /// Finita bene sparisce da sé; un errore resta finché non lo si chiude.
 pub fn keep(m: &Move) -> bool {
     match m.end() {
-        None | Some((End::Failed(_), _)) => true,
-        Some((End::Done, at)) => at.elapsed() < Duration::from_secs(5),
-        Some((End::Stopped, at)) => at.elapsed() < Duration::from_millis(1200),
+        Some((End::Done | End::Stopped, _)) => !left(m).is_some_and(|t| t.is_zero()),
+        _ => true,
     }
+}
+
+/// Quanto resta ancora una copia finita; una in corso o fallita non ha fretta.
+fn left(m: &Move) -> Option<Duration> {
+    let (life, at) = match m.end()? {
+        (End::Done, at) => (5000, at),
+        (End::Stopped, at) => (1200, at),
+        (End::Failed(_), _) => return None,
+    };
+    Some(Duration::from_millis(life).saturating_sub(at.elapsed()))
 }
 
 /// Le copie a destra, in alto o (`low`) in basso, sopra al terminale: spostarlo farebbe ridisegnare ciò che ci gira.
@@ -409,13 +440,23 @@ pub fn strips(ui: &mut Ui, p: &Palette, area: Rect, low: bool, all: Vec<Strip>) 
     let ends = || all.iter().flat_map(|s| &s.moves).map(|m| m.1.end().map(|e| e.0));
     if ends().any(|e| e.is_none()) {
         ui.ctx().request_repaint_after(Duration::from_millis(80));
-    } else if ends().any(|e| !matches!(e, Some(End::Failed(_)))) {
-        ui.ctx().request_repaint_after(Duration::from_millis(500));
     }
+    const FADE: Duration = Duration::from_millis(200);
     let wide = 300.0_f32.min(area.width() - 16.0);
     for (n, s) in all.iter().enumerate() {
-        let y = if low { area.bottom() - 48.0 - 46.0 * n as f32 } else { area.top() + 8.0 + 46.0 * n as f32 };
-        let r = Rect::from_min_size(pos2(area.right() - wide - 8.0, y), vec2(wide, 40.0));
+        let me = Id::unique(("copia", s.moves[0].1.batch, area.min.x.to_bits(), area.min.y.to_bits()));
+        // Entra da destra, se ne va sfumando, e quella sotto prende il suo posto scorrendo.
+        let come = motion::slide(ui.ctx(), me.with("entra"), 0.0, 1.0, 0.24, motion::out);
+        let stay = s.moves.iter().map(|m| left(&m.1)).try_fold(Duration::ZERO, |a, b| Some(a.max(b?)));
+        let go = stay.map_or(1.0, |t| {
+            ui.ctx().request_repaint_after(t.saturating_sub(FADE));
+            (t.as_secs_f32() / FADE.as_secs_f32()).min(1.0)
+        });
+        let ui = &mut ui.new_child(UiBuilder::new().id_salt(me));
+        ui.set_opacity(come * go);
+        let n = motion::slide(ui.ctx(), me.with("posto"), n as f32, n as f32, 0.2, motion::out);
+        let y = if low { area.bottom() - 48.0 - 46.0 * n } else { area.top() + 8.0 + 46.0 * n };
+        let r = Rect::from_min_size(pos2(area.right() - wide - 8.0 + 24.0 * (1.0 - come), y), vec2(wide, 40.0));
         let ends: Vec<_> = s.moves.iter().map(|m| m.1.end().map(|e| e.0)).collect();
         let bad: Vec<String> = s
             .moves
@@ -426,7 +467,7 @@ pub fn strips(ui: &mut Ui, p: &Palette, area: Rect, low: bool, all: Vec<Strip>) 
         let running = ends.iter().any(Option::is_none);
         let one = &s.moves[0].1;
         let (done, total) = s.moves.iter().map(|m| m.1.bytes()).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
-        let resp = ui.interact(r, Id::unique(("copia", one.batch, area.min.x.to_bits(), area.min.y.to_bits())), Sense::click());
+        let resp = ui.interact(r, me, Sense::click());
         let paint = ui.painter().with_clip_rect(area);
         paint.rect(r, 4, p.solid, Stroke::new(1.0_f32, if bad.is_empty() { p.separator } else { p.red }), StrokeKind::Inside);
         let halted = !running && bad.is_empty() && ends.contains(&Some(End::Stopped));
@@ -438,7 +479,8 @@ pub fn strips(ui: &mut Ui, p: &Palette, area: Rect, low: bool, all: Vec<Strip>) 
         } else if running {
             let speed: f64 = s.moves.iter().map(|m| if m.1.end().is_none() { m.1.speed() } else { 0.0 }).sum();
             let of = if s.moves.len() > 1 { format!("{}/{} · ", ends.iter().filter(|e| e.is_some()).count(), s.moves.len()) } else { String::new() };
-            format!("{of}{} · {}/s", files::size(done), files::size(speed as u64))
+            let whole = if total > 0 { format!(" / {}", files::size(total)) } else { String::new() };
+            format!("{of}{}{whole} · {}/s", files::size(done), files::size(speed as u64))
         } else if halted {
             tr("Fermata").into()
         } else {
@@ -694,7 +736,7 @@ impl App {
         let open = duck::menu_at(ctx, Id::unique("sposta o copia"), LayerId::background(), *at, |ui| {
             if let Load::There(_, f) = load {
                 let what = if let [one] = f.as_slice() { leaf(one).to_string() } else { tf!("{} elementi", f.len()) };
-                ui.add(egui::Label::new(egui::RichText::new(what).size(12.0).weak()).truncate());
+                duck::menu_title(ui, &what);
             }
             if ui.button(tr("Sposta qui")).clicked() {
                 take = Some(true);

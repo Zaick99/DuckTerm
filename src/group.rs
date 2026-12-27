@@ -563,7 +563,7 @@ impl Group {
         let on = members.iter().filter(|m| !self.off.contains(&m.tab)).count();
         // Il punto dice il peggio: una caduta si vede senza aprire l'elenco.
         let worst = [p.red, p.accent, p.label_3, p.green].into_iter().find(|c| members.iter().any(|m| state(m).0 == *c)).unwrap_or(p.label_3);
-        let label = RichText::new(format!("    {on}/{} ⏷", members.len())).size(11.5);
+        let label = RichText::new(format!("    {on}/{}     ", members.len())).size(11.5);
         let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
         let button = egui::Button::new(label).min_size(egui::vec2(0.0, 20.0));
         let (r, _) = egui::containers::menu::MenuButton::from_button(button).config(config).ui(ui, |ui| {
@@ -571,25 +571,30 @@ impl Group {
             ui.set_width(250.0);
             ui.spacing_mut().item_spacing.y = 2.0;
             ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                // Gli stati in colonna, poi i nomi: si scorrono con un'occhiata sola.
+                // Il nome, come sta, e la spunta di chi riceve.
                 let font = FontId::proportional(11.0);
-                let wide = members.iter().map(|m| ui.painter().layout_no_wrap(state(m).1.into(), font.clone(), p.label).size().x).fold(0.0, f32::max);
                 for m in members {
-                    ui.horizontal(|ui| {
-                        let mut on = !self.off.contains(&m.tab);
-                        let (tone, tip) = state(m);
-                        let (r, resp) = ui.allocate_exact_size(egui::vec2(wide + 16.0, 20.0), egui::Sense::hover());
-                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, tip));
-                        duck::mark(ui, r.left_center() + egui::vec2(4.0, 0.0), 6.0, tone);
-                        ui.painter().text(r.left_center() + egui::vec2(13.0, 0.0), egui::Align2::LEFT_CENTER, tip, font.clone(), tone);
-                        if ui.checkbox(&mut on, &m.name).on_hover_text(tr("Riceve i comandi")).changed() && !self.off.remove(&m.tab) {
-                            self.off.insert(m.tab);
-                        }
-                    });
+                    let on = !self.off.contains(&m.tab);
+                    let (tone, tip) = state(m);
+                    let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ui.spacing().interact_size.y), egui::Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, format!("{}, {tip}", m.name)));
+                    if resp.hovered() || resp.has_focus() {
+                        ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
+                    }
+                    duck::mark(ui, r.left_center() + egui::vec2(11.0, 0.0), 6.0, tone);
+                    let say = ui.painter().text(r.right_center() - egui::vec2(30.0, 0.0), egui::Align2::RIGHT_CENTER, tip, font.clone(), p.label_2);
+                    let c = if on { p.label } else { p.label_3 };
+                    let g = duck::line(ui, &m.name, 13.0, c, say.left() - r.left() - 30.0);
+                    ui.painter().galley(r.left_center() + egui::vec2(22.0, -g.size().y / 2.0), g, c);
+                    duck::tick(ui, r, on);
+                    if resp.on_hover_text(tr("Riceve i comandi")).clicked() && !self.off.remove(&m.tab) {
+                        self.off.insert(m.tab);
+                    }
                 }
             });
         });
         duck::mark(ui, r.rect.left_center() + egui::vec2(12.0, 0.0), 6.0, worst);
+        duck::arrow(ui, r.rect.right_center() - egui::vec2(12.0, 0.0), 1.0, p.label_2);
         r.on_hover_text(tr("Le macchine che ricevono il comando"));
     }
 
@@ -625,8 +630,9 @@ impl Group {
             if narrow {
                 duck::fold(ui, &l, list);
             } else {
-                let b = egui::Button::new(RichText::new(format!("{l} \u{f0d7}")).size(11.5));
-                duck::menu_button(ui, b, |ui| list(ui)).on_hover_text(tr("Le connessioni del gruppo senza una scheda"));
+                let b = egui::Button::new(RichText::new(format!("{l}     ")).size(11.5));
+                let r = duck::menu_button(ui, b, |ui| list(ui)).on_hover_text(tr("Le connessioni del gruppo senza una scheda"));
+                duck::arrow(ui, r.rect.right_center() - egui::vec2(12.0, 0.0), 1.0, k.p.label_2);
             }
         }
         if off > 0 {

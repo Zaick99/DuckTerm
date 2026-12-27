@@ -56,7 +56,7 @@ pub fn palette(dark: bool) -> Palette {
             on_accent: rgb(0x000000),
             label: rgb(0xF2F2F2),
             label_2: rgb(0xA0A0A0),
-            label_3: rgb(0x7A7A7A),
+            label_3: rgb(0x858585),
             solid: rgb(0x000000),
             bg_content: rgb(0x000000),
             bg_sidebar: rgb(0x000000),
@@ -80,7 +80,7 @@ pub fn palette(dark: bool) -> Palette {
             on_accent: rgb(0x000000),
             label: rgb(0x0A0A0A),
             label_2: rgb(0x595959),
-            label_3: rgb(0x767676),
+            label_3: rgb(0x6B6B6B),
             solid: rgb(0xFFFFFF),
             bg_content: rgb(0xFFFFFF),
             bg_sidebar: rgb(0xFFFFFF),
@@ -128,6 +128,12 @@ pub fn window_palette(dark: bool) -> Palette {
         for c in [&mut p.bg_content, &mut p.bg_sidebar, &mut p.bg_toolbar] {
             *c = Color32::TRANSPARENT;
         }
+        // Dietro può esserci qualunque colore: più se ne vede, più i testi tenui si avvicinano a
+        // quello pieno, e i filetti velano il fondo invece di coprirlo di un grigio che ci si perde.
+        let k = (1.0 - cover()) * 100.0 / f32::from(CLEAREST);
+        p.label_2 = p.label_2.lerp_to_gamma(p.label, 0.8 * k);
+        p.label_3 = p.label_3.lerp_to_gamma(p.label, 0.7 * k);
+        p.separator = alpha(p.label, 0x20);
     }
     p
 }
@@ -255,6 +261,11 @@ pub fn forget_undo(ctx: &egui::Context, id: egui::Id) {
     }
 }
 
+/// Un campo di una riga. Sul telefono è più alto del suo testo, che sta comunque a metà.
+pub fn field(s: &mut String) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(s).align(egui::Align2::LEFT_CENTER)
+}
+
 /// Bottone pieno, uno per schermata.
 pub fn primary(ui: &mut Ui, p: &Palette, text: &str) -> Response {
     solid(ui, text, p.accent, p.accent_dark, p.on_accent)
@@ -270,7 +281,9 @@ fn solid(ui: &mut Ui, text: &str, fill: Color32, down: Color32, fg: Color32) -> 
     let enabled = ui.is_enabled();
     let (rect, r) = ui.allocate_exact_size(vec2((g.size().x + 28.0).max(96.0), HEIGHT), Sense::click());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
-    ui.painter().rect_filled(rect, CONTROL, if r.is_pointer_button_down_on() { down } else { fill });
+    // Sotto il mouse va a metà strada verso il colore premuto.
+    let over = ui.ctx().animate_bool_with_time(r.id, enabled && r.hovered(), 0.12);
+    ui.painter().rect_filled(rect, CONTROL, if r.is_pointer_button_down_on() { down } else { fill.lerp_to_gamma(down, over * 0.5) });
     if r.has_focus() {
         ui.painter().rect_stroke(rect, CONTROL, Stroke::new(2.0_f32, fg), egui::StrokeKind::Inside);
     }
@@ -280,8 +293,12 @@ fn solid(ui: &mut Ui, text: &str, fill: Color32, down: Color32, fg: Color32) -> 
 
 /// Lo stesso, per la barra.
 pub fn small_primary(ui: &mut Ui, p: &Palette, text: &str) -> Response {
-    let b = egui::Button::new(RichText::new(text).size(12.0).color(p.on_accent)).fill(p.accent).stroke(Stroke::NONE).min_size(vec2(0.0, 22.0));
+    let b = egui::Button::new(RichText::new(text).size(12.0).color(p.on_accent)).stroke(Stroke::NONE).min_size(vec2(0.0, 22.0));
     ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets;
+        for (x, fill) in [(&mut w.inactive, p.accent), (&mut w.hovered, p.accent.lerp_to_gamma(p.accent_dark, 0.5)), (&mut w.active, p.accent_dark)] {
+            x.weak_bg_fill = fill;
+        }
         ui.spacing_mut().interact_size.y = 0.0;
         ui.spacing_mut().button_padding = vec2(10.0, 2.0);
         ui.add(b)
@@ -330,13 +347,13 @@ pub fn lit(ui: &Ui, p: &Palette, r: egui::Rect, tone: Color32, on: bool, hover: 
 pub fn switch(ui: &mut Ui, p: &Palette, on: bool, tall: f32, name: &str) -> Response {
     let (r, resp) = ui.allocate_exact_size(vec2(tall * 2.0, tall), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, on, name));
-    let k = ui.ctx().animate_bool_with_time(resp.id, on, 0.12);
-    ui.painter().rect_filled(r, tall / 2.0, if on { p.accent } else { p.bg_pressed });
+    let k = ui.ctx().animate_bool_with_time_and_easing(resp.id, on, 0.18, motion::out);
+    ui.painter().rect_filled(r, tall / 2.0, p.bg_pressed.lerp_to_gamma(p.accent, k));
     if resp.has_focus() {
         ui.painter().rect_stroke(r.expand(2.0), tall / 2.0 + 2.0, Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Outside);
     }
     let knob = egui::pos2(egui::lerp(r.left() + tall / 2.0..=r.right() - tall / 2.0, k), r.center().y);
-    ui.painter().circle_filled(knob, tall * 0.35, if on { p.on_accent } else { p.label_2 });
+    ui.painter().circle_filled(knob, tall * 0.35, p.label_2.lerp_to_gamma(p.on_accent, k));
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -349,6 +366,73 @@ pub fn arrow(ui: &Ui, at: egui::Pos2, turn: f32, c: Color32) {
 /// La barra è alta: le voci dei suoi menu no.
 pub fn menu_padding(ui: &mut Ui) {
     ui.spacing_mut().interact_size.y = if PHONE { 36.0 } else { 26.0 };
+    ui.spacing_mut().button_padding = vec2(8.0, 0.0);
+}
+
+/// In cima a un menu: di cosa parla.
+pub fn menu_title(ui: &mut Ui, text: &str) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+    let c = palette(ui.visuals().dark_mode).label_2;
+    let g = line(ui, text, 11.5, c, r.width() - 16.0);
+    ui.painter().galley(r.left_center() + vec2(8.0, -g.size().y / 2.0), g, c);
+}
+
+/// Una voce che si accende e si spegne, o una fra tante: la spunta sta a destra e i nomi restano in fila
+/// con le altre voci.
+pub fn option(ui: &mut Ui, on: bool, label: &str) -> Response {
+    let p = palette(ui.visuals().dark_mode);
+    // Dentro un elenco stretto è la voce più lunga a dire quanto è largo.
+    let need = if ui.wrap_mode() == egui::TextWrapMode::Extend { ui.painter().layout_no_wrap(label.into(), FontId::proportional(13.0), p.label).size().x + 37.0 } else { 0.0 };
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(need), ui.spacing().interact_size.y), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
+    if resp.hovered() || resp.has_focus() {
+        ui.painter().rect_filled(r, CONTROL, if resp.is_pointer_button_down_on() { p.bg_pressed } else { p.bg_hover });
+    }
+    let g = line(ui, label, 13.0, p.label, r.width() - 36.0);
+    ui.painter().galley(r.left_center() + vec2(8.0, -g.size().y / 2.0), g, p.label);
+    tick(ui, r, on);
+    resp
+}
+
+/// Una voce di un elenco: sceglierla mette `this` in `value`.
+pub fn choice<T: PartialEq>(ui: &mut Ui, value: &mut T, this: T, label: impl AsRef<str>) {
+    if option(ui, *value == this, label.as_ref()).clicked() {
+        *value = this;
+    }
+}
+
+/// La spunta in fondo a una riga.
+pub fn tick(ui: &Ui, r: egui::Rect, on: bool) {
+    if on {
+        let c = r.right_center() - vec2(14.0, 0.0);
+        let v = [vec2(-4.5, 0.0), vec2(-1.5, 3.0), vec2(4.5, -3.5)].map(|d| c + d);
+        ui.painter().line(v.to_vec(), Stroke::new(1.75_f32, palette(ui.visuals().dark_mode).accent));
+    }
+}
+
+/// Una scelta in un elenco che si apre, con la stessa freccia di tutto il resto.
+pub fn combo(id: impl std::hash::Hash + std::fmt::Debug) -> egui::ComboBox<'static> {
+    let style = |s: &mut egui::Style| {
+        egui::containers::menu::menu_style(s);
+        s.spacing.button_padding = vec2(8.0, 0.0);
+    };
+    egui::ComboBox::from_id_salt(id).popup_style(style.into()).icon(|ui, r, w, _| arrow(ui, r.center(), 1.0, w.fg_stroke.color))
+}
+
+/// Il titolo di ciò che si apre qui sotto con `reveal`: torna quanto è aperto.
+pub fn more(ui: &mut Ui, p: &Palette, label: &str, open: &mut bool) -> f32 {
+    let g = ui.painter().layout_no_wrap(label.into(), FontId::proportional(13.0), p.label_2);
+    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 26.0, ui.spacing().interact_size.y), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *open, label));
+    let c = if resp.hovered() || resp.has_focus() { p.label } else { p.label_2 };
+    let to = f32::from(u8::from(*open));
+    let turn = motion::slide(ui.ctx(), resp.id.with("aperta"), to, to, 0.22, motion::out);
+    arrow(ui, r.left_center() + vec2(5.0, 0.0), turn, c);
+    ui.painter().galley_with_override_text_color(r.left_center() + vec2(16.0, -g.size().y / 2.0), g, c);
+    if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        *open = !*open;
+    }
+    turn
 }
 
 fn folded() -> egui::Id {
@@ -435,12 +519,12 @@ pub fn fold(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
     let turn = motion::slide(ui.ctx(), me.with("aperta"), if open { 1.0 } else { 0.0 }, if open { 1.0 } else { 0.0 }, 0.22, motion::out);
     arrow(ui, at, turn, c);
     reveal(ui, me, turn, |ui| {
-        let body = egui::Frame::new().inner_margin(Margin { left: 12, ..Margin::ZERO }).show(ui, |ui| {
+        let body = egui::Frame::new().inner_margin(Margin { left: 14, ..Margin::ZERO }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui);
         });
         let r = body.response.rect;
-        ui.painter().vline(r.left() + 5.0, (r.top() + 3.0)..=(r.bottom() - 3.0), Stroke::new(1.0_f32, p.separator));
+        ui.painter().vline(r.left() + 11.0, (r.top() + 3.0)..=(r.bottom() - 3.0), Stroke::new(1.0_f32, p.separator));
     });
 }
 
@@ -450,16 +534,39 @@ pub fn reveal(ui: &mut Ui, me: egui::Id, turn: f32, add: impl FnOnce(&mut Ui)) {
         let tall = me.with("alta");
         let room = ui.available_rect_before_wrap();
         let mut inner = ui.new_child(egui::UiBuilder::new().id_salt(me).max_rect(room));
+        // La prima volta l'altezza non si sa ancora: quel fotogramma non mostra e non sposta niente.
+        let seen = ui.data(|d| d.get_temp::<f32>(tall)).unwrap_or(0.0) * turn;
         if turn < 1.0 {
-            let seen = ui.data(|d| d.get_temp::<f32>(tall)).unwrap_or(0.0) * turn;
             inner.set_clip_rect(egui::Rect::from_min_size(room.min, vec2(room.width(), seen)).intersect(ui.clip_rect()));
             inner.set_opacity(turn);
         }
         add(&mut inner);
         let r = inner.min_rect();
         ui.data_mut(|d| d.insert_temp(tall, r.height()));
-        ui.allocate_space(vec2(r.width(), r.height() * turn));
+        ui.allocate_space(vec2(r.width(), if turn < 1.0 { seen } else { r.height() }));
     }
+}
+
+/// Una riga che, se non ci sta, finisce con «…».
+pub fn line(ui: &Ui, text: &str, size: f32, c: Color32, room: f32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.into(), FontId::proportional(size), c);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
+    ui.painter().layout_job(job)
+}
+
+/// Lo stesso per un percorso, di cui conta la fine: si toglie dall'inizio, se si può una cartella intera.
+pub fn path_line(ui: &Ui, path: &str, size: f32, c: Color32, room: f32) -> std::sync::Arc<egui::Galley> {
+    let lay = |t: String| ui.painter().layout_no_wrap(t, FontId::proportional(size), c);
+    let all = lay(path.into());
+    let over = all.size().x - room;
+    if over <= 0.0 {
+        return all;
+    }
+    let dots = lay("…".into()).size().x;
+    let from = all.rows.first().and_then(|r| r.glyphs.iter().position(|g| g.pos.x >= over + dots)).unwrap_or(0);
+    let rest: Vec<char> = path.chars().skip(from).collect();
+    let cut = rest.iter().position(|c| matches!(c, '/' | '\\')).filter(|n| *n + 1 < rest.len()).unwrap_or(0);
+    lay(format!("…{}", rest[cut..].iter().collect::<String>()))
 }
 
 /// Il marcatore di stato: un punto pieno; più grande è il fondo di un'icona.
@@ -485,8 +592,10 @@ pub fn pills(ui: &mut Ui, p: &Palette, labels: &[&str], chosen: &mut usize) -> b
     ui.painter().rect_filled(rect, FIELD, p.bg_field_alt);
     let id = ui.scope_id().with("pill");
     let at = motion::slide(ui.ctx(), id, *chosen as f32, *chosen as f32, 0.34, motion::back);
-    let pill = egui::Rect::from_min_size(rect.min + vec2(at * step, 0.0), vec2(step, HEIGHT));
-    ui.painter().rect_filled(pill, FIELD, p.accent);
+    ui.painter().rect_stroke(rect, FIELD, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
+    // Un filo dentro al bordo, anche quando supera di slancio la prima o l'ultima.
+    let pill = egui::Rect::from_min_size(rect.min + vec2(at * step, 0.0), vec2(step, HEIGHT)).intersect(rect).shrink(2.0);
+    ui.painter().rect_filled(pill, ROW, p.accent);
     let mut changed = false;
     for (i, l) in labels.iter().enumerate() {
         let cell = egui::Rect::from_min_size(rect.min + vec2(step * i as f32, 0.0), vec2(step, HEIGHT));
@@ -496,11 +605,16 @@ pub fn pills(ui: &mut Ui, p: &Palette, labels: &[&str], chosen: &mut usize) -> b
             *chosen = i;
             changed = true;
         }
-        let c = if *chosen == i { p.on_accent } else { p.label_2 };
+        // Il testo cambia colore mentre la pastiglia ci passa sotto, non prima.
+        let c = if r.hovered() { p.label } else { p.label_2 }.lerp_to_gamma(p.on_accent, under(at, i));
         ui.painter().text(cell.center(), Align2::CENTER_CENTER, l, FontId::proportional(13.0), c);
     }
-    ui.painter().rect_stroke(rect, FIELD, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
     changed
+}
+
+/// Quanto la pastiglia, che è in `at`, sta sotto alla voce `i`.
+fn under(at: f32, i: usize) -> f32 {
+    (1.0 - (at - i as f32).abs()).clamp(0.0, 1.0)
 }
 
 /// Una scelta fra poche in una riga bassa: larga quanto le parole.
@@ -510,19 +624,29 @@ pub fn segments(ui: &mut Ui, p: &Palette, items: &[(String, &str)], chosen: &mut
     let (all, _) = ui.allocate_exact_size(vec2(texts.iter().map(|g| g.size().x + 16.0).sum(), h), Sense::hover());
     ui.painter().rect_filled(all, CONTROL, p.bg_field_alt);
     let mut x = all.left();
+    let cells: Vec<egui::Rect> = texts
+        .iter()
+        .map(|g| {
+            let r = egui::Rect::from_min_size(egui::pos2(x, all.top()), vec2(g.size().x + 16.0, h));
+            x = r.right();
+            r
+        })
+        .collect();
+    // Il posto si ricorda come numero della voce: i conteggi cambiano le larghezze senza farla scivolare.
+    let at = motion::slide(ui.ctx(), ui.scope_id().with("scelta"), *chosen as f32, *chosen as f32, 0.26, motion::out);
+    if let (Some(a), Some(b)) = (cells.get(at.floor() as usize), cells.get(at.ceil() as usize)) {
+        let k = at.fract();
+        ui.painter().rect_filled(egui::Rect::from_min_max(a.min.lerp(b.min, k), a.max.lerp(b.max, k)), CONTROL, p.accent);
+    }
     for (i, (g, (label, tip))) in texts.into_iter().zip(items).enumerate() {
-        let r = egui::Rect::from_min_size(egui::pos2(x, all.top()), vec2(g.size().x + 16.0, h));
-        x = r.right();
+        let r = cells[i];
         let resp = ui.interact(r, ui.scope_id().with(("scelta", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(*tip);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, i == *chosen, label));
         if resp.clicked() {
             *chosen = i;
         }
-        let on = i == *chosen;
-        if on || resp.hovered() {
-            ui.painter().rect_filled(r, CONTROL, if on { p.accent } else { p.bg_hover });
-        }
-        ui.painter().galley_with_override_text_color(r.center() - g.size() / 2.0, g, if on { p.on_accent } else { p.label_2 });
+        let c = if resp.hovered() { p.label } else { p.label_2 }.lerp_to_gamma(p.on_accent, under(at, i));
+        ui.painter().galley_with_override_text_color(r.center() - g.size() / 2.0, g, c);
     }
 }
 

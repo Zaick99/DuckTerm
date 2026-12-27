@@ -1076,7 +1076,7 @@ impl View {
                 [one] => one.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(one).to_string(),
                 all => crate::tf!("{} elementi", all.len()),
             };
-            ui.add(egui::Label::new(egui::RichText::new(what).size(12.0).weak()).truncate());
+            duck::menu_title(ui, &what);
             if ui.button(tr("Scarica")).clicked() {
                 out.push(Out::Fetch(files.clone()));
             }

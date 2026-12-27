@@ -1356,20 +1356,6 @@ pour les commander ensemble
 für gemeinsame Befehle
 para comandá-las juntas
 
-⏷ Altre opzioni
-⏷ More options
-⏷ Más opciones
-⏷ Plus d'options
-⏷ Weitere Optionen
-⏷ Mais opções
-
-⏵ Altre opzioni
-⏵ More options
-⏵ Más opciones
-⏵ Plus d'options
-⏵ Weitere Optionen
-⏵ Mais opções
-
 Copia di «{}», non ancora salvata: cambia quello che serve e premi Salva.
 Copy of “{}”, not saved yet: change what you need and press Save.
 Copia de «{}», aún sin guardar: cambia lo que haga falta y pulsa Guardar.
@@ -4036,3 +4022,31 @@ DuckTerm {} ya está, pero aún no está firmado: se instalará cuando lo esté
 DuckTerm {} est sorti, mais pas encore signé : il s'installera dès qu'il le sera
 DuckTerm {} ist da, aber noch nicht signiert: Installation, sobald es signiert ist
 O DuckTerm {} já saiu, mas ainda não está assinado: instala-se quando estiver
+
+Altre opzioni
+More options
+Más opciones
+Plus d'options
+Weitere Optionen
+Mais opções
+
+1 scelto
+1 selected
+1 seleccionado
+1 sélectionné
+1 ausgewählt
+1 selecionado
+
+Sparisce da questo computer. Non passa dal cestino.
+It disappears from this computer. It does not go to the trash.
+Desaparece de este ordenador. No pasa por la papelera.
+Il disparaît de cet ordinateur. Il ne passe pas par la corbeille.
+Sie verschwindet von diesem Computer, ohne in den Papierkorb zu gehen.
+Desaparece deste computador. Não passa pelo lixo.
+
+Sparisce dalla macchina remota. Non c'è un cestino.
+It goes from the remote machine. There is no bin.
+Desaparece de la máquina remota. No hay papelera.
+Il disparaît de la machine distante. Il n'y a pas de corbeille.
+Sie verschwindet vom entfernten Rechner. Es gibt keinen Papierkorb.
+Desaparece da máquina remota. Não há lixeira.

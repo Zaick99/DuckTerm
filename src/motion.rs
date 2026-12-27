@@ -42,6 +42,31 @@ pub fn slide(ctx: &Context, id: Id, first: f32, to: f32, secs: f64, ease: fn(f32
     }
 }
 
+/// Di quanto si sposta di lato un campo respinto: un «no» con la testa, una volta sola quando `on` si accende.
+pub fn shake(ctx: &Context, id: Id, on: bool) -> f32 {
+    const STEPS: [f32; 6] = [0.0, -9.0, 8.0, -5.0, 3.0, 0.0];
+    const SECS: f64 = 0.32;
+    let now = ctx.input(|i| i.time);
+    let since: Option<f64> = ctx.data(|d| d.get_temp(id));
+    if !on {
+        if since.is_some() {
+            ctx.data_mut(|d| d.remove::<f64>(id));
+        }
+        return 0.0;
+    }
+    let since = since.unwrap_or_else(|| {
+        ctx.data_mut(|d| d.insert_temp(id, now));
+        now
+    });
+    let at = ((now - since) / SECS) as f32 * (STEPS.len() - 1) as f32;
+    let k = at as usize;
+    if k + 1 >= STEPS.len() {
+        return 0.0;
+    }
+    ctx.request_repaint();
+    STEPS[k] + (STEPS[k + 1] - STEPS[k]) * at.fract()
+}
+
 /// Come arriva una cosa.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Style {

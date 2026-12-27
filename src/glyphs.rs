@@ -120,8 +120,8 @@ pub fn pick(ui: &mut Ui, p: &Palette, filter: &str, current: &str) -> Option<&'s
     let mut chosen = None;
     let needle = filter.trim().to_lowercase();
     let hits: Vec<&Glyph> =
-        all().iter().filter(|g| [g.id, g.title, g.section, tr(g.section)].iter().any(|s| s.to_lowercase().contains(&needle))).collect();
-    ScrollArea::vertical().max_height(340.0).min_scrolled_height(340.0_f32.min(ui.available_height())).auto_shrink([false, true]).show(ui, |ui| {
+        all().iter().filter(|g| [g.id, g.title, tr(g.section)].iter().any(|s| s.to_lowercase().contains(&needle))).collect();
+    ScrollArea::vertical().max_height(340.0).auto_shrink(false).show(ui, |ui| {
         if hits.is_empty() {
             duck::caption(ui, p, tr("Nessuna icona con questo nome."));
         }
@@ -135,7 +135,7 @@ pub fn pick(ui: &mut Ui, p: &Palette, filter: &str, current: &str) -> Option<&'s
                     let bg = if g.id == current { p.accent_soft } else if resp.hovered() { p.bg_hover } else { Color32::TRANSPARENT };
                     ui.painter().rect_filled(r, duck::ROW, bg);
                     paint(ui, g.id, r.shrink(7.0));
-                    if resp.on_hover_text(g.title).clicked() {
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(g.title).clicked() {
                         chosen = Some(g.id);
                     }
                 }

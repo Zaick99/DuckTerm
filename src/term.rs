@@ -500,7 +500,7 @@ impl Sink {
     /// Un messaggio di DuckTerm dentro il terminale, distinto da ciò che scrive il server.
     pub fn note(&mut self, text: &str) {
         let clean: String = text.chars().filter(|c| !c.is_control()).collect();
-        self.feed(format!("\x1b[38;5;214m• {clean}\x1b[0m\r\n").as_bytes());
+        self.feed(format!("\x1b[33m• {clean}\x1b[0m\r\n").as_bytes());
     }
 }
 

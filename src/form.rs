@@ -3,7 +3,7 @@
 
 use crate::lang::tr;
 use crate::tf;
-use eframe::egui::{self, Align, CentralPanel, ComboBox, DragValue, Frame, Key, Layout, Margin, Panel, RichText, ScrollArea, Sense, TextEdit, Ui, vec2};
+use eframe::egui::{self, Align, CentralPanel, DragValue, Frame, Key, Layout, Margin, Panel, RichText, ScrollArea, Sense, TextEdit, Ui, vec2};
 
 use crate::app::{Safe, Want};
 use crate::duck::{self, Palette};
@@ -192,7 +192,7 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look, own: bool) -> Option<Want> {
         return None;
     }
     if k.profiles.len() > 6 {
-        ui.add(TextEdit::singleline(&mut f.filter).hint_text(tr("Filtra")).desired_width(f32::INFINITY));
+        ui.add(duck::field(&mut f.filter).hint_text(tr("Filtra")).desired_width(f32::INFINITY));
     }
     let needle = f.filter.to_lowercase();
     let mut list: Vec<&Profile> = k.profiles.iter().filter(|q| format!("{} {} {}", q.name, q.host, q.group).to_lowercase().contains(&needle)).collect();
@@ -237,6 +237,8 @@ fn head(ui: &mut Ui, k: &mut Look, group: &str, count: usize, open: bool, want: 
         glyphs::paint(&in_ui, icon, r);
     }
     in_ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        // In colonna con gli interruttori delle righe sotto.
+        ui.add_space(8.0);
         if !group.is_empty() && duck::small(ui, tr("Apri tutte")).clicked() {
             *want = Some(Want::OpenGroup(group.into()));
         }
@@ -285,7 +287,8 @@ fn entry(ui: &mut Ui, f: &mut Form, k: &mut Look, q: &Profile) -> Option<Want> {
     if duck::switch(&mut side, p, !q.off, 14.0, &q.name).on_hover_text(tip).clicked() {
         want = Some(Want::Switch(q.name.clone()));
     }
-    let mut text = r.shrink2(vec2(9.0, 4.0));
+    let high = (duck::HEIGHT - 30.0) / 2.0;
+    let mut text = r.shrink2(vec2(9.0, 4.0 + high));
     text.max.x = knob.left() - 6.0;
     let icon = egui::Rect::from_center_size(r.left_center() + vec2(19.0, 0.0), vec2(20.0, 20.0));
     let mut dim = ui.new_child(egui::UiBuilder::new().id_salt(("riga", &q.name)).max_rect(r));
@@ -297,7 +300,7 @@ fn entry(ui: &mut Ui, f: &mut Form, k: &mut Look, q: &Profile) -> Option<Want> {
     }
     let mut resp = resp;
     if let Some(x) = k.probes.get(&q.name) {
-        let at = egui::pos2(text.min.x + 3.5, r.top() + 13.0);
+        let at = egui::pos2(text.min.x + 3.5, r.top() + 13.0 + high);
         match &x.end {
             Some((v, say)) => {
                 duck::mark(ui, at, 7.0, tone(p, *v));
@@ -348,7 +351,7 @@ fn line(ui: &mut Ui, p: &Palette, label: &str, add: impl FnOnce(&mut Ui)) {
 }
 
 fn edit<'a>(s: &'a mut String, hint: &'a str) -> TextEdit<'a> {
-    TextEdit::singleline(s).hint_text(hint).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 6))
+    duck::field(s).hint_text(hint).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 6))
 }
 
 fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
@@ -416,9 +419,9 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
                 enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             });
             line(&mut c[1], p, tr("Autenticazione"), |ui| {
-                ComboBox::from_id_salt("auth").width(ui.available_width()).selected_text(f.p.auth.label()).show_ui(ui, |ui| {
+                duck::combo("auth").width(ui.available_width()).selected_text(f.p.auth.label()).show_ui(ui, |ui| {
                     for a in Auth::ALL {
-                        ui.selectable_value(&mut f.p.auth, *a, a.label());
+                        duck::choice(ui, &mut f.p.auth, *a, a.label());
                     }
                 });
             });
@@ -469,13 +472,9 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
         });
     });
 
-    let arrow = if f.more { tr("⏷ Altre opzioni") } else { tr("⏵ Altre opzioni") };
-    let has_more = f.p.kind != Kind::Local;
-    if has_more && ui.add(egui::Button::new(RichText::new(arrow).color(p.label_2)).frame(false)).clicked() {
-        f.more = !f.more;
-    }
-    if f.more && has_more {
-        options(ui, f, k);
+    if f.p.kind != Kind::Local {
+        let turn = duck::more(ui, p, tr("Altre opzioni"), &mut f.more);
+        duck::reveal(ui, ui.scope_id().with("altre opzioni"), turn, |ui| options(ui, f, k));
     }
 
     if f.p != was {
@@ -585,9 +584,9 @@ fn serial(ui: &mut Ui, f: &mut Form, p: &Palette) {
             line(ui, p, tr("Porta"), |ui| drop(ui.add(edit(&mut f.p.device, if cfg!(windows) { "COM3" } else { "/dev/ttyUSB0" }))));
         });
         line(ui, p, tr("Trovate"), |ui| {
-            ComboBox::from_id_salt("porte").width(110.0).selected_text(if ports.is_empty() { tr("nessuna") } else { tr("scegli") }).show_ui(ui, |ui| {
+            duck::combo("porte").width(110.0).selected_text(if ports.is_empty() { tr("nessuna") } else { tr("scegli") }).show_ui(ui, |ui| {
                 for (n, d) in &ports {
-                    if ui.selectable_label(f.p.device == *n, if d.is_empty() { n.clone() } else { format!("{n} — {d}") }).clicked() {
+                    if duck::option(ui, f.p.device == *n, &if d.is_empty() { n.clone() } else { format!("{n} — {d}") }).clicked() {
                         f.p.device = n.clone();
                     }
                 }
@@ -601,34 +600,34 @@ fn serial(ui: &mut Ui, f: &mut Form, p: &Palette) {
     });
     ui.horizontal_wrapped(|ui| {
         let mut combo = |id: &str, label: &str, text: String, add: &mut dyn FnMut(&mut Ui)| {
-            line(ui, p, label, |ui| drop(ComboBox::from_id_salt(id).width(84.0).selected_text(text).show_ui(ui, add)));
+            line(ui, p, label, |ui| drop(duck::combo(id).width(84.0).selected_text(text).show_ui(ui, add)));
         };
         let q = &mut f.p;
         combo("baud", tr("Velocità"), q.baud.to_string(), &mut |ui| {
             for b in [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600] {
-                ui.selectable_value(&mut q.baud, b, b.to_string());
+                duck::choice(ui, &mut q.baud, b, b.to_string());
             }
         });
         combo("bit", tr("Bit di dati"), q.data_bits.to_string(), &mut |ui| {
             for b in 5..=8 {
-                ui.selectable_value(&mut q.data_bits, b, b.to_string());
+                duck::choice(ui, &mut q.data_bits, b, b.to_string());
             }
         });
         let parity = |c| match c { 'E' => tr("Pari"), 'O' => tr("Dispari"), _ => tr("Nessuna") };
         combo("par", tr("Parità"), parity(q.parity).into(), &mut |ui| {
             for c in ['N', 'E', 'O'] {
-                ui.selectable_value(&mut q.parity, c, parity(c));
+                duck::choice(ui, &mut q.parity, c, parity(c));
             }
         });
         combo("stop", tr("Bit di stop"), q.stop_bits.to_string(), &mut |ui| {
             for b in 1..=2 {
-                ui.selectable_value(&mut q.stop_bits, b, b.to_string());
+                duck::choice(ui, &mut q.stop_bits, b, b.to_string());
             }
         });
         let flow = |c| match c { 'H' => "RTS/CTS", 'S' => "XON/XOFF", _ => tr("Nessuno") };
         combo("flow", tr("Flusso"), flow(q.flow).into(), &mut |ui| {
             for c in ['N', 'H', 'S'] {
-                ui.selectable_value(&mut q.flow, c, flow(c));
+                duck::choice(ui, &mut q.flow, c, flow(c));
             }
         });
     });
@@ -645,9 +644,9 @@ fn options(ui: &mut Ui, f: &mut Form, k: &Look) {
                 ui.horizontal(|ui| {
                     let room = ui.available_width() - 100.0;
                     ui.add_sized([room, 28.0], edit(&mut q.jump, tr("collegamento diretto")));
-                    ComboBox::from_id_salt("salti").width(72.0).selected_text(tr("scegli")).show_ui(ui, |ui| {
+                    duck::combo("salti").width(72.0).selected_text(tr("scegli")).show_ui(ui, |ui| {
                         for s in k.profiles.iter().filter(|s| s.kind == Kind::Ssh && s.name != q.name) {
-                            if ui.selectable_label(q.jump == s.name, &s.name).clicked() {
+                            if duck::option(ui, q.jump == s.name, &s.name).clicked() {
                                 q.jump = s.name.clone();
                             }
                         }
@@ -689,16 +688,16 @@ fn forwards(ui: &mut Ui, p: &Palette, list: &mut Vec<Forward>) {
                 ForwardKind::Remote => tr("Remota"),
                 ForwardKind::Dynamic => "SOCKS5",
             };
-            ComboBox::from_id_salt(("inoltro", i)).width(70.0).selected_text(name(f.kind)).show_ui(ui, |ui| {
+            duck::combo(("inoltro", i)).width(70.0).selected_text(name(f.kind)).show_ui(ui, |ui| {
                 for k in [ForwardKind::Local, ForwardKind::Remote, ForwardKind::Dynamic] {
-                    ui.selectable_value(&mut f.kind, k, name(k));
+                    duck::choice(ui, &mut f.kind, k, name(k));
                 }
             });
-            ui.add(TextEdit::singleline(&mut f.bind).desired_width(82.0));
+            ui.add(duck::field(&mut f.bind).desired_width(82.0));
             ui.add(DragValue::new(&mut f.port).range(1..=65535).speed(0.1));
             if f.kind != ForwardKind::Dynamic {
                 ui.label("→");
-                ui.add(TextEdit::singleline(&mut f.target).desired_width(100.0));
+                ui.add(duck::field(&mut f.target).desired_width(100.0));
                 ui.add(DragValue::new(&mut f.target_port).range(1..=65535).speed(0.1));
             }
             if duck::small(ui, tr("Togli")).clicked() {
@@ -728,8 +727,8 @@ fn steps(ui: &mut Ui, p: &Palette, list: &mut Vec<Step>) {
     for (i, s) in list.iter_mut().enumerate() {
         ui.horizontal(|ui| {
             let w = ((ui.available_width() - 90.0) / 2.0).max(60.0);
-            ui.add(TextEdit::singleline(&mut s.expect).hint_text(tr("aspetta")).desired_width(w));
-            ui.add(TextEdit::singleline(&mut s.send).hint_text(tr("invia")).desired_width(w));
+            ui.add(duck::field(&mut s.expect).hint_text(tr("aspetta")).desired_width(w));
+            ui.add(duck::field(&mut s.send).hint_text(tr("invia")).desired_width(w));
             if duck::small(ui, tr("Togli")).clicked() {
                 gone = Some(i);
             }

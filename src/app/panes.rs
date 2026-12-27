@@ -715,12 +715,14 @@ impl App {
             }
             let fg = if on { p.label } else { p.label_2 };
             let room = (r.right() - 30.0 - x).max(0.0);
-            let g = ui.painter().layout_no_wrap(cut(&name, 40), FontId::proportional(12.0), fg);
-            let clip = Rect::from_min_size(pos2(x, r.top()), vec2(room, r.height()));
-            ui.painter().with_clip_rect(clip.intersect(ui.clip_rect())).galley(pos2(x, r.center().y - g.size().y / 2.0), g, fg);
+            let g = duck::line(ui, &name, 12.0, fg, room);
+            ui.painter().galley(pos2(x, r.center().y - g.size().y / 2.0), g, fg);
             let b = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(24.0, HEAD));
             let q = ui.interact(b, Id::unique(("chiudi", id)), Sense::click()).on_hover_text(tr("Chiudi"));
             q.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Chiudi")));
+            if q.hovered() {
+                ui.painter().circle_filled(b.center(), 8.5, p.bg_pressed);
+            }
             cross(ui, b.center(), 2.75, if q.hovered() { p.red } else { fg });
             close = q.clicked();
             big = resp.double_clicked();
@@ -936,7 +938,8 @@ impl App {
                     return Some(Drop::Join(g));
                 }
             }
-            let next = z.strip.iter().find(|(_, r)| mid < r.center().x).map(|x| x.0);
+            // Appena presa è ancora nella fila: davanti a sé stessa non c'è spazio da aprire.
+            let next = z.strip.iter().find(|(w, r)| *thing != Thing::Win(*w) && mid < r.center().x).map(|x| x.0);
             return Some(Drop::Strip(next));
         }
         if let Thing::Saved(name) = thing
@@ -1021,6 +1024,8 @@ impl App {
         }
         let drop = self.target(at, float.center().x, &thing);
         if !down {
+            // La fila di questo fotogramma è già disegnata senza di lei.
+            self.preview(ctx, p, float, None);
             let pairs = self.pairs();
             let done = drop.is_some_and(|x| self.drop_on(ctx, &thing, x));
             self.part(&pairs);

@@ -18,6 +18,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Find is a small field over the text**: every match is highlighted as you type, with the count and the places along the edge.
   The session no longer changes size.
 - **The start page marks what Enter will open**, and the arrows move over the tiles.
+- **Menus, switches, lists and choices share one look**: one orange tick, a thinner arrow, softer motion, and an answer to the
+  pointer everywhere.
+- **The unlock page stays still** while it opens the vault; a wrong password shakes the field and goes away as you type.
+- **Copies in progress** show the total size, slide in and fade out, and in a group no longer cover the buttons of its bar.
+- The faintest text is stronger in both themes, and stronger still with a see-through window.
 - **The machines of the common shell** line up in columns, with their state on the left.
 
 ### Added
@@ -71,6 +76,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A refused password says so in the window that asks again; a missing key file, or a public key given by mistake, is said in words.
 - A new tab opens at the end, next to `+`; with many tabs the active one is whole again after the settings.
 - A copy you stop says **Stopped**, in grey, and no longer shows the green tick of a finished one.
+- Renaming a file no longer loses the keyboard to the console, and selects the name without its extension.
+- Dragging the last tab no longer makes the `+` jump, dropping a tab or leaving the page opened with `+` no longer flickers.
+- The notices DuckTerm writes in a console can be read on the light theme.
+- In a narrow window, the way out of the settings no longer covers the description, nor the scroll bar the icons.
+- On the phone, **Ctrl** and **Alt** can be read while held.
 - Esc closes an open list in the settings before leaving them.
 - A local shell that ends right away no longer looks open.
 - The common shell lines up names with wide characters.

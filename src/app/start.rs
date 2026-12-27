@@ -1,7 +1,7 @@
 //! La pagina dietro al `+`: le aperture rapide. A cassaforte chiusa, la papera e la password; le
 //! shell di questo computer si aprono comunque.
 
-use eframe::egui::{self, Align, FontId, Key, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, vec2};
+use eframe::egui::{self, Align, FontId, Id, Key, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, vec2};
 
 use super::panes::{self, Thing};
 use super::{App, Deed, Safe};
@@ -9,6 +9,7 @@ use crate::duck::{self, Palette};
 use crate::glyphs;
 use crate::lang::tr;
 use crate::model::{Kind, Profile};
+use crate::motion;
 use crate::session::local;
 use crate::tf;
 
@@ -115,32 +116,42 @@ impl App {
     pub(super) fn lock_face(&mut self, ui: &mut Ui, p: &Palette, grab: bool) {
         let ctx = ui.ctx().clone();
         ui.vertical_centered(|ui| {
-            let (r, _) = ui.allocate_exact_size(Vec2::splat(112.0), Sense::hover());
+            // In una finestra bassa la papera si fa piccola: campo e tasto devono starci.
+            let low = !duck::PHONE && ui.clip_rect().height() < 360.0;
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(if low { 72.0 } else { 112.0 }), Sense::hover());
             egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, r);
             ui.add_space(6.0);
             duck::wordmark(ui, p, 30.0);
-            if matches!(self.safe, Safe::Working(_)) {
-                ui.add_space(14.0);
-                ui.spinner();
-                duck::caption(ui, p, tr("Apro la cassaforte…"));
-                return;
-            }
-            duck::caption(ui, p, tr("Le connessioni sono cifrate. Scrivi la password per aprirle."));
+            // Mentre si apre, e quando la password è sbagliata, ogni cosa resta al suo posto.
+            let busy = matches!(self.safe, Safe::Working(_));
+            match &self.unlock_error {
+                _ if busy => duck::caption(ui, p, tr("Apro la cassaforte…")),
+                Some(e) => ui.label(RichText::new(e).size(11.5).color(p.red)),
+                None => duck::caption(ui, p, tr("Le connessioni sono cifrate. Scrivi la password per aprirle.")),
+            };
             if let Some(n) = self.waiting.filter(|n| *n > 0) {
                 duck::caption(ui, p, &tf!("Tornano anche le connessioni rimaste aperte: {}", n));
             }
             ui.add_space(10.0);
-            let field = TextEdit::singleline(&mut self.unlock).hint_text(tr("Password")).desired_width(260.0).margin(Margin::symmetric(10, 8));
-            let r = duck::secret(ui, field);
-            if grab {
+            let wrong = Id::unique("password sbagliata");
+            let field = TextEdit::singleline(&mut self.unlock).password(true).hint_text(if busy { "" } else { tr("Password") }).desired_width(260.0).margin(Margin::symmetric(10, 8));
+            let room = ui.available_rect_before_wrap();
+            let away = motion::shake(&ctx, wrong, !busy && self.unlock_error.is_some());
+            let r = ui.add_enabled_ui(!busy, |ui| ui.place(Rect::from_center_size(egui::pos2(room.center().x + away, room.top() + 16.0), vec2(280.0, 32.0)), field)).inner;
+            ui.allocate_rect(Rect::from_center_size(egui::pos2(room.center().x, room.top() + 16.0), vec2(280.0, 32.0)), Sense::hover());
+            duck::forget_undo(&ctx, r.id);
+            if grab && !busy {
                 r.request_focus();
             }
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            if let Some(e) = &self.unlock_error {
-                ui.label(RichText::new(e).size(11.5).color(p.red));
+            if r.changed() {
+                self.unlock_error = None;
             }
             ui.add_space(6.0);
-            if (duck::primary(ui, p, tr("Sblocca")).clicked() || enter) && !self.unlock.is_empty() {
+            let go = ui.add_enabled_ui(!busy, |ui| duck::primary(ui, p, if busy { "" } else { tr("Sblocca") })).inner;
+            if busy {
+                egui::Spinner::new().size(16.0).color(p.on_accent).paint_at(ui, Rect::from_center_size(go.rect.center(), Vec2::splat(16.0)));
+            } else if (go.clicked() || enter) && !self.unlock.is_empty() {
                 self.unlock(&ctx);
                 self.grab = true;
             }
@@ -151,18 +162,13 @@ impl App {
         let grab = self.take_grab(i);
         let ctx = ui.ctx().clone();
         // Esc, o un clic ai lati, ci ripensa: la pagina si chiude e si torna da dove si era. Da sola resta.
+        let mut leave = false;
         if i == self.active && self.tabs.len() > 1 && !self.preferring && self.dialog.is_none() && !egui::Popup::is_any_open(&ctx) {
             let page = ui.available_rect_before_wrap();
             let side = side(page.width());
             // Stretti come sul telefono si toccano per sbaglio; a destra c'è la barra di scorrimento.
             let beside = |at: egui::Pos2| side > 40.0 && page.shrink2(vec2(14.0, 0.0)).contains(at) && !page.shrink2(vec2(side - 6.0, 0.0)).contains(at);
-            if ui.input(|i| i.key_pressed(Key::Escape) || i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(beside)) {
-                self.close(i);
-                if let Some(i) = self.back.take().and_then(|id| self.index(id)) {
-                    self.go(i);
-                }
-                return ctx.request_repaint();
-            }
+            leave = ui.input(|i| i.key_pressed(Key::Escape) || i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(beside));
         }
         let (mut deed, mut fresh) = (None, false);
         // La ricerca sta ferma in cima; scorre solo quello che c'è sotto.
@@ -175,11 +181,13 @@ impl App {
         }
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             let side = side(ui.available_width());
+            let view = ui.clip_rect().height();
             let area = ui.available_rect_before_wrap();
             let area = Rect::from_min_max(area.min + vec2(side, if open { 0.0 } else { 14.0 }), area.max - vec2(side, 0.0));
             ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                 if self.locked() {
-                    ui.add_space(26.0);
+                    // Il blocco è alto circa 400: poco sopra il centro, dove l'occhio lo mette nel mezzo.
+                    ui.add_space(if duck::PHONE { 26.0 } else { ((view - 400.0) * 0.36).max(12.0) });
                     self.lock_face(ui, p, grab);
                     ui.add_space(12.0);
                 }
@@ -211,6 +219,14 @@ impl App {
                 ui.add_space(20.0);
             });
         });
+        // Solo ora: una pagina che non si dipinge più lascerebbe un fotogramma vuoto, e niente da far svanire.
+        if leave {
+            self.close(i);
+            if let Some(i) = self.back.take().and_then(|id| self.index(id)) {
+                self.go(i);
+            }
+            return ctx.request_repaint();
+        }
         match deed {
             // La pagina diventa la console: non resta indietro vuota.
             Some(Deed::Open(q)) => {
@@ -389,6 +405,10 @@ impl App {
                     duck::context(&r, |ui| *deed = self.group_menu(ui, g).or(deed.take()));
                 }
             });
+        }
+        if goal.is_none() && !needle.is_empty() {
+            ui.add_space(14.0);
+            duck::caption(ui, p, tr("Nessun risultato"));
         }
         if all.is_empty() {
             return;

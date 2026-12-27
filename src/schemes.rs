@@ -85,6 +85,18 @@ impl Scheme {
     }
 }
 
+/// Luminanza relativa, più lo 0,05 con cui si misura il contrasto.
+fn light(c: Rgb) -> f32 {
+    let f = |v: u8| (f32::from(v) / 255.0).powf(2.2);
+    0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b) + 0.05
+}
+
+/// Il testo che si legge sopra a questo sfondo: quasi nero o bianco, quello che stacca di più.
+pub fn on(c: Rgb) -> Rgb {
+    let (dark, white) = (hex(0x1a1a1a), hex(0xffffff));
+    if light(c) / light(dark) > light(white) / light(c) { dark } else { white }
+}
+
 pub fn dim(c: Rgb) -> Rgb {
     let f = |v: u8| (u16::from(v) * 2 / 3) as u8;
     Rgb { r: f(c.r), g: f(c.g), b: f(c.b) }
@@ -93,6 +105,14 @@ pub fn dim(c: Rgb) -> Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selected_text_reads_in_every_scheme() {
+        for s in all() {
+            let (a, b) = (light(s.cursor), light(on(s.cursor)));
+            assert!(a.max(b) / a.min(b) > 4.0, "{}", s.name);
+        }
+    }
 
     #[test]
     fn schemes_load() {

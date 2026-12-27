@@ -673,7 +673,7 @@ impl View {
         let t = s.screen.lock();
         let content = t.renderable_content();
         let (colors, mode, off, sel) = (content.colors, content.mode, content.display_offset, content.selection);
-        let selected = color(scheme.cursor);
+        let (selected, over) = (color(scheme.cursor), color(schemes::on(scheme.cursor)));
         for ind in content.display_iter {
             let c = ind.cell;
             let bold = c.flags.contains(Flags::BOLD);
@@ -703,7 +703,7 @@ impl View {
             };
             if sel.is_some_and(|r| r.contains(ind.point)) {
                 look.bg = selected;
-                look.fg = Color32::from_rgb(0x1A, 0x1A, 0x1A);
+                look.fg = over;
             }
             if ind.point.column.0 + 1 == self.size.0 {
                 self.wraps.push(c.flags.contains(Flags::WRAPLINE));

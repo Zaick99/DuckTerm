@@ -415,7 +415,8 @@ impl EventListener for Proxy {
             // Risponde il terminale, non chi scrive.
             Event::PtyWrite(t) => s.send(Cmd::Input(t.into_bytes())),
             Event::Title(t) => {
-                *lock(&s.title) = Some(t.chars().filter(|c| !c.is_control()).take(120).collect());
+                let t: String = t.chars().filter(|c| !c.is_control()).collect();
+                *lock(&s.title) = Some(crate::session::local::plain_title(&t).chars().take(120).collect());
                 s.wake();
             }
             Event::ResetTitle => *lock(&s.title) = None,

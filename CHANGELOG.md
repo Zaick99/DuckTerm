@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **PowerShell tabs have a name instead of a path**: PowerShell 7, PowerShell Preview or Windows PowerShell.
+
 ### Fixed
 
 - **Local shells start on the first line**, with no empty row above the first prompt: PowerShell, bash, zsh and fish.

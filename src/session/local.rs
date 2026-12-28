@@ -175,6 +175,27 @@ pub fn shells() -> &'static [(String, String)] {
     })
 }
 
+/// Windows intitola una shell col percorso del suo programma: qui diventa il nome con cui la si
+/// conosce. Ciò che sta prima ("Amministratore: ") e dopo (" - ping") resta.
+pub fn plain_title(t: &str) -> std::borrow::Cow<'_, str> {
+    let low = t.to_ascii_lowercase();
+    let (Some(colon), Some(end)) = (low.find(":\\"), low.find(".exe")) else { return t.into() };
+    let rest = &t[end + 4..];
+    if colon == 0 || end < colon || !low.as_bytes()[colon - 1].is_ascii_alphabetic() || !(rest.is_empty() || rest.starts_with(" - ")) {
+        return t.into();
+    }
+    let path = &low[colon - 1..end];
+    let stem = path.rsplit('\\').next().unwrap_or_default();
+    let name = match stem {
+        "powershell" => "Windows PowerShell",
+        "pwsh" if path.contains("preview") => "PowerShell Preview",
+        "pwsh" if path.contains("\\powershell\\7\\") || path.contains("microsoft.powershell_7") => "PowerShell 7",
+        "pwsh" => "PowerShell",
+        _ => &t[end - stem.len()..end],
+    };
+    format!("{}{name}{rest}", &t[..colon - 1]).into()
+}
+
 /// Divide un comando rispettando le virgolette. I backslash restano: su Windows sono percorsi.
 pub fn split(s: &str) -> Vec<String> {
     let (mut out, mut cur, mut quote, mut any) = (vec![], String::new(), None, false);
@@ -203,6 +224,26 @@ pub fn split(s: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn windows_shells_have_a_name() {
+        for (t, name) in [
+            (r"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe", "Windows PowerShell"),
+            (r"C:\Program Files\PowerShell\7\pwsh.exe", "PowerShell 7"),
+            (r"C:\Program Files\WindowsApps\Microsoft.PowerShell_7.5.4.0_x64__8wekyb3d8bbwe\pwsh.exe", "PowerShell 7"),
+            (r"C:\Program Files\PowerShell\7-preview\pwsh.exe", "PowerShell Preview"),
+            (r"C:\Program Files\WindowsApps\Microsoft.PowerShellPreview_7.6.0.4_x64__8wekyb3d8bbwe\pwsh.exe", "PowerShell Preview"),
+            (r"D:\strumenti\pwsh.exe", "PowerShell"),
+            (r"Amministratore: C:\Windows\System32\cmd.exe - ping 10.0.0.1", "Amministratore: cmd - ping 10.0.0.1"),
+            // Tutto il resto è di chi l'ha scritto.
+            (r"C:\Users\papera", r"C:\Users\papera"),
+            ("root@web-01: ~", "root@web-01: ~"),
+            (r"vim C:\a.exe.txt", r"vim C:\a.exe.txt"),
+            ("però: è.exe", "però: è.exe"),
+        ] {
+            assert_eq!(super::plain_title(t), name);
+        }
+    }
+
     #[test]
     fn split_quotes() {
         assert_eq!(super::split(r#""C:\Program Files\x.exe" -a 'b c' """#), [r"C:\Program Files\x.exe", "-a", "b c", ""]);

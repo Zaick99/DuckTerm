@@ -4,6 +4,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-28
+
+**Files of a server open in your own programs and save back by themselves, and copy and paste reaches the desktop.**
+
+### Added
+
+- **Open a file of a server with a double click**, or with **Open** in its right click, in the explorer and on the names printed by
+  `ls`. It opens with the program your system gives it, a plain text in the notepad, and every time you save it goes back to the
+  server. If it changed there in the meantime you are asked. Scripts open as text, programs are only downloaded.
+- **Copy on a server, paste on the desktop.** Ctrl+C in the explorer puts the files themselves on the clipboard, ready for any program.
+- **New file, Duplicate and the size of a folder** in the menus of the explorer.
+
+### Changed
+
+- **Del deletes the picked files at once**, with six seconds to undo. On this computer they go to the trash. Shift+Del deletes for
+  good, after asking.
+- **Right click in a console copies the selected text**; with nothing selected it pastes, or shows the menu of the file under it.
+- **When the vault locks** can be chosen with the vault closed too: when DuckTerm closes, when the computer restarts, after some
+  minutes, or never.
+
+### Fixed
+
+- **A click beside the list in the page of the +** could close DuckTerm. It goes back to the last tab, as it should.
+- **Files dragged out of the window** no longer jump at the edge: the label keeps its place beside the pointer all the way.
+
 ## [0.3.14] - 2026-12-28
 
 **A real file explorer beside the terminal, a vault that stays open as long as you choose, and Hermes finding its consoles by itself.**

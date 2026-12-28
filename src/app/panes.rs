@@ -637,6 +637,7 @@ impl App {
         let still = self.zones.moving;
         // Quelli portati si disegnano sopra gli altri.
         panes.sort_by_key(|x| carried.contains(&x.0));
+        let win = self.wins[w].id;
         for (id, r) in panes {
             if id == UNBORN {
                 self.unborn(ui, p, r);
@@ -647,7 +648,9 @@ impl App {
                 && let Some(i) = self.index(id)
             {
                 self.active = i;
-                self.wins[w].focus = id;
+                if let Some(w) = self.wins.iter_mut().find(|w| w.id == win) {
+                    w.focus = id;
+                }
                 // Sulla testata non c'è niente che prenda la tastiera da sé.
                 self.grab |= ui.input(|i| i.pointer.latest_pos()).is_some_and(|at| at.y < r.top() + HEAD);
             }
@@ -685,10 +688,8 @@ impl App {
             }
             self.motion.track(ui, Id::unique(("riquadro", id, kind)), from, style, true);
         }
-        if still {
-            return;
-        }
-        let win = self.wins[w].id;
+        // Disegnando una pagina la sua scheda può essersi chiusa, e le altre aver cambiato posto.
+        let Some(w) = self.wins.iter().position(|w| w.id == win).filter(|_| !still) else { return };
         let reach = if duck::PHONE { 10.0 } else { 2.0 };
         let lines = dividers.iter().enumerate().map(|(k, d)| {
             let zone = d.rect.expand2(if d.stacked { vec2(0.0, reach) } else { vec2(reach, 0.0) });

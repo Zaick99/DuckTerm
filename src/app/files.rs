@@ -62,7 +62,10 @@ pub struct Clip {
     cut: bool,
     /// Finché resta aperto, su Linux, gli altri programmi possono prendere i file da qui.
     #[cfg(not(handheld))]
-    _board: Option<arboard::Clipboard>,
+    board: Option<arboard::Clipboard>,
+    /// I file di una macchina, mentre arrivano qui; e poi dove sono.
+    stage: Option<crate::opened::Stage>,
+    near: Vec<PathBuf>,
 }
 
 /// Il tasto che apre il cassetto: una cartella, dello stesso colore della rotellina.
@@ -93,6 +96,14 @@ pub struct Strip {
     pub moves: Vec<(String, Arc<Move>)>,
 }
 
+/// Ciò che si legge sull'etichetta di quello che si trascina.
+#[derive(Clone, PartialEq)]
+struct Tag {
+    text: String,
+    size: Vec2,
+    dir: bool,
+}
+
 /// Finita bene sparisce da sé; un errore resta finché non lo si chiude.
 pub fn keep(m: &Move) -> bool {
     match m.end() {
@@ -105,7 +116,8 @@ pub fn keep(m: &Move) -> bool {
 fn left(m: &Move) -> Option<Duration> {
     let (life, at) = match m.end()? {
         (End::Done, at) => (5000, at),
-        (End::Stopped, at) => (1200, at),
+        // Se dice perché, si lascia il tempo di leggerlo.
+        (End::Stopped, at) => (if crate::term::lock(&m.note).is_empty() { 1200 } else { 6000 }, at),
         (End::Failed(_), _) => return None,
     };
     Some(Duration::from_millis(life).saturating_sub(at.elapsed()))
@@ -164,9 +176,9 @@ pub fn strips(ui: &mut Ui, p: &Palette, area: Rect, low: bool, all: Vec<Strip>) 
             let whole = if total > 0 { format!(" / {}", files::size(total)) } else { String::new() };
             format!("{of}{}{whole} · {}/s", files::size(done), files::size(speed as u64))
         } else if halted {
-            tr("Fermata").into()
+            Some(crate::term::lock(&one.note).clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| tr("Fermata").into())
         } else {
-            tail(&one.place(), 42)
+            Some(crate::term::lock(&one.note).clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| tail(&one.place(), 42))
         };
         let text = paint.with_clip_rect(Rect::from_min_max(r.min + vec2(28.0, 0.0), r.max - vec2(28.0, 0.0)).intersect(area));
         text.text(r.left_top() + vec2(28.0, 13.0), Align2::LEFT_CENTER, cut(&one.label, 34), FontId::proportional(12.5), p.label);
@@ -187,7 +199,7 @@ pub fn strips(ui: &mut Ui, p: &Palette, area: Rect, low: bool, all: Vec<Strip>) 
         let resp = if bad.is_empty() { resp } else { resp.on_hover_text(bad.join("\n")) };
         // Ciò che è arrivato qui si apre nel gestore di file.
         if !running && !halted && bad.is_empty() && !one.up && resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-            files::reveal(std::path::Path::new(&one.place()));
+            crate::opened::launch(std::path::Path::new(&one.place()));
         }
     }
     gone
@@ -294,11 +306,17 @@ impl App {
     fn explore(&mut self, ctx: &Context, tab: u64, a: Ask) {
         match a {
             Ask::Drag(on, paths) => self.cargo = Some(Load::There(on, paths)),
-            Ask::Open(path) => files::reveal(&native(&path)),
+            Ask::Open(path) => crate::opened::launch(&native(&path)),
+            Ask::Edit(on, paths) => {
+                if let Some((s, _)) = self.remote_of(on) {
+                    paths.into_iter().for_each(|x| crate::opened::remote(&s, x));
+                }
+            }
             Ask::Download(on, paths) => self.land(ctx, Load::There(on, paths), Haven::Downloads, false),
             Ask::Remove { at, dir, entries } => self.dialog = Some(Dialog::Remove { at, dir, entries }),
             Ask::Leave => self.grab = true,
             Ask::Put { from, paths, on, dir } => self.land(ctx, Load::There(from, paths), Haven::Folder(tab, on, dir), true),
+            Ask::Twin(on, paths, dir) => self.land(ctx, Load::There(on, paths), Haven::Folder(tab, on, dir), false),
             Ask::Clip(on, paths, cut) => {
                 #[cfg(not(handheld))]
                 let board = {
@@ -309,11 +327,17 @@ impl App {
                     }
                     b
                 };
+                if let Some(s) = self.clip.as_ref().and_then(|c| c.stage.as_ref()) {
+                    s.stop();
+                }
+                let stage = self.end_of(on).filter(|_| !cut).and_then(|(s, r)| crate::opened::Stage::new(&s, &r?, &paths));
                 self.clip = Some(Clip {
                     load: Load::There(on, paths),
                     cut,
                     #[cfg(not(handheld))]
-                    _board: board,
+                    board,
+                    stage,
+                    near: vec![],
                 });
             }
             Ask::Paste(on, dir) => self.paste_in(ctx, tab, on, dir),
@@ -361,7 +385,7 @@ impl App {
         let system = arboard::Clipboard::new().and_then(|mut c| c.get().file_list()).unwrap_or_default();
         let ours = match &self.clip {
             Some(Clip { load: Load::There(on, f), .. }) if self.is_local(*on) => system.is_empty() || f.iter().map(|x| native(x)).eq(system.iter().cloned()),
-            Some(_) => system.is_empty(),
+            Some(c) => system.is_empty() || (!c.near.is_empty() && c.near == system),
             None => false,
         };
         let (load, cut) = match &self.clip {
@@ -639,34 +663,41 @@ impl App {
             };
             text = format!("{text} · {to}");
         }
-        let g = paint.layout_no_wrap(text, FontId::proportional(12.5), p.label);
+        let g = paint.layout_no_wrap(text.clone(), FontId::proportional(12.5), p.label);
         let size = g.size() + vec2(38.0, 12.0);
         let screen = ctx.content_rect();
         let dir = self.is_folder(load);
+        let tag = Tag { text, size, dir };
         let draw = move |paint: &egui::Painter, min: Pos2, p: &Palette| {
             let r = Rect::from_min_size(min, size);
             paint.rect(r, 4, p.solid, Stroke::new(1.0_f32, p.accent), StrokeKind::Inside);
             paint.text(r.left_center() + vec2(16.0, 0.0), Align2::CENTER_CENTER, if dir { '\u{f07b}' } else { '\u{f15b}' }, FontId::proportional(12.5), if dir { p.accent } else { p.label_2 });
             paint.galley(r.min + vec2(28.0, 6.0), g.clone(), p.label);
         };
-        if !inside && self.outside_label(ctx, p, at, size, &draw) {
+        // L'etichetta sta sempre alla stessa distanza dal puntatore: appena non entra più nella
+        // finestra passa a quella sua, già pronta, e chi guarda non se ne accorge.
+        let min = at + vec2(14.0, 12.0);
+        let out = !screen.contains_rect(Rect::from_min_size(min, size));
+        if self.outside_label(ctx, p, out.then_some(min), tag, draw.clone()) && out {
             return;
         }
-        let min = pos2((at.x + 14.0).min(screen.right() - size.x).max(screen.left()), (at.y + 12.0).min(screen.bottom() - size.y).max(screen.top()));
+        let min = pos2(min.x.min(screen.right() - size.x).max(screen.left()), min.y.min(screen.bottom() - size.y).max(screen.top()));
         draw(&paint, min, p);
     }
 
-    /// Fuori dalla finestra l'etichetta ne ha una sua, che segue il puntatore e non riceve clic.
+    /// La finestra dell'etichetta: c'è per tutto il trascinamento, perché crearla sul bordo si
+    /// vedrebbe, e finché non serve aspetta fuori dallo schermo. Si ridisegna solo se cambia ciò che
+    /// dice: spostarla e basta non rallenta la finestra principale. Non riceve clic.
     /// Falso dove il sistema non dice dov'è il puntatore, come in Wayland.
-    fn outside_label(&self, ctx: &Context, p: &Palette, at: Pos2, size: Vec2, draw: &dyn Fn(&egui::Painter, Pos2, &Palette)) -> bool {
+    fn outside_label(&self, ctx: &Context, p: &Palette, at: Option<Pos2>, tag: Tag, draw: impl Fn(&egui::Painter, Pos2, &Palette) + Send + Sync + 'static) -> bool {
         let Some(win) = ctx.input(|i| i.viewport().inner_rect) else { return false };
         if cfg!(handheld) || ctx.embed_viewports() {
             return false;
         }
         let look = egui::ViewportBuilder::default()
             .with_title("DuckTerm")
-            .with_position(win.min + at.to_vec2() + vec2(14.0, 12.0))
-            .with_inner_size(size)
+            .with_position(at.map_or(pos2(-9000.0, -9000.0), |at| win.min + at.to_vec2()))
+            .with_inner_size(tag.size)
             .with_decorations(false)
             .with_resizable(false)
             .with_active(false)
@@ -676,7 +707,13 @@ impl App {
             .with_mouse_passthrough(true)
             .with_window_type(egui::X11WindowType::Dnd)
             .with_override_redirect(true);
-        ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("carico fuori"), look, |ui, _| draw(ui.painter(), Pos2::ZERO, p));
+        let (id, p) = (egui::ViewportId::from_hash_of("carico fuori"), p.clone());
+        let key = Id::unique("etichetta del carico");
+        if ctx.data_mut(|d| d.get_temp::<Tag>(key).as_ref() != Some(&tag)) {
+            ctx.data_mut(|d| d.insert_temp(key, tag));
+            ctx.request_repaint_of(id);
+        }
+        ctx.show_viewport_deferred(id, look, move |ui, _| draw(ui.painter(), Pos2::ZERO, &p));
         true
     }
 
@@ -719,6 +756,48 @@ impl App {
         match &self.tabs[self.index(tab)?].page {
             Page::Term(t) => Some((t.s.shared.clone(), t.s.shared.remote()?)),
             _ => None,
+        }
+    }
+
+    /// Dei nomi letti nel terminale, ognuno col suo programma.
+    pub(super) fn open_names(&mut self, tab: u64, paths: Vec<String>) {
+        match self.end_of(tab) {
+            Some((_, None)) => paths.iter().for_each(|x| crate::opened::launch(std::path::Path::new(x))),
+            Some((s, Some(_))) => paths.into_iter().for_each(|x| crate::opened::remote(&s, x)),
+            None => self.info(tr("File"), tr("La sessione non è collegata.")),
+        }
+    }
+
+    /// Ciò che è successo ai file aperti con un altro programma.
+    pub(super) fn opened_news(&mut self) {
+        if let Some(c) = &mut self.clip
+            && let Some(near) = c.stage.as_ref().and_then(|s| s.ready())
+        {
+            c.stage = None;
+            c.near = near;
+            // Se intanto si è copiato altro, altrove, non lo si tocca.
+            #[cfg(not(handheld))]
+            if !c.near.is_empty()
+                && let (Some(b), Load::There(_, f)) = (&mut c.board, &c.load)
+                && b.get_text().is_ok_and(|t| t.replace('\r', "") == f.join("\n"))
+            {
+                let _ = b.set().file_list(&c.near);
+            }
+        }
+        for n in crate::opened::news() {
+            match n {
+                crate::opened::News::Say(title, text) => self.info(&title, text),
+                crate::opened::News::Folder(s, path) => {
+                    let tab = self.tabs.iter_mut().find_map(|t| match &mut t.page {
+                        Page::Term(x) if Arc::ptr_eq(&x.s.shared, &s) => Some((t.id, x)),
+                        _ => None,
+                    });
+                    if let Some((id, t)) = tab {
+                        t.links.open = false;
+                        t.files.visit(id, path);
+                    }
+                }
+            }
         }
     }
 

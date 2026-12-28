@@ -7,7 +7,7 @@
 **A free, open source SSH, Telnet, SFTP and serial terminal written in Rust.**<br>
 As simple as PuTTY, with tabs, split panes, one command on many servers and a post-quantum vault.
 
-<a href="https://github.com/Zaick99/DuckTerm/releases/latest"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.3.14"></a>
+<a href="https://github.com/Zaick99/DuckTerm/releases/latest"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.3.15"></a>
 <a href="LICENSE"><img src="assets/readme/badge-license.svg" height="28" alt="MIT license"></a>
 
 <a href="#download"><img src="assets/readme/badge-download.svg" height="28" alt="Download"></a>
@@ -25,6 +25,22 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 
 <img src="assets/readme/pond.svg" width="100%" alt="">
 
+## Your agent, on your servers
+
+<img src="assets/readme/agent.png" width="828" alt="An AI agent working in DuckTerm: Claude Code on the left finds why a shop is slow, while its commands run in plain sight in the open SSH sessions of web-01, web-02 and db-01">
+
+<sub>Drop <b>Claude Code</b>, <b>Codex</b> or <b>Hermes</b> on a group: it works in the SSH sessions you already have open, and every command it runs stays there to be read.</sub>
+
+<br>
+
+## Files, beside the shell
+
+<img src="assets/readme/files.png" width="828" alt="The SFTP file manager of DuckTerm: three local files dragged into a folder of the server web-01, with the preview of an nginx configuration">
+
+<sub>Tabs, two panels, preview and search. Drag from this computer to a server, or from one server to another.</sub>
+
+<br>
+
 ## One terminal, five systems
 
 <img src="assets/readme/linux.png" width="828" alt="DuckTerm on Linux: ten switches in one window and, below, one shell that commands them all and lists only the errors, with the name of each machine">
@@ -34,13 +50,13 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 <br>
 
 <img src="assets/readme/windows.png" width="410" alt="DuckTerm on Windows: cmd, PowerShell, groups and saved SSH and Telnet connections on one page">
-<img src="assets/readme/macos.png" width="410" alt="DuckTerm on macOS: a local shell with file icons next to a Cisco switch, in split panes">
+<img src="assets/readme/macos.png" width="410" alt="DuckTerm on macOS: a local shell with file icons beside a Cisco switch, in split panes, and the shell they share below">
 
 <sub><b>Windows</b>: every connection one click away. &nbsp;·&nbsp; <b>macOS</b>: split panes, side by side.</sub>
 
 <br>
 
-<img src="assets/readme/android.png" width="828" alt="DuckTerm on Android: saved SSH connections, and a console with its own row of Esc, Tab, Ctrl and arrow keys">
+<img src="assets/readme/android.png" width="828" alt="DuckTerm on Android: the locked vault, the saved SSH connections, and a console with its own row of Esc, Tab, Ctrl and arrow keys">
 
 <sub><b>Android</b>: your servers in your pocket, with Esc, Ctrl and arrows.</sub>
 
@@ -103,7 +119,7 @@ Packages: `packaging/linux/build.sh`, `packaging/macos/build.sh`, `packaging/ios
 
 <div align="center">
 
-<sub>Simulated switches in every picture. Windows ran under Wine and Android in the emulator; the macOS window is a mock-up made from the Linux one.</sub>
+<sub>Every picture is the real app; the servers and switches in it are simulated. The agent's words are scripted, its commands really ran in those sessions. Windows ran under Wine, Android in the emulator.</sub>
 
 <br><br>
 

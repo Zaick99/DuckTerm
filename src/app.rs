@@ -332,6 +332,7 @@ impl App {
         duck::install(&cc.egui_ctx);
         let set = store::load_settings();
         crate::lang::set(&set.language);
+        crate::opened::sweep();
         duck::set_glass(set.transparency);
         frame::glass(&cc.egui_ctx);
         let duck = |png: &[u8]| eframe::icon_data::from_png_bytes(png).expect("icona valida");
@@ -1766,7 +1767,7 @@ impl App {
             if r.on_hover_text(f.display().to_string()).clicked()
                 && let Some(d) = f.parent()
             {
-                crate::files::reveal(d);
+                crate::opened::launch(d);
             }
         }
         // Con la shell comune accanto le copie si vedono già lì, tutte insieme.
@@ -1780,10 +1781,11 @@ impl App {
             files::strips(ui, p, whole.intersect(room), low, files::term_strips(t))
         } };
         t.s.shared.moves(|m| !gone.iter().any(|g| std::ptr::eq(&**g, m)));
-        let (mut pastes, mut clip, mut fetch) = (vec![], false, vec![]);
+        let (mut pastes, mut clip, mut fetch, mut names) = (vec![], false, vec![], vec![]);
         for o in out {
             match o {
                 Out::Fetch(f) => fetch = f,
+                Out::Open(f) => names = f,
                 Out::Paste(x) => pastes.push(x),
                 Out::Clip => clip = true,
                 Out::Zoom(size) => {
@@ -1807,6 +1809,9 @@ impl App {
         }
         for x in pastes {
             self.paste(id, x, true);
+        }
+        if !names.is_empty() {
+            self.open_names(id, names);
         }
         if !fetch.is_empty() {
             self.fetch(ui.ctx(), id, fetch);
@@ -2158,7 +2163,7 @@ impl App {
                     });
                     duck::caption(ui, p, dir);
                     ui.horizontal(|ui| {
-                        if duck::danger(ui, p, tr("Elimina")).clicked() {
+                        if duck::danger(ui, p, tr("Elimina")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             keep = false;
                             at.remove(std::mem::take(dir), std::mem::take(entries));
                         }
@@ -2548,6 +2553,7 @@ impl eframe::App for App {
         }
         self.drag_step(&ctx, &p);
         self.cargo_step(&ctx, &p);
+        self.opened_news();
         // Se nessuno ascolta la tastiera (un menu chiuso, un clic su un tasto) torna alla console.
         // Su Android vorrebbe dire far salire la tastiera da sola.
         let asked = self.tabs.get(self.active).is_some_and(|t| matches!(&t.page, Page::Term(t) if t.ask.is_some()));

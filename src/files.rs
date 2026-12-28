@@ -236,6 +236,17 @@ impl Remote {
         Some(list(&self.sftp().await.ok()?, dir).await.ok()?.into_iter().map(|e| e.name).collect())
     }
 
+    pub(crate) fn key(&self) -> String {
+        self.key.clone()
+    }
+
+    /// Grandezza, data, e se è una cartella.
+    pub(crate) async fn stamp(&self, path: &str) -> Res<(Option<u64>, Option<u32>, bool)> {
+        let s = self.awake().await?;
+        let a = s.raw.stat(path).await.map_err(|e| format!("{path}: {}", s.why(e)))?.attrs;
+        Ok((a.size, a.mtime, a.file_type().is_dir()))
+    }
+
     pub(crate) async fn exists(&self, path: &str) -> bool {
         match self.sftp().await {
             Ok(s) => s.raw.lstat(path).await.is_ok(),
@@ -398,6 +409,21 @@ type Deed = (Machine, Vec<(String, String)>);
 /// Ciò che si può annullare, dal più vecchio. Le cartelle aperte nello stesso pannello lo condividono.
 pub type Done = Arc<Mutex<Vec<Deed>>>;
 
+/// Quanto si ha per ripensarci dopo aver eliminato.
+const REGRET: Duration = Duration::from_secs(6);
+
+/// Ciò che si è eliminato e c'è ancora.
+struct Going {
+    id: u64,
+    end: Machine,
+    paths: Vec<String>,
+    since: Instant,
+    /// Tempo scaduto: lo si sta togliendo.
+    sure: bool,
+}
+
+static GOING: Mutex<Vec<Going>> = Mutex::new(vec![]);
+
 /// Quante volte DuckTerm ha cambiato dei file, qui o altrove.
 static CHANGES: AtomicU64 = AtomicU64::new(0);
 
@@ -447,6 +473,7 @@ impl Browser {
         let me = self.clone();
         let look = matches!(job, Job::Look);
         let noted = !matches!(job, Job::Rename(_, false));
+        let gone: Option<Vec<String>> = if let Job::Remove(dir, l, _) = &job { Some(l.iter().map(|e| join(dir, &e.name)).collect()) } else { None };
         let mut fresh = changes();
         let turn = {
             let mut s = lock(&self.shelf);
@@ -481,18 +508,20 @@ impl Browser {
             }
             {
                 let mut s = lock(&me.shelf);
-                if s.last != turn {
-                    return;
-                }
-                s.busy = false;
-                s.fresh = fresh;
-                match r {
-                    Ok((path, l, e)) => {
-                        (s.path, s.list, s.error) = (path, Arc::new(l), e);
-                        s.turn += 1;
+                if s.last == turn {
+                    s.busy = false;
+                    s.fresh = fresh;
+                    match r {
+                        Ok((path, l, e)) => {
+                            (s.path, s.list, s.error) = (path, Arc::new(l), e);
+                            s.turn += 1;
+                        }
+                        Err(e) => s.error = Some(e),
                     }
-                    Err(e) => s.error = Some(e),
                 }
+            }
+            if let Some(gone) = gone {
+                lock(&GOING).retain(|g| !g.sure || g.paths != gone || !g.end.alike(&me.end));
             }
             me.shared.notify();
         });
@@ -510,8 +539,9 @@ impl Browser {
         self.shelf(|s| s.path.clone()).starts_with('/').then(|| self.shelf(|s| s.path.clone()))
     }
 
-    pub fn mkdir(&self, path: String) {
-        self.act(self.here(), Job::Make(path));
+    /// Una cartella nuova, o un file vuoto.
+    pub fn make(&self, path: String, dir: bool) {
+        self.act(self.here(), Job::Make(path, dir));
     }
 
     /// Sposta o rinomina. Un nome già preso è un errore, non una sostituzione: non tutti i server
@@ -523,7 +553,43 @@ impl Browser {
     /// Le cartelle con tutto il contenuto; i collegamenti si tolgono senza seguirli. `dir` è quella
     /// in cui si è scelto: intanto se ne può essere aperta un'altra.
     pub fn remove(&self, dir: String, entries: Vec<Entry>) {
-        self.act(self.here(), Job::Remove(dir, entries));
+        self.act(self.here(), Job::Remove(dir, entries, true));
+    }
+
+    /// Spariscono subito dalla vista, e davvero solo dopo `REGRET`: fino ad allora si torna indietro.
+    /// Di qui vanno nel cestino. Chiudendo l'app prima, restano dov'erano.
+    pub fn discard(&self, dir: String, entries: Vec<Entry>) {
+        let id = changed();
+        let paths = entries.iter().map(|e| join(&dir, &e.name)).collect();
+        lock(&GOING).push(Going { id, end: self.end.clone(), paths, since: Instant::now(), sure: false });
+        let me = self.clone();
+        runtime().spawn(async move {
+            tokio::time::sleep(REGRET).await;
+            let go = lock(&GOING).iter_mut().find(|g| g.id == id).map(|g| g.sure = true).is_some();
+            if go {
+                me.act(me.here(), Job::Remove(dir, entries, false));
+            }
+        });
+        self.shared.notify();
+    }
+
+    /// Quante cose se ne stanno andando da questa macchina, e quanto resta per ripensarci, da 1 a 0.
+    pub fn going(&self) -> Option<(usize, f32)> {
+        let all = lock(&GOING);
+        let mine = || all.iter().filter(|g| !g.sure && g.end.alike(&self.end));
+        let last = mine().map(|g| g.since).max()?;
+        Some((mine().map(|g| g.paths.len()).sum(), 1.0 - (last.elapsed().as_secs_f32() / REGRET.as_secs_f32()).min(1.0)))
+    }
+
+    /// Ci si ripensa: torna tutto com'era.
+    pub fn restore(&self) {
+        lock(&GOING).retain(|g| g.sure || !g.end.alike(&self.end));
+        changed();
+    }
+
+    /// I percorsi già tolti dalla vista.
+    pub fn leaving(&self) -> Vec<String> {
+        lock(&GOING).iter().filter(|g| g.end.alike(&self.end)).flat_map(|g| g.paths.clone()).collect()
     }
 }
 
@@ -692,10 +758,12 @@ pub enum Inside {
 /// Cosa fare prima di rileggere la cartella.
 enum Job {
     Look,
-    Make(String),
+    /// Una cartella, o un file vuoto.
+    Make(String, bool),
     /// Da dove a dove, e se si potrà annullare.
     Rename(Vec<(String, String)>, bool),
-    Remove(String, Vec<Entry>),
+    /// Vero: per sempre, senza passare dal cestino di questo computer.
+    Remove(String, Vec<Entry>, bool),
 }
 
 /// Se un nome nuovo è quello che un altro sta per lasciare (`1` → `2` e `2` → `3`), prima si mettono
@@ -756,9 +824,18 @@ impl Remote {
 async fn work(s: &Arc<Sftp>, job: Job, moved: &mut Vec<(String, String)>) -> Res<()> {
     match job {
         Job::Look => {}
-        Job::Make(path) => {
+        Job::Make(path, dir) => {
             rooted(&path)?;
-            s.raw.mkdir(path.clone(), FileAttributes::empty()).await.map_err(|e| format!("{path}: {}", s.why(e)))?;
+            let bad = |e| format!("{path}: {}", s.why(e));
+            if dir {
+                s.raw.mkdir(path.clone(), FileAttributes::empty()).await.map_err(bad)?;
+            } else {
+                if s.raw.lstat(path.clone()).await.is_ok() {
+                    return Err(tf!("{}: c'è già", path));
+                }
+                let h = s.raw.open(path.clone(), OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE, FileAttributes::empty()).await.map_err(bad)?.handle;
+                s.raw.close(h).await.map_err(bad)?;
+            }
         }
         Job::Rename(pairs, _) => {
             let (steps, first) = steps(pairs);
@@ -790,7 +867,7 @@ async fn work(s: &Arc<Sftp>, job: Job, moved: &mut Vec<(String, String)>) -> Res
             }
             r?;
         }
-        Job::Remove(dir, entries) => {
+        Job::Remove(dir, entries, _) => {
             rooted(&dir)?;
             let mut todo: Vec<(String, bool, bool)> = entries.into_iter().map(|e| (join(&dir, &e.name), e.dir && !e.link, false)).collect();
             while let Some((path, dir, emptied)) = todo.pop() {
@@ -897,9 +974,11 @@ pub mod here {
         let bad = |p: &str, e: std::io::Error| format!("{p}: {}", told(&e));
         match job {
             Job::Look => {}
-            Job::Make(p) => {
+            Job::Make(p, dir) => {
                 rooted(&p)?;
-                std::fs::create_dir(native(&p)).map_err(|e| bad(&p, e))?;
+                let at = native(&p);
+                let r = if dir { std::fs::create_dir(at) } else { std::fs::OpenOptions::new().write(true).create_new(true).open(at).map(drop) };
+                r.map_err(|e| bad(&p, e))?;
             }
             Job::Rename(pairs, _) => {
                 let (steps, first) = steps(pairs);
@@ -924,11 +1003,15 @@ pub mod here {
                 }
                 r?;
             }
-            Job::Remove(dir, entries) => {
+            Job::Remove(dir, entries, forever) => {
                 rooted(&dir)?;
                 for e in entries {
                     let p = join(&dir, &e.name);
                     let at = native(&p);
+                    if !forever {
+                        crate::trash::put(&at).map_err(|e| format!("{p}: {e}"))?;
+                        continue;
+                    }
                     let r = if e.dir && !e.link {
                         std::fs::remove_dir_all(&at)
                     } else {
@@ -987,9 +1070,12 @@ pub mod here {
             assert_eq!(names(&l), ["sotto", "a.txt"]);
             let (_, l, e) = go(None, Job::Rename(vec![(join(&path, "a.txt"), join(&path, "sotto/b.txt"))], true));
             assert_eq!((names(&l), e), (vec!["sotto".to_string()], None));
-            let (_, _, e) = go(None, Job::Make(join(&path, "sotto")));
-            assert!(e.is_some());
-            let (_, l, e) = go(None, Job::Remove(path, l));
+            for dir in [true, false] {
+                assert!(go(None, Job::Make(join(&path, "sotto"), dir)).2.is_some());
+            }
+            assert_eq!(names(&go(None, Job::Make(join(&path, "nuovo.txt"), false)).1), ["sotto", "nuovo.txt"]);
+            let l = go(None, Job::Look).1;
+            let (_, l, e) = go(None, Job::Remove(path, l, true));
             assert_eq!((l.len(), e), (0, None));
             std::fs::remove_dir_all(&dir).unwrap();
         }
@@ -1042,6 +1128,8 @@ pub struct Move {
     place: Mutex<String>,
     end: Mutex<Option<(End, Instant)>>,
     stop: Notify,
+    /// Cosa dire a cose fatte, al posto della cartella d'arrivo.
+    pub note: Mutex<String>,
     /// Il file a metà, da togliere se ci si ferma.
     half: Mutex<Option<Spot>>,
 }
@@ -1094,6 +1182,12 @@ impl Answer {
     pub fn all(who: Vec<String>) -> Vec<Self> {
         let vote = Arc::new(Vote { left: watch::channel(who.len()).0, found: Mutex::default(), said: OnceCell::new() });
         who.into_iter().map(|who| Self { vote: vote.clone(), who }).collect()
+    }
+
+    /// Già risposto di sì.
+    pub fn yes() -> Self {
+        let vote = Arc::new(Vote { left: watch::channel(1).0, found: Mutex::default(), said: OnceCell::new_with(Some((true, usize::MAX))) });
+        Self { vote, who: String::new() }
     }
 
     async fn ask(shared: &Shared, text: String) -> bool {
@@ -1196,6 +1290,7 @@ fn start(shared: &Arc<Shared>, batch: u64, from: Vec<Spot>, to: Dest, answer: An
         place: Mutex::default(),
         end: Mutex::new(None),
         stop: Notify::new(),
+        note: Mutex::default(),
         half: Mutex::new(None),
     });
     shared.moving(m.clone());
@@ -1890,14 +1985,6 @@ pub fn folder_of(pid: u32) -> Option<PathBuf> {
 pub fn system(name: &str) -> PathBuf {
     let root = std::env::var_os("SystemRoot").filter(|r| !r.is_empty()).unwrap_or_else(|| r"C:\Windows".into());
     PathBuf::from(root).join(name)
-}
-
-/// Mostra una cartella nel gestore di file.
-pub fn reveal(dir: &Path) {
-    let program = if cfg!(windows) { system("explorer.exe") } else if cfg!(target_os = "macos") { "open".into() } else { "xdg-open".into() };
-    if let Ok(mut c) = std::process::Command::new(program).arg(dir).spawn() {
-        std::thread::spawn(move || c.wait());
-    }
 }
 
 /// `1,4 MB`: le dimensioni come le mostra un gestore di file.

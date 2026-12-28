@@ -2,6 +2,16 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Hermes 1.0 finds the consoles of its group**: it now runs one engine for all its windows, so DuckTerm could not tell which tab
+  was asking and offered no tools. Each tab now has a code of its own that Hermes passes along; two Hermes in two groups stay apart.
+- **Hermes knows where it is running**: it is told that the tabs next to it are live sessions and which tools reach them, instead of
+  looking for SSH keys by itself. Your own `agent.system_prompt` is kept.
+- **An old or switched-off link repairs itself** the next time Hermes starts from DuckTerm, with nothing to confirm.
+
 ## [0.3.13] - 2026-12-28
 
 **Tunnels on open sessions, groups with their own settings, AI agents that work on the consoles of a group, and the whole

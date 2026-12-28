@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-28
+
+**Files of a server open in your own programs and save back by themselves, and copy and paste reaches the desktop.**
+
 ### Added
 
 - **Open a file of a server with a double click**, or with **Open** in its right click, in the explorer and on the names printed by

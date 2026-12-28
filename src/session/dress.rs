@@ -28,7 +28,7 @@ const COLOUR: &str = if cfg!(target_os = "macos") { "_duck_colour=-G" } else { "
 
 /// Scritti a mano trovano DuckTerm come quelli aperti dalla pagina del +: ai primi due lo si dice
 /// negli argomenti, gli altri si collegano prima, una volta (`agents::link`).
-/// Una funzione dell'utente con lo stesso nome resta la sua.
+/// Una funzione dell'utente con lo stesso nome resta la sua, e su Unix passa comunque dagli script di `shim`.
 const WIRED: [&str; 4] = ["claude", "codex", "hermes", "gemini"];
 const TIED: [&str; 2] = ["hermes", "gemini"];
 
@@ -38,6 +38,66 @@ fn first(program: &str, link: &str) -> String {
 
 /// Per le shell Unix. Lo stdin resta all'agente.
 const TIE: &str = "\"$DUCKTERM_BIN\" --agent link @ </dev/null; ";
+
+/// Un programma con lo stesso nome dell'agente, da mettere in cima a PATH: così lo trovano anche gli
+/// alias, le funzioni e gli script dell'utente. Si toglie da PATH e avvia quello vero.
+fn shim(program: &str) -> String {
+    format!(
+        r#"#!/bin/sh
+# DuckTerm: starts {program} with the tools of the tab group.
+real=$DUCKTERM_REAL here=${{0%/*}} path= old=$IFS
+unset DUCKTERM_REAL
+set -f; IFS=:
+for d in $PATH; do [ "$d" = "$here" ] || path=${{path:+$path:}}$d; done
+IFS=$old; set +f
+PATH=$path; export PATH
+[ -x "$real" ] || real=$(command -v {program}) || {{ echo "{program}: command not found" >&2; exit 127; }}
+{}exec "$real" {} "$@"
+"#,
+        if TIED.contains(&program) { format!("[ -x \"$DUCKTERM_BIN\" ] && {}\n", TIE.replace('@', program).trim_end_matches("; ")) } else { String::new() },
+        args(program)
+    )
+}
+
+/// Gli script degli agenti installati, e la loro cartella.
+#[cfg(unix)]
+fn shims(dir: &Path) -> Option<String> {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).ok()?;
+    for a in WIRED {
+        let at = bin.join(a);
+        if !crate::agents::found().iter().any(|f| f.0 == a) {
+            let _ = std::fs::remove_file(&at);
+            continue;
+        }
+        let text = shim(a);
+        if !std::fs::read_to_string(&at).is_ok_and(|old| old == text) {
+            // Intero o niente: un'altra scheda può averlo in uso.
+            let new = bin.join(format!(".{a}.{}", std::process::id()));
+            std::fs::write(&new, text).ok()?;
+            std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).ok()?;
+            std::fs::rename(&new, &at).ok()?;
+        }
+    }
+    Some(bin.display().to_string())
+}
+
+/// Per bash e zsh, dopo i file dell'utente. Un alias col percorso intero scavalcherebbe PATH: gli si
+/// dice di passare da noi, e il resto dell'alias resta com'è.
+const SHIMS: &str = r#"
+if [ -d "$DUCKTERM_SHIMS" ]; then
+  export PATH="$DUCKTERM_SHIMS:$PATH"
+  for _duck_a in claude codex hermes gemini; do
+    [ -x "$DUCKTERM_SHIMS/$_duck_a" ] || continue
+    _duck_v=$(alias "$_duck_a" 2>/dev/null) || continue
+    eval "_duck_v=${_duck_v#*=}"
+    _duck_w=${_duck_v%% *}
+    case "$_duck_w" in */"$_duck_a") alias "$_duck_a=DUCKTERM_REAL=$_duck_w $_duck_a${_duck_v#"$_duck_w"}" ;; esac
+  done
+  unset _duck_a _duck_v _duck_w
+fi
+"#;
 
 fn sh(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
@@ -54,7 +114,7 @@ fn bash() -> String {
     } else {
         "[ -r ~/.bashrc ] && . ~/.bashrc"
     };
-    let wired: String = WIRED.map(|a| format!("declare -F {a} >/dev/null || eval {}\n", sh(&format!("function {a} {{ {}command {a} {} \"$@\"; }}", first(a, TIE), args(a))))).concat();
+    let wired: String = WIRED.map(|a| format!("[ -x \"$DUCKTERM_SHIMS/{a}\" ] || declare -F {a} >/dev/null || eval {}\n", sh(&format!("function {a} {{ {}command {a} {} \"$@\"; }}", first(a, TIE), args(a))))).concat();
     format!(
         r#"{start}
 {COLOUR}
@@ -62,14 +122,14 @@ fn bash() -> String {
 case "${{BASH_ALIASES[ls]}}" in *eza*|*exa*|*lsd*) ;; *) unalias ls 2>/dev/null
 eval 'function ls {{ {LS} }}' ;;
 esac
-{wired}"#
+{SHIMS}{wired}"#
     )
 }
 
 /// Letto al posto di `~/.zshenv`: rimette a posto ZDOTDIR, così zsh continua con i file
 /// dell'utente, e si veste al primo prompt, quando quelli sono già stati letti.
 fn zsh() -> String {
-    let wired: String = WIRED.map(|a| format!("  (( $+functions[{a}] )) || functions[{a}]={}\n", sh(&format!("{}command {a} {} \"$@\"", first(a, TIE), args(a))))).concat();
+    let wired: String = WIRED.map(|a| format!("  [[ -x $DUCKTERM_SHIMS/{a} ]] || (( $+functions[{a}] )) || functions[{a}]={}\n", sh(&format!("{}command {a} {} \"$@\"", first(a, TIE), args(a))))).concat();
     format!(
         r#"if [[ -n "$DUCKTERM_ZDOTDIR" ]]; then export ZDOTDIR="$DUCKTERM_ZDOTDIR"; else unset ZDOTDIR; fi
 unset DUCKTERM_ZDOTDIR
@@ -79,15 +139,18 @@ if [[ -o interactive ]]; then
 function _duck_ls {{ {LS} }}
 function _duck_dress {{
   precmd_functions=(${{precmd_functions:#_duck_dress}})
+  preexec_functions=(${{preexec_functions:#_duck_dress}})
   [[ -z "$STARSHIP_SHELL" ]] && PROMPT=$'%{{\e[2;36m%}}%~%{{\e[0m%}}\n%F{{208}}❯%f ' && RPROMPT= && _duck_first=$PROMPT && preexec_functions+=(_duck_gap)
   case "${{aliases[ls]}}" in *eza*|*exa*|*lsd*) ;; *) unalias ls 2>/dev/null; functions[ls]=$functions[_duck_ls] ;; esac
-{wired}}}
+{SHIMS}{wired}}}
 function _duck_gap {{
   preexec_functions=(${{preexec_functions:#_duck_gap}})
   [[ "$PROMPT" == "$_duck_first" ]] && PROMPT=$'\n'$PROMPT
 }}
 typeset -ga precmd_functions preexec_functions
 precmd_functions+=(_duck_dress)
+# Chi azzera i primi di solito lascia i secondi: tardi per il prompt, in tempo per PATH.
+preexec_functions+=(_duck_dress)
 fi
 "#
     )
@@ -129,6 +192,10 @@ pub fn dress(parts: &mut Vec<String>, env: &mut HashMap<String, String>) {
         std::fs::write(&at, text).ok()?;
         Some(at.display().to_string())
     };
+    #[cfg(unix)]
+    if let Some(b) = shims(&dir) {
+        env.insert("DUCKTERM_SHIMS".into(), b);
+    }
     match name.as_str() {
         "bash" if cfg!(unix) => {
             if let Some(f) = write("bashrc", bash()) {
@@ -147,8 +214,8 @@ pub fn dress(parts: &mut Vec<String>, env: &mut HashMap<String, String>) {
         "fish" => {
             // Dentro gli apici fish legge anche `\\`.
             let q = |s: &str| format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"));
-            let wired: String = WIRED.map(|a| format!("functions -q {a}; or function {a}; {}command {a} {} $argv; end\n", first(a, TIE), crate::agents::flags(a).iter().map(|f| q(f)).collect::<Vec<_>>().join(" "))).concat();
-            parts.extend(["-C".into(), format!("{FISH}{wired}")]);
+            let wired: String = WIRED.map(|a| format!("test -x \"$DUCKTERM_SHIMS/{a}\"; or functions -q {a}; or function {a}; {}command {a} {} $argv; end\n", first(a, TIE), crate::agents::flags(a).iter().map(|f| q(f)).collect::<Vec<_>>().join(" "))).concat();
+            parts.extend(["-C".into(), format!("{FISH}\ntest -d \"$DUCKTERM_SHIMS\"; and set -gx PATH $DUCKTERM_SHIMS $PATH\n{wired}")]);
         }
         "cmd" => {
             env.insert("PROMPT".into(), "$_$E[2;36m$P$E[0m$_$E[38;5;208m❯$E[0m$S".into());
@@ -185,6 +252,61 @@ fn encoded(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Alias, funzioni e plugin dell'utente non devono tagliare fuori DuckTerm, e restano i suoi.
+    #[test]
+    #[cfg(unix)]
+    fn agents_are_found_whatever_the_user_did() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::{Command, Stdio};
+        let dir = std::env::temp_dir().join(format!("duckterm-dress-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (real, shims, home) = (dir.join("real dir"), dir.join("shims"), dir.join("home"));
+        for d in [&real, &shims, &home] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let put = |at: std::path::PathBuf, text: &str| {
+            std::fs::write(&at, text).unwrap();
+            std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        put(real.join("claude"), "#!/bin/sh\necho \"CLAUDE $*\"\n");
+        put(real.join("hermes"), "#!/bin/sh\necho \"HERMES $*\"\n");
+        put(home.join("claude"), "#!/bin/sh\necho \"CASA $*\"\n");
+        put(dir.join("duck"), "#!/bin/sh\necho \"LINK $*\"\n");
+        for a in ["claude", "hermes"] {
+            put(shims.join(a), &super::shim(a));
+        }
+        std::fs::write(dir.join(".zshenv"), super::zsh()).unwrap();
+        std::fs::write(dir.join("bashrc"), super::bash()).unwrap();
+        let cases = [
+            ("", "CLAUDE"),
+            ("alias claude='claude --mia'", "CLAUDE"),
+            ("alias claude=~/claude", "CASA"),
+            ("alias claude=\"$HOME/claude --mia\"", "CASA"),
+            ("claude() { command claude --mia \"$@\"; }", "CLAUDE"),
+            ("precmd_functions=()", "CLAUDE"),
+        ];
+        for (rc, who) in cases {
+            for f in [".zshrc", ".bashrc", ".bash_profile"] {
+                std::fs::write(home.join(f), format!("{rc}\n")).unwrap();
+            }
+            for shell in ["zsh", "bash"] {
+                let mut c = Command::new(shell);
+                c.env_clear().env("HOME", &home).env("PATH", format!("{}:/usr/bin:/bin", real.display())).env("TERM", "dumb");
+                c.env("DUCKTERM_SHIMS", &shims).env("DUCKTERM_BIN", dir.join("duck"));
+                // Da stdin una riga alla volta, come a mano: gli alias valgono dalla riga dopo.
+                if shell == "zsh" { c.env("ZDOTDIR", &dir).arg("-i") } else { c.arg("--rcfile").arg(dir.join("bashrc")).arg("-i") };
+                let Ok(mut p) = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { continue };
+                std::io::Write::write_all(&mut p.stdin.take().unwrap(), b"claude ciao\nhermes ciao\nexit\n").unwrap();
+                let out = String::from_utf8_lossy(&p.wait_with_output().unwrap().stdout).into_owned();
+                let line = out.lines().find(|l| l.contains(&format!("{who} "))).unwrap_or_else(|| panic!("{shell}, {rc}: {out}"));
+                assert_eq!(line.matches("--mcp-config=").count(), 1, "{shell}, {rc}: {out}");
+                assert!(line.contains(" ciao") && line.contains("--mia") == rc.contains("--mia"), "{shell}, {rc}: {out}");
+                assert!(out.contains("LINK --agent link hermes") && out.contains("HERMES ciao"), "{shell}, {rc}: {out}");
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn encoded_like_powershell() {
         assert_eq!(super::encoded("dir"), "ZABpAHIA");

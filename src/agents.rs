@@ -743,7 +743,7 @@ fn file(name: &str, text: &str) -> Option<String> {
 pub fn flags(program: &str) -> Vec<String> {
     match program {
         "claude" => {
-            let conf = json!({ "mcpServers": { "duckterm": { "command": me(), "args": ["--mcp"] } } });
+            let conf = json!({ "mcpServers": { "duckterm": { "command": me(), "args": ["--mcp"], "env": { VAR: format!("${{{VAR}:-}}") } } } });
             // Con `=`: staccato, si prenderebbe anche la domanda scritta dopo.
             file("claude.json", &conf.to_string()).map(|f| format!("--mcp-config={f}")).into_iter().collect()
         }

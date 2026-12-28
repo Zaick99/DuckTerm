@@ -33,7 +33,7 @@ const WINDOW: usize = 64;
 const WHERE: &str = "exec sh -c '\
 for f in $(grep -l \"^PPid:[[:space:]]*$PPID\\$\" /proc/[0-9]*/status 2>/dev/null); do \
 d=${f%/status}; case $(readlink $d/fd/0) in /dev/pts/*|/dev/tty*) echo \"${d#/proc/} $(readlink $d/cwd)\";; esac; done; \
-[ -r /proc/self/status ] || for i in $(pgrep -P $PPID 2>/dev/null); do [ $i = $$ ] || lsof -a -p $i -d cwd -Fn 2>/dev/null | sed -n \"s/^n/$i /p\"; done'";
+[ -r /proc/self/status ] || for i in $(pgrep -P $PPID 2>/dev/null); do case $(ps -o tty= -p $i) in *[0-9]*) lsof -a -p $i -d cwd -Fn 2>/dev/null | sed -n \"s/^n/$i /p\";; esac; done'";
 
 /// Le shell aperte su un collegamento, dalla più vecchia.
 #[derive(Default)]
@@ -57,21 +57,23 @@ pub(crate) struct Shell {
 }
 
 impl Shell {
-    /// La sua cartella, fra quelle elencate da `WHERE`.
-    fn place(&self, text: &str) -> Option<String> {
+    /// La sua cartella, fra quelle elencate da `WHERE`. `Err` se i conti non tornano, perché una shell
+    /// sta ancora aprendosi o finendo: a indovinare si darebbe la cartella di un'altra scheda.
+    fn place(&self, text: &str) -> Result<Option<String>, ()> {
         let mut all: Vec<(u32, &str)> = text.lines().filter_map(|l| l.split_once(' ')).filter_map(|(p, d)| Some((p.parse().ok()?, d))).collect();
         all.sort_by_key(|x| x.0);
         let mine = self.pid.get().and_then(|p| all.iter().find(|x| x.0 == *p));
-        let x = mine.or_else(|| {
-            let s = lock(&self.all.0);
-            let x = all.get(s.1.iter().position(|x| *x == self.id)?)?;
-            // Una shell che sta ancora finendo sposterebbe il conto: allora non lo si dà per certo.
-            if all.len() == s.1.len() {
-                let _ = self.pid.set(x.0);
+        let x = match mine {
+            Some(x) => x,
+            None if all.is_empty() => return Ok(None),
+            None => {
+                let s = lock(&self.all.0);
+                let at = s.1.iter().position(|x| *x == self.id).filter(|_| all.len() == s.1.len()).ok_or(())?;
+                let _ = self.pid.set(all[at].0);
+                &all[at]
             }
-            Some(x)
-        })?;
-        Some(x.1).filter(|d| d.starts_with('/') && !d.ends_with(" (deleted)")).map(Into::into)
+        };
+        Ok(Some(x.1).filter(|d| d.starts_with('/') && !d.ends_with(" (deleted)")).map(Into::into))
     }
 }
 
@@ -251,6 +253,16 @@ impl Remote {
     }
 
     async fn ask_shell(&self) -> Option<String> {
+        for _ in 0..6 {
+            if let Ok(d) = self.shell.place(&self.list_shells().await?) {
+                return d;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        None
+    }
+
+    async fn list_shells(&self) -> Option<String> {
         let mut ch = self.h.channel_open_session().await.ok()?;
         ch.exec(true, WHERE).await.ok()?;
         let mut out = vec![];
@@ -261,8 +273,7 @@ impl Remote {
                 _ => {}
             }
         }
-        let text = String::from_utf8(out).ok()?;
-        self.shell.place(&text)
+        String::from_utf8(out).ok()
     }
 }
 
@@ -1582,6 +1593,22 @@ pub fn size(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tab_never_gets_the_folder_of_another() {
+        let all = Arc::<Shells>::default();
+        let (a, b) = (all.enter(), all.enter());
+        let some = |d: &str| Ok(Some(d.to_string()));
+        // La seconda non è ancora partita, poi sì.
+        assert_eq!((a.place("10 /usr"), b.place("10 /usr")), (Err(()), Err(())));
+        assert_eq!(a.place("20 /etc\n10 /usr"), some("/usr"));
+        drop(a);
+        // La prima sta finendo, e della seconda non si sa ancora il processo.
+        assert_eq!(b.place("10 /usr\n20 /etc"), Err(()));
+        assert_eq!(b.place("20 /etc"), some("/etc"));
+        assert_eq!(b.place("10 /usr\n20 /var"), some("/var"));
+        assert_eq!(b.place(""), Ok(None));
+    }
 
     #[test]
     fn paths() {

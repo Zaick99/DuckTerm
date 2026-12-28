@@ -153,6 +153,8 @@ fn two_tabs_share_one_connection() {
     let p = Profile { reuse: true, ..profile(&srv) };
     let a = open(p.clone(), vec![]);
     until(&a, yes, is_open);
+    // Il canale dei file, aperto fra le due shell, non è una scheda.
+    folder(&a);
     let b = open(p.clone(), vec![]);
     until(&b, yes, is_open);
     let who = |s| {

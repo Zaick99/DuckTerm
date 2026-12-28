@@ -61,19 +61,33 @@ pub fn server(name: &str, extra: &str) -> Option<Server> {
     let mut auth = std::fs::read_to_string(dir.join("user.pub")).unwrap();
     auth += &std::fs::read_to_string(dir.join("locked.pub")).unwrap();
     std::fs::write(dir.join("authorized"), auth).unwrap();
-    let port = free_port();
-    let conf = format!(
-        "Port {port}\nListenAddress 127.0.0.1\nHostKey {0}/host\nAuthorizedKeysFile {0}/authorized\nStrictModes no\nPidFile none\nPermitRootLogin yes\nUsePAM no\n{extra}\n",
-        dir.display()
-    );
-    std::fs::write(dir.join("conf"), conf).unwrap();
-    let child = Command::new(SSHD).args(["-D", "-f"]).arg(dir.join("conf")).stderr(Stdio::null()).spawn().unwrap();
-    let end = Instant::now() + Duration::from_secs(10);
-    while TcpStream::connect(("127.0.0.1", port)).is_err() {
-        assert!(Instant::now() < end, "sshd non parte");
-        std::thread::sleep(Duration::from_millis(20));
+    // Fra la scelta della porta e l'avvio può prendersela un altro test: allora sshd esce, e si riprova.
+    for _ in 0..10 {
+        let port = free_port();
+        let conf = format!(
+            "Port {port}\nListenAddress 127.0.0.1\nHostKey {0}/host\nAuthorizedKeysFile {0}/authorized\nStrictModes no\nPidFile none\nPermitRootLogin yes\nUsePAM no\n{extra}\n",
+            dir.display()
+        );
+        std::fs::write(dir.join("conf"), conf).unwrap();
+        let child = Command::new(SSHD).args(["-D", "-f"]).arg(dir.join("conf")).stderr(Stdio::null()).spawn().unwrap();
+        let mut srv = Server { child, port, dir: dir.clone() };
+        let end = Instant::now() + Duration::from_secs(10);
+        while srv.child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < end, "sshd non parte");
+            std::thread::sleep(Duration::from_millis(50));
+            if greets(port) && srv.child.try_wait().unwrap().is_none() {
+                return Some(srv);
+            }
+        }
     }
-    Some(Server { child, port, dir })
+    panic!("sshd non parte: conf in {}", dir.display());
+}
+
+fn greets(port: u16) -> bool {
+    let Ok(mut c) = TcpStream::connect(("127.0.0.1", port)) else { return false };
+    let _ = c.set_read_timeout(Some(Duration::from_secs(2)));
+    let mut b = [0; 4];
+    c.read_exact(&mut b).is_ok() && &b == b"SSH-"
 }
 
 pub fn profile(s: &Server) -> Profile {

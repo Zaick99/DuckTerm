@@ -35,6 +35,7 @@ configuration in one encrypted file.**
 
 - **A quick pull no longer misses**: a tab, a pane, a file or a line is taken even when you press and pull in one flick.
 - **Local shells start on the first line**, with no empty row above the first prompt: PowerShell, bash, zsh and fish.
+- **Two tabs on one connection keep their own folder**, on macOS servers too: a file could go to the folder of the other tab.
 
 ## [0.3.12] - 2026-12-27
 

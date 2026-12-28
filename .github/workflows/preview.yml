@@ -24,11 +24,11 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           gh release download v0.3.14 -p '*android.apk' -O d.apk
-          A=$ANDROID_HOME; M=$A/cmdline-tools/latest/bin; yes | $M/sdkmanager --licenses >/dev/null 2>&1 || true
+          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p ~/avd; A=$ANDROID_HOME; M=$A/cmdline-tools/latest/bin; yes | $M/sdkmanager --licenses >/dev/null 2>&1 || true
           $M/sdkmanager emulator platform-tools "system-images;android-34;default;x86_64" >/dev/null
           echo no | $M/avdmanager create avd -n tel -k "system-images;android-34;default;x86_64" -d pixel_6 --force >/dev/null
           $A/emulator/emulator -avd tel -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 -no-snapshot 2>&1 | tee emu.log &
-          D=$A/platform-tools/adb; sleep 5; $M/avdmanager list avd; ls -la ~/.android/avd ~/.config/.android/avd 2>&1 | head; df -h . | tail -1; timeout 150 $D wait-for-device; for i in $(seq 100); do [ "$($D shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done; sleep 8
+          D=$A/platform-tools/adb; timeout 150 $D wait-for-device; for i in $(seq 100); do [ "$($D shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done; sleep 8
           $D root; sleep 3; $D wait-for-device; $D install -r d.apk | tail -1; P=net.zaick.duckterm; $D shell pm list packages | grep -i duck
           P=$($D shell pm list packages | tr -d '\r' | grep -i duck | cut -d: -f2)
           $D shell am start -n $P/android.app.NativeActivity; sleep 8; $D shell am force-stop $P; F=/data/data/$P/files; U=$($D shell stat -c %U /data/data/$P | tr -d '\r')

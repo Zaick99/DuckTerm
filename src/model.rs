@@ -482,6 +482,8 @@ pub struct Settings {
     pub recall: bool,
     /// Dopo quanti minuti senza toccare niente la cassaforte si chiude. Zero: mai.
     pub lock_after: u32,
+    /// Quanto resta aperta la cassaforte dopo aver chiuso DuckTerm.
+    pub stay: crate::stay::Stay,
     /// Quanto è largo il cassetto dei file.
     pub drawer: f32,
     /// Ogni connessione comincia con lo schermo pulito.
@@ -511,6 +513,7 @@ impl Default for Settings {
             reopen: true,
             recall: true,
             lock_after: 0,
+            stay: Default::default(),
             drawer: 280.0,
             clear: false,
         }

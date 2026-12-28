@@ -3813,12 +3813,47 @@ Le serveur écrit :
 Der Server schreibt:
 O servidor diz:
 
-Chiudi da sola
-Lock by itself
-Cerrar sola
-Verrouiller d'elle-même
-Von selbst sperren
-Fechar sozinho
+Chiedi la password
+Ask for the password
+Pedir la contraseña
+Demander le mot de passe
+Passwort verlangen
+Pedir a senha
+
+A ogni avvio di DuckTerm
+Every time DuckTerm starts
+Cada vez que se abre DuckTerm
+À chaque ouverture de DuckTerm
+Bei jedem Start von DuckTerm
+Sempre que o DuckTerm abre
+
+Al riavvio del computer
+When the computer restarts
+Al reiniciar el ordenador
+Au redémarrage de l'ordinateur
+Beim Neustart des Computers
+Ao reiniciar o computador
+
+Dopo {} minuti
+After {} minutes
+Después de {} minutos
+Après {} minutes
+Nach {} Minuten
+Após {} minutos
+
+Finché DuckTerm è aperto la cassaforte resta aperta.
+The vault stays open for as long as DuckTerm does.
+La bóveda sigue abierta mientras DuckTerm está abierto.
+Le coffre reste ouvert tant que DuckTerm est ouvert.
+Der Tresor bleibt offen, solange DuckTerm geöffnet ist.
+O cofre fica aberto enquanto o DuckTerm estiver aberto.
+
+La chiave resta custodita dal sistema: chi usa il tuo account su questo computer apre la cassaforte.
+The system keeps the key: whoever uses your account on this computer opens the vault.
+El sistema guarda la clave: quien use tu cuenta en este ordenador abre la bóveda.
+Le système garde la clé : qui utilise votre compte sur cet ordinateur ouvre le coffre.
+Das System verwahrt den Schlüssel: Wer dein Konto auf diesem Computer nutzt, öffnet den Tresor.
+O sistema guarda a chave: quem usar a sua conta neste computador abre o cofre.
 
 Dopo un po' che non tocchi DuckTerm. Le sessioni aperte restano collegate.
 After a while without touching DuckTerm. Open sessions stay connected.
@@ -3833,13 +3868,6 @@ Nunca
 Jamais
 Nie
 Nunca
-
-{} minuti
-{} minutes
-{} minutos
-{} minutes
-{} Minuten
-{} minutos
 
 Confronta
 Compare

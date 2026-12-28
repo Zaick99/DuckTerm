@@ -36,6 +36,7 @@ pub mod session;
 pub mod setup;
 mod sound;
 pub mod sshconfig;
+pub mod stay;
 pub mod store;
 pub mod term;
 mod tint;

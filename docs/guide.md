@@ -237,7 +237,17 @@ agents, known servers and preferences in one `.duckterm` file, encrypted like th
 vault has at that moment. **Import** on another computer, or drop the file on the window: if there is no vault yet, one is made
 with that password. What you already have stays, unless you ask to replace it.
 
-**Lock by itself**, in **Settings › Vault**, closes it after a while without touching DuckTerm. The open sessions stay connected.
+**Ask for the password**, in **Settings › Vault**, says when it closes: after some minutes without touching DuckTerm (the open
+sessions stay connected), every time DuckTerm starts, when the computer restarts, or never. With the last two the system keeps
+the key, so whoever uses your account on that computer opens the vault:
+
+| System | Until the computer restarts | Always |
+|---|---|---|
+| Windows | DPAPI, in a registry key that Windows drops at sign-out | DPAPI, in `open.duck` |
+| macOS | Keychain, tied to that start of the computer | Keychain |
+| Linux | in memory, in `XDG_RUNTIME_DIR` | Secret Service, if `secret-tool` is installed |
+
+Closing the vault by hand always takes the key away.
 
 On the network, SSH proposes `mlkem768x25519-sha256` first; **More options** can refuse
 servers without a post-quantum exchange. Telnet and raw TCP are not encrypted at all.

@@ -87,6 +87,8 @@ pub struct Contents {
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
+    /// Non era rimasta aperta: serve la password, e non è un errore da mostrare.
+    Shut,
     WrongPassword,
     Mismatch,
     Damaged(&'static str),
@@ -96,6 +98,7 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Error::Shut => f.write_str(tr("Cifrata e chiusa")),
             Error::WrongPassword => f.write_str(tr("Password errata, oppure key.duck è stato alterato")),
             Error::Mismatch => f.write_str(tr("vault.duck è stato chiuso con un'altra chiave: serve il suo key.duck")),
             Error::Damaged(what) => f.write_str(&tf!("{} è danneggiato", what)),
@@ -413,6 +416,24 @@ impl Vault {
             // Senza riuscirci (disco pieno, sola lettura) si lavora lo stesso, e si riprova alla prossima.
             let _ = if v.lax { v.renew(&lock) } else { v.settle(&lock) };
         }
+        Ok(v)
+    }
+
+    /// Ciò che serve per riaprirla senza password. A metà di un cambio di password, niente.
+    pub fn secret(&self) -> Option<&[u8]> {
+        (self.old.is_none() && !self.lax).then_some(self.identity.seeds.as_slice())
+    }
+
+    /// Riapre una cassaforte rimasta aperta: con la chiave di adesso o niente.
+    pub fn reopen(dir: &Path, secret: &[u8]) -> Result<Vault, Error> {
+        if std::fs::read(key_path(dir)).map_or(true, |raw| raw.get(..8) != Some(KEY_MAGIC)) {
+            return Err(Error::Shut);
+        }
+        let seeds: [u8; SEEDS] = secret.try_into().map_err(|_| Error::Shut)?;
+        let mut v = Vault { dir: dir.into(), identity: Identity::from_seeds(Zeroizing::new(seeds)), old: None, lax: false, data: Contents::default(), base: Default::default() };
+        let raw = std::fs::read(vault_path(dir)).map_err(|_| Error::Shut)?;
+        v.data = v.contents(&raw).map_err(|_| Error::Shut)?;
+        v.base = (mark(&raw), v.data.clone());
         Ok(v)
     }
 
@@ -885,5 +906,22 @@ mod tests {
         std::fs::copy(d.join("history.duck"), d.join("vault.duck")).unwrap();
         assert!(Vault::unlock(&d, "papera gialla").is_err());
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn what_stays_open_opens_without_password() {
+        let dir = std::env::temp_dir().join(format!("duckterm-stay-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut v = Vault::create(&dir, "una").unwrap();
+        v.data.profiles.push(crate::model::Profile { name: "web".into(), ..Default::default() });
+        v.save().unwrap();
+        let key = v.secret().unwrap().to_vec();
+        assert_eq!(Vault::reopen(&dir, &key).unwrap().data.profiles[0].name, "web");
+        assert!(matches!(Vault::reopen(&dir, &key[1..]), Err(Error::Shut)));
+        // Cambiata la password, la chiave rimasta in giro non apre più.
+        v.change_password("due").unwrap();
+        assert!(matches!(Vault::reopen(&dir, &key), Err(Error::Shut)));
+        assert!(Vault::reopen(&dir, v.secret().unwrap()).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

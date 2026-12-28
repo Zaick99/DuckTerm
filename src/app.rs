@@ -23,6 +23,7 @@ use crate::probe::Probe;
 use crate::model::{Kind, Profile, Settings, ThemeChoice};
 use crate::session::{Session, local};
 use crate::sound::{self, Sound};
+use crate::stay::{self, Stay};
 use crate::term::{Ask, Status};
 use crate::update::{self, How, State, Updater};
 use crate::vault::{self, Vault};
@@ -214,6 +215,8 @@ struct Heard {
     tabs: Vec<u64>,
     open: Vec<u64>,
     last: Option<Instant>,
+    /// Le schede ritrovate all'avvio non suonano.
+    begun: bool,
 }
 
 /// Cosa chiede la finestra di connessione.
@@ -384,6 +387,10 @@ impl App {
             crate::handset::watch_insets(cc.egui_ctx.clone());
         }
         app.hist.read_shells();
+        if app.set.stay != Stay::No && matches!(app.safe, Safe::Locked) {
+            let how = app.set.stay;
+            app.work(&cc.egui_ctx, move || Vault::reopen(store::dir(), &stay::take(store::dir(), how).ok_or(vault::Error::Shut)?));
+        }
         app.wake_up(&cc.egui_ctx);
         // Da sola non si apre nessuna shell: tornano quelle di prima, o si sceglie dalla pagina.
         if let Some(p) = &open {
@@ -974,6 +981,7 @@ impl App {
                 }
                 self.safe = Safe::Open(Box::new(v));
                 self.unlock_error = None;
+                self.stay();
                 self.unsealed(ctx);
                 if let Some(p) = self.pending_save.take() {
                     self.save_profile(p, None);
@@ -984,7 +992,7 @@ impl App {
             }
             Ok(Err(e)) => {
                 self.safe = if Vault::exists(store::dir()) { Safe::Locked } else { Safe::None };
-                self.unlock_error = Some(e.to_string());
+                self.unlock_error = (e != vault::Error::Shut).then(|| e.to_string());
                 self.grab = true;
             }
             Err(_) => self.safe = Safe::Locked,
@@ -1003,7 +1011,14 @@ impl App {
         if left.is_zero() { self.lock() } else { ctx.request_repaint_after(left) }
     }
 
+    /// Affida la chiave al sistema, o gliela toglie, secondo ciò che si è scelto.
+    fn stay(&self) {
+        let Safe::Open(v) = &self.safe else { return };
+        stay::set(store::dir(), v.secret(), self.set.stay);
+    }
+
     fn lock(&mut self) {
+        stay::set(store::dir(), None, Stay::No);
         self.save_history();
         self.hist.lock();
         // Portano con sé le password.
@@ -1358,11 +1373,12 @@ impl App {
 
     /// Al più un suono per volta, il più importante. Scrivere nel terminale resta muto.
     fn sounds(&mut self) {
-        let tabs: Vec<u64> = self.tabs.iter().map(|t| t.id).collect();
+        // La pagina dietro al `+` non è ancora una scheda: la goccia cade quando si sceglie cosa aprire.
+        let tabs: Vec<u64> = self.tabs.iter().filter(|t| !matches!(t.page, Page::Start)).map(|t| t.id).collect();
         let far = |t: &&Tab| matches!(&t.page, Page::Term(x) if x.s.profile.kind != Kind::Local && x.s.shared.status() == Status::Open);
         let open: Vec<u64> = self.tabs.iter().filter(far).map(|t| t.id).collect();
-        let was = std::mem::replace(&mut self.heard, Heard { tabs, open, last: None });
-        let (now, first) = (&mut self.heard, was.tabs.is_empty());
+        let was = std::mem::replace(&mut self.heard, Heard { tabs, open, last: None, begun: true });
+        let (now, first) = (&mut self.heard, !was.begun);
         now.last = was.last;
         let s = if now.open.iter().any(|i| !was.open.contains(i)) {
             Sound::Connected
@@ -2457,6 +2473,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, #[cfg(not(target_os = "ios"))] _: Option<&eframe::glow::Context>) {
         self.save_history();
         self.settle_memory();
+        stay::done();
         // Le copie a metà tolgono i loro pezzi prima che il programma sparisca.
         let moves: Vec<_> = self.tabs.iter().filter_map(|t| if let Page::Term(t) = &t.page { Some(t.s.shared.moves(|_| true)) } else { None }).flatten().filter(|m| m.end().is_none()).collect();
         moves.iter().for_each(|m| m.stop());

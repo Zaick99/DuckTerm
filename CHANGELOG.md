@@ -4,6 +4,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Choose when the vault asks for the password**: after some minutes, every time DuckTerm starts, when the computer restarts, or
+  never. The key is kept by the system — DPAPI, Keychain, Secret Service — and never written in the clear; closing the vault
+  by hand always takes it away.
+- **PowerShell says its version** where you choose the shell: `PowerShell 7.5.4`, `Windows PowerShell 5.1`.
+
+### Changed
+
+- **The drop of water falls when you choose what to open**, no longer on the `+`.
+
 ### Fixed
 
 - **Hermes 1.0 finds the consoles of its group**: it now runs one engine for all its windows, so DuckTerm could not tell which tab

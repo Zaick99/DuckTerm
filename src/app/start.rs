@@ -104,6 +104,12 @@ fn near(q: &Profile, needle: &str) -> bool {
     format!("{} {} {}", q.name, q.host, q.group).to_lowercase().contains(needle)
 }
 
+/// Una shell si cerca col suo nome o con quello del programma: `pwsh` trova PowerShell.
+fn known((name, command): &(String, String), needle: &str) -> bool {
+    let program = local::split(command).into_iter().next().unwrap_or_default().to_lowercase();
+    name.to_lowercase().contains(needle) || program.rsplit(['/', '\\']).next().is_some_and(|p| p.contains(needle))
+}
+
 impl App {
     pub(super) fn locked(&self) -> bool {
         matches!(self.safe, Safe::Locked | Safe::Working(_))
@@ -316,7 +322,7 @@ impl App {
         if tr("Console locale").to_lowercase().contains(&needle) {
             return Some(Goal::Shell(String::new()));
         }
-        local::shells().iter().find(|s| s.0.to_lowercase().contains(&needle)).map(|s| Goal::Shell(if self.first_shell() == Some(s) { String::new() } else { s.1.clone() })).or_else(address)
+        local::shells().iter().find(|s| known(s, &needle)).map(|s| Goal::Shell(if self.first_shell() == Some(s) { String::new() } else { s.1.clone() })).or_else(address)
     }
 
     fn first_shell(&self) -> Option<&'static (String, String)> {
@@ -369,8 +375,8 @@ impl App {
         // Cercando, restano solo quelle che c'entrano.
         let needle = if self.locked() { String::new() } else { self.quick.trim().to_lowercase() };
         let hit = |name: &str| name.to_lowercase().contains(&needle);
-        let local = hit(tr("Console locale")) || first.is_some_and(|s| hit(&s.0));
-        if !local && !all.iter().any(|s| hit(&s.0)) {
+        let local = hit(tr("Console locale")) || first.is_some_and(|s| known(s, &needle));
+        if !local && !all.iter().any(|s| known(s, &needle)) {
             return;
         }
         shelf(ui, p, if duck::PHONE { tr("Su questo telefono") } else { tr("Su questo computer") }, |ui, wide| {
@@ -378,7 +384,7 @@ impl App {
             if local && (Tile { icon: "", sign: '\u{f120}', name: tr("Console locale"), note: name, first: is("") }).show(ui, p, wide).clicked() {
                 *deed = Some(Deed::Open(Profile::of(Kind::Local)));
             }
-            for (name, command) in all.iter().filter(|s| Some(*s) != first && hit(&s.0)) {
+            for (name, command) in all.iter().filter(|s| Some(*s) != first && known(s, &needle)) {
                 if (Tile { icon: "", sign: '\u{f489}', name, note: tr("Shell locale"), first: is(command) }).show(ui, p, wide).clicked() {
                     *deed = Some(Deed::Open(Profile { command: command.clone(), ..Profile::of(Kind::Local) }));
                 }

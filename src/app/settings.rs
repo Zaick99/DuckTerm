@@ -1,6 +1,7 @@
 //! La pagina delle impostazioni: a sinistra le sezioni e la ricerca, a destra quella scelta, a gruppi
 //! di righe col testo a sinistra e il controllo a destra. Ogni modifica vale subito.
 
+use crate::stay::{self, Stay};
 use crate::lang::{self, tr};
 use crate::tf;
 use eframe::egui::{self, Align, CentralPanel, Color32, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel, Rect, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2};
@@ -26,6 +27,8 @@ pub(super) enum Do {
     Create,
     Change,
     Lock,
+    /// È cambiato quando richiede la password.
+    Stay,
     Unlock,
     #[cfg(not(handheld))]
     Import,
@@ -544,6 +547,7 @@ impl App {
                 }
             }
             Some(Do::Lock) => self.lock(),
+            Some(Do::Stay) => self.stay(),
             Some(Do::Unlock) => self.unlock(&ctx),
             #[cfg(not(handheld))]
             Some(Do::Import) => self.import(),
@@ -1254,14 +1258,31 @@ impl App {
                     sheet.row(ui, tr("Connessioni salvate"), "", |ui| drop(ui.label(RichText::new(n.to_string()).monospace().color(p.label_2))));
                 });
                 sheet.card(ui, tr("Blocco"), |ui, sheet| {
-                    sheet.row(ui, tr("Chiudi da sola"), tr("Dopo un po' che non tocchi DuckTerm. Le sessioni aperte restano collegate."), |ui| {
-                        let name = |m: u32| if m == 0 { tr("Mai").to_string() } else { tf!("{} minuti", m) };
-                        duck::combo("riposo").width(120.0).selected_text(name(self.set.lock_after)).show_ui(ui, |ui| {
-                            for m in [0, 5, 15, 30, 60] {
-                                duck::choice(ui, &mut self.set.lock_after, m, name(m));
+                    let now = (self.set.stay, self.set.lock_after);
+                    let more = match now {
+                        (Stay::No, 0) => tr("Finché DuckTerm è aperto la cassaforte resta aperta."),
+                        (Stay::No, _) => tr("Dopo un po' che non tocchi DuckTerm. Le sessioni aperte restano collegate."),
+                        _ => tr("La chiave resta custodita dal sistema: chi usa il tuo account su questo computer apre la cassaforte."),
+                    };
+                    let mut to = now;
+                    sheet.row(ui, tr("Chiedi la password"), more, |ui| {
+                        let name = |how: (Stay, u32)| match how {
+                            (Stay::Always, _) => tr("Mai").to_string(),
+                            (Stay::Boot, _) => tr("Al riavvio del computer").into(),
+                            (Stay::No, 0) => tr("A ogni avvio di DuckTerm").into(),
+                            (Stay::No, m) => tf!("Dopo {} minuti", m),
+                        };
+                        duck::combo("riposo").width(200.0).selected_text(name(now)).show_ui(ui, |ui| {
+                            let all = [5, 15, 30, 60, 0].map(|m| (Stay::No, m)).into_iter().chain([(Stay::Boot, 0), (Stay::Always, 0)]);
+                            for how in all.filter(|h| stay::can(h.0)) {
+                                duck::choice(ui, &mut to, how, name(how));
                             }
                         });
                     });
+                    if to != now {
+                        (self.set.stay, self.set.lock_after) = to;
+                        *act = Some(Do::Stay);
+                    }
                     sheet.put(ui, tr("Chiudi la cassaforte"), tr("L'elenco si chiude e per riaprirlo serve la password. Le sessioni aperte restano collegate."), true, |ui| {
                         if duck::primary(ui, p, tr("Chiudi ora")).clicked() {
                             *act = Some(Do::Lock);

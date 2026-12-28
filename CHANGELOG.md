@@ -2,6 +2,12 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Local shells start on the first line**, with no empty row above the first prompt: PowerShell, bash, zsh and fish.
+
 ## [0.3.13] - 2026-12-28
 
 **Tunnels on open sessions, groups with their own settings, AI agents that work on the consoles of a group, and the whole

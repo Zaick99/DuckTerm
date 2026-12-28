@@ -1,4 +1,5 @@
 //! Il vestito delle shell locali: un prompt di due righe, il percorso e `❯`, e `ls` con le icone.
+//! Una riga vuota stacca il prompt da ciò che c'è sopra: il primo, in cima, non ne ha bisogno.
 //! Il percorso è ciano attenuato: da questo la vista lo riconosce e lo disegna in piccolo.
 //! Le configurazioni dell'utente si leggono comunque, e prima; nessun suo file viene toccato.
 
@@ -57,7 +58,7 @@ fn bash() -> String {
     format!(
         r#"{start}
 {COLOUR}
-[ -z "$STARSHIP_SHELL" ] && PS1='\n\[\e[2;36m\]\w\[\e[0m\]\n\[\e[38;5;208m\]❯\[\e[0m\] '
+[ -z "$STARSHIP_SHELL" ] && _duck_gap=$'\n' _duck_n=0 PS1='${{_duck_gap:_duck_n++?0:1}}\[\e[2;36m\]\w\[\e[0m\]\n\[\e[38;5;208m\]❯\[\e[0m\] '
 case "${{BASH_ALIASES[ls]}}" in *eza*|*exa*|*lsd*) ;; *) unalias ls 2>/dev/null
 eval 'function ls {{ {LS} }}' ;;
 esac
@@ -78,10 +79,14 @@ if [[ -o interactive ]]; then
 function _duck_ls {{ {LS} }}
 function _duck_dress {{
   precmd_functions=(${{precmd_functions:#_duck_dress}})
-  [[ -z "$STARSHIP_SHELL" ]] && PROMPT=$'\n%{{\e[2;36m%}}%~%{{\e[0m%}}\n%F{{208}}❯%f ' && RPROMPT=
+  [[ -z "$STARSHIP_SHELL" ]] && PROMPT=$'%{{\e[2;36m%}}%~%{{\e[0m%}}\n%F{{208}}❯%f ' && RPROMPT= && _duck_first=$PROMPT && preexec_functions+=(_duck_gap)
   case "${{aliases[ls]}}" in *eza*|*exa*|*lsd*) ;; *) unalias ls 2>/dev/null; functions[ls]=$functions[_duck_ls] ;; esac
 {wired}}}
-typeset -ga precmd_functions
+function _duck_gap {{
+  preexec_functions=(${{preexec_functions:#_duck_gap}})
+  [[ "$PROMPT" == "$_duck_first" ]] && PROMPT=$'\n'$PROMPT
+}}
+typeset -ga precmd_functions preexec_functions
 precmd_functions+=(_duck_dress)
 fi
 "#
@@ -90,7 +95,8 @@ fi
 
 const FISH: &str = r#"
 if not set -q STARSHIP_SHELL
-  function fish_prompt; printf '\n\e[2;36m%s\e[0m\n%s❯%s ' (string replace -r '^'(string escape --style=regex -- $HOME)'(?=/|$)' '~' -- $PWD) (set_color ff8c1a) (set_color normal); end
+  function _duck_gap --on-event fish_preexec; set -g _duck_nl \n; functions -e _duck_gap; end
+  function fish_prompt; printf '%s\e[2;36m%s\e[0m\n%s❯%s ' "$_duck_nl" (string replace -r '^'(string escape --style=regex -- $HOME)'(?=/|$)' '~' -- $PWD) (set_color ff8c1a) (set_color normal); end
   function fish_right_prompt; end
 end
 if not functions ls 2>/dev/null | string match -qr 'eza|exa|lsd'
@@ -104,7 +110,7 @@ if not functions ls 2>/dev/null | string match -qr 'eza|exa|lsd'
 end
 "#;
 
-const POWERSHELL: &str = "function prompt { $e=[char]27; $p=$PWD.Path; if ($p.StartsWith($HOME)) { $p='~'+$p.Substring($HOME.Length) }; \"`n$e[2;36m$p$e[0m`n$e[38;5;208m$([char]0x276F)$e[0m \" }";
+const POWERSHELL: &str = "function prompt { $e=[char]27; $p=$PWD.Path; if ($p.StartsWith($HOME)) { $p='~'+$p.Substring($HOME.Length) }; $n=if ($global:DuckGap) { [char]10 } else { '' }; $global:DuckGap=1; \"$n$e[2;36m$p$e[0m`n$e[38;5;208m$([char]0x276F)$e[0m \" }";
 
 /// Aggiunge argomenti e variabili alla shell che si sta per avviare. Se qualcosa non riesce,
 /// la shell parte com'è.

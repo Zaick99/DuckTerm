@@ -104,7 +104,7 @@ which apply to all its connections wherever they have no choice of their own. A 
 
 ## AI agents
 
-**Claude Code, Codex, Gemini or any other command-line agent can work on the consoles of the group its tab is in.** Open it
+**Claude Code, Codex, Gemini, Hermes, OpenCode, Goose or any other command-line agent can work on the consoles of the group its tab is in.** Open it
 from the page of the **+**, which shows the ones installed on this computer, and drop its tab on a group.
 
 - **It asks first.** The first time it tries, DuckTerm asks for your permission; in **Settings › Groups** each group can instead
@@ -117,9 +117,15 @@ from the page of the **+**, which shows the ones installed on this computer, and
 - **Take it out of the group and it is out.** Moving or closing the tab ends the access at once; so does **Revoke the agent's
   permission**, in the right click on it.
 
-Claude Code and Codex opened from the **+** find DuckTerm by themselves, as an MCP server. An agent you start by hand in a
-console can be told about it: `claude mcp add duckterm -- DuckTerm --mcp`. Those with no MCP can run `DuckTerm --agent help`.
-API keys go in **Settings › Vault › Agent keys** and reach only the agents opened from the **+**.
+**There is nothing to configure.** Claude Code, Codex, OpenCode and Goose find DuckTerm by themselves, opened from the **+** or
+typed by hand in a local shell. Gemini CLI and Hermes keep the list of their tools in a file of their own: the first time you open
+them from the **+**, DuckTerm asks to add itself there, and from then on they work when typed by hand too. Outside DuckTerm it offers
+them nothing.
+
+For `claude` and `codex` typed by hand, the shell must have the look of DuckTerm (**Settings › Local shell**, on by default) and be
+bash, zsh, fish, PowerShell or cmd. Any other agent that speaks MCP can be given the command `DuckTerm --mcp`, and one that
+does not can run `DuckTerm --agent help`. API keys go in **Settings › Vault › Agent keys** and reach only the agents opened from
+the **+**.
 
 **Worth knowing:** an agent reads what the machines print, and a text on a machine can try to give it orders. The list of
 dangerous commands catches the common ones, not every one. For machines that matter, choose **read only**.

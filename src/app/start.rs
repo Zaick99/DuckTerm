@@ -227,6 +227,9 @@ impl App {
         }
         match deed {
             // La pagina diventa la console: non resta indietro vuota.
+            Some(Deed::Open(q)) if crate::agents::to_link(&q.command).is_some() => {
+                self.dialog = Some(super::Dialog::Link(Box::new(q), self.tabs[i].id));
+            }
             Some(Deed::Open(q)) => {
                 self.used(&q);
                 self.quick.clear();

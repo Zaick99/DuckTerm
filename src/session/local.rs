@@ -69,6 +69,7 @@ fn spawn(
     }
     if let Some((at, token)) = crate::agents::seat() {
         opt.env.insert(crate::agents::VAR.into(), at);
+        crate::agents::wire(&mut opt.env);
         proxy.0.set_token(token);
     }
     // Aperto da un'icona, macOS non dice in che lingua si scrive: senza, i caratteri non ASCII si rompono.

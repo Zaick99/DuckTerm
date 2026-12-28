@@ -13,8 +13,9 @@ configuration in one encrypted file.**
   on the fly, with who is using them; a click keeps them in the saved connection.
 - **A page for each group**: its connections, its icon, and settings that apply to all of them — user, key, proxy, script,
   algorithms, tunnels.
-- **AI agents in a group.** Claude Code, Codex or another agent, dropped on a group, can read its consoles and run commands in
-  them, with your permission and in plain sight. The common shell stays yours, and out of the group the access ends.
+- **AI agents in a group.** Claude Code, Codex, Gemini, Hermes, OpenCode or Goose, dropped on a group, can read its consoles and
+  run commands in them: nothing to configure, only with your permission, and in plain sight. The common shell stays yours, and
+  out of the group the access ends.
 - **Export and import** of connections, groups, passwords, keys and preferences, in one file that only the vault password opens.
 - **SOCKS5 and HTTP proxies, proxy commands and X11 forwarding.**
 - **Login scripts**, typed as soon as the shell is ready.

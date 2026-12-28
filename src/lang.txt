@@ -5373,3 +5373,38 @@ la dirección no es de este ordenador
 l'adresse n'est pas celle de cet ordinateur
 die Adresse gehört nicht zu diesem Computer
 o endereço não é deste computador
+
+Collegare {} a DuckTerm?
+Connect {} to DuckTerm?
+¿Conectar {} a DuckTerm?
+Connecter {} à DuckTerm ?
+{} mit DuckTerm verbinden?
+Conectar {} ao DuckTerm?
+
+DuckTerm si aggiunge ai suoi server MCP, nella sua configurazione. Si fa una volta sola: poi trova le schede del gruppo anche quando lo avvii a mano.
+DuckTerm adds itself to its MCP servers, in its configuration. It is done only once: from then on it finds the tabs of the group even when you start it by hand.
+DuckTerm se añade a sus servidores MCP, en su configuración. Se hace una sola vez: después encuentra las pestañas del grupo aunque lo inicies a mano.
+DuckTerm s’ajoute à ses serveurs MCP, dans sa configuration. Une seule fois suffit : ensuite il trouve les onglets du groupe même si vous le lancez à la main.
+DuckTerm trägt sich bei seinen MCP-Servern ein, in seiner Konfiguration. Das ist nur einmal nötig: Danach findet er die Tabs der Gruppe auch, wenn du ihn von Hand startest.
+O DuckTerm se adiciona aos servidores MCP dele, na configuração dele. É feito uma única vez: depois ele encontra as abas do grupo mesmo quando você o inicia à mão.
+
+Collega e apri
+Connect and open
+Conectar y abrir
+Connecter et ouvrir
+Verbinden und öffnen
+Conectar e abrir
+
+Apri soltanto
+Just open
+Solo abrir
+Ouvrir seulement
+Nur öffnen
+Só abrir
+
+Non lo chiederò più per questo agente
+It will not be asked again for this agent
+No se volverá a preguntar para este agente
+La question ne sera plus posée pour cet agent
+Für diesen Agenten wird nicht mehr gefragt
+Não será perguntado de novo para este agente

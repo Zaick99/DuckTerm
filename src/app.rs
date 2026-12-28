@@ -124,6 +124,8 @@ enum Dialog {
     NewGroup { tab: u64, name: String, focus: bool },
     /// Sciogliere un gruppo: le sue connessioni restano.
     DropGroup(String),
+    /// Un agente da collegare prima di aprirlo, e la pagina di cui prende il posto.
+    Link(Box<Profile>, u64),
     Export(pack::Export),
     Import(pack::Import),
     /// Le chiavi degli agenti: le variabili note, poi le altre, una per riga.
@@ -1937,6 +1939,27 @@ impl App {
                             keep = false;
                         }
                     });
+                }
+                Dialog::Link(q, id) => {
+                    ui.heading(tf!("Collegare {} a DuckTerm?", q.name));
+                    ui.label(tr("DuckTerm si aggiunge ai suoi server MCP, nella sua configurazione. Si fa una volta sola: poi trova le schede del gruppo anche quando lo avvii a mano."));
+                    let mut go = false;
+                    ui.horizontal(|ui| {
+                        if duck::primary(ui, p, tr("Collega e apri")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            q.command += crate::agents::LINK;
+                            go = true;
+                        }
+                        if duck::soft(ui, tr("Apri soltanto")).on_hover_text(tr("Non lo chiederò più per questo agente")).clicked() {
+                            crate::agents::decline(&q.command);
+                            go = true;
+                        }
+                    });
+                    if go {
+                        keep = false;
+                        let ctx = ui.ctx().clone();
+                        let at = self.index(*id);
+                        self.open(&ctx, (**q).clone(), at);
+                    }
                 }
                 Dialog::Export(d) => keep = self.export_dialog(ui, p, d),
                 Dialog::Import(d) => keep = self.import_dialog(ui, p, d),

@@ -56,6 +56,12 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 
 <br>
 
+<img src="assets/readme/ios.png" width="828" alt="DuckTerm on iPhone: the locked vault, the saved SSH connections, and the console of a switch">
+
+<sub><b>iPhone and iPad</b>: the same vault, the same consoles.</sub>
+
+<br>
+
 <img src="assets/readme/android.png" width="828" alt="DuckTerm on Android: the locked vault, the saved SSH connections, and a console with its own row of Esc, Tab, Ctrl and arrow keys">
 
 <sub><b>Android</b>: your servers in your pocket, with Esc, Ctrl and arrows.</sub>
@@ -119,7 +125,7 @@ Packages: `packaging/linux/build.sh`, `packaging/macos/build.sh`, `packaging/ios
 
 <div align="center">
 
-<sub>Every picture is the real app; the servers and switches in it are simulated. The agent's words are scripted, its commands really ran in those sessions. Windows ran under Wine, Android in the emulator.</sub>
+<sub>Every picture is the real app; the servers and switches in it are simulated. The agent's words are scripted, its commands really ran in those sessions. Windows ran under Wine, iOS and Android in their simulators.</sub>
 
 <br><br>
 

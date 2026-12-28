@@ -334,7 +334,7 @@ fn files_from_one_machine_to_another_and_a_folder_to_browse() {
     v.go(None);
     ready(&v);
     assert_eq!(v.shelf(|s| s.path.clone()), db.display().to_string());
-    v.mkdir(db.join("Zeta").display().to_string());
+    v.make(db.join("Zeta").display().to_string(), true);
     ready(&v);
     assert_eq!(names(&v), ["Zeta", "x"], "prima le cartelle");
     v.rename(vec![(db.join("x").display().to_string(), db.join("Zeta/y").display().to_string())]);
@@ -378,6 +378,22 @@ fn files_from_one_machine_to_another_and_a_folder_to_browse() {
     v.go(Some("/non/esiste".into()));
     ready(&v);
     assert!(v.shelf(|s| s.error.is_some() && s.path == db.display().to_string()), "un errore lascia dov'eri");
+    // Un file nuovo non ne copre uno che c'è; eliminato, se ne va solo quando non si può più ripensarci.
+    v.go(Some(db.display().to_string()));
+    ready(&v);
+    std::fs::write(db.join("nota"), "x").unwrap();
+    v.make(at("nota"), false);
+    ready(&v);
+    assert!(v.shelf(|s| s.error.is_some()) && std::fs::read_to_string(db.join("nota")).unwrap() == "x");
+    let all = v.shelf(|s| s.list.to_vec());
+    v.discard(db.display().to_string(), all.clone());
+    assert_eq!((v.going().map(|g| g.0), v.leaving()), (Some(1), vec![at("nota")]));
+    v.restore();
+    assert!(v.going().is_none() && v.leaving().is_empty());
+    v.discard(db.display().to_string(), all);
+    assert!(db.join("nota").exists());
+    until(&sb, yes, |_| v.leaving().is_empty());
+    assert!(!db.join("nota").exists());
 }
 
 /// Spostare toglie l'originale solo dopo, e mai se la copia è lui stesso.

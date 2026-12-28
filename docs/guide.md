@@ -39,8 +39,8 @@ window and back. The empty part of the bar moves the window. On a phone, sliding
 | paste or drop files on an SSH session | they are uploaded to the folder the shell is in, folders included |
 | do it on the common shell of a group | they go to every machine of the group that is connected over SSH |
 | press on a name printed by `ls` and pull it out of the window | a copy lands on your desktop |
-| right click on a name printed by `ls`, **Download** | the file, or the whole folder, lands in your downloads folder |
-| select several names first, then pull the selection or right click it | all of them, in one go |
+| right click on a name printed by `ls` | **Open** it with its program, or **Download** it, folders included, to your downloads folder |
+| select several names first, then pull the selection | all of them, in one go |
 | pull it onto another pane | from one machine to the other, or into the folder of a local shell |
 | drop files on a local shell | their paths are typed, quoted |
 
@@ -65,19 +65,26 @@ window and back. The empty part of the bar moves the window. On a phone, sliding
 | Do this | What happens |
 |---|---|
 | click, or draw a rectangle from an empty spot | files are picked; Shift extends, Ctrl adds, the checkboxes do it one by one |
-| double click | a folder opens, a file of this computer opens with its program, a file of a server is downloaded |
+| double click | a folder opens, a file opens with the program your system gives it, even from a server |
 | drag a name | on a folder, a tab or a piece of the path it moves there, with Ctrl it is copied; between machines you are asked |
 | drag a tab to an edge | the panel splits in two; drag it back onto the other tabs to join them |
 | **+** beside the tabs | the same folder again, this computer, or any connected server |
 | type | the list is filtered at once; the button beside the filter searches the subfolders too |
 | space bar, or the eye | text, pictures and folders are shown there, without opening them |
-| right click | open beside, open a console here, copy, cut, paste, copy the path, move, rename, delete |
+| right click | open beside, open a console here, copy, cut, paste, duplicate, copy the path, size of a folder, move, rename, delete |
 | click a column | sorts by it, again to turn it around |
 | the star | favourite folders of that machine, and the recent ones |
 
+- **Files of a server open here** and go back by themselves: every time you save, the new version is sent where it came from. If the
+  file changed there in the meantime you are asked first. A text without a program opens in the notepad; scripts are opened as
+  text and programs are only downloaded, never run. The copies stay in a private folder and are removed after a week.
+- **Ctrl+C and Ctrl+V** work between folders, between machines and with the rest of the computer: files copied on a server can be
+  pasted on the desktop as soon as the strip says they are ready, up to 512 MB. Bigger ones are dragged out.
+- **Del removes at once**, and **Undo** stays there for six seconds. Files of this computer go to its trash; a server has none, so
+  after that they are gone. Shift+Del asks, and skips the trash.
 - **Rename together**: pick several files, right click, **Rename together…**. `{name}`, `{number}` and `{date}` become those of each
   file, a part of the name can be replaced, the extension stays. The list shows the new names before anything happens.
-- **Undo** puts back the last move or rename. It does not bring back what was deleted, and never covers a file that took the
+- **Undo** puts back the last move or rename. It never covers a file that took the
   place in the meantime.
 - **From the keyboard**: arrows, Enter, Backspace to go up, Alt with the arrows for back and forward, F2, Del, F5,
   Ctrl+A, C, X, V, Z, Esc to go back to the terminal.
@@ -259,8 +266,8 @@ agents, known servers and preferences in one `.duckterm` file, encrypted like th
 vault has at that moment. **Import** on another computer, or drop the file on the window: if there is no vault yet, one is made
 with that password. What you already have stays, unless you ask to replace it.
 
-**Ask for the password**, in **Settings › Vault**, says when it closes: after some minutes without touching DuckTerm (the open
-sessions stay connected), every time DuckTerm starts, when the computer restarts, or never. With the last two the system keeps
+**Locks by itself**, in **Settings › Vault**, decides it: when DuckTerm closes, when the computer restarts, after some
+minutes without touching DuckTerm (the open sessions stay connected), or never. With the last two the system keeps
 the key, so whoever uses your account on that computer opens the vault:
 
 | System | Until the computer restarts | Always |

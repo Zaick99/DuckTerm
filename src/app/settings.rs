@@ -858,7 +858,7 @@ impl App {
                 s.card(ui, tr("Copia e incolla"), |ui, s| {
                     s.show(ui, &mut set.copy_on_select, tr("Selezionare copia"), tr("Il testo scelto col mouse va subito negli appunti"), Pic::Select);
                     if !duck::PHONE {
-                        s.show(ui, &mut set.right_click_paste, tr("Il clic destro incolla"), tr("Come in PuTTY"), Pic::RightClick);
+                        s.show(ui, &mut set.right_click_paste, tr("Il clic destro copia e incolla"), tr("Copia il testo selezionato; senza selezione incolla"), Pic::RightClick);
                     }
                     s.show(ui, &mut set.warn_multiline_paste, tr("Chiedi prima di incollare più righe"), tr("Ogni riga incollata viene eseguita"), Pic::Lines);
                 });
@@ -1228,6 +1228,35 @@ impl App {
         });
     }
 
+    /// Quando la cassaforte si richiude da sola.
+    fn when_locked(ui: &mut Ui, sheet: &mut Sheet, set: &mut crate::model::Settings, act: &mut Option<Do>) {
+        let now = (set.stay, set.lock_after);
+        let more = match now {
+            (Stay::No, 0) => tr("Finché DuckTerm è aperto la cassaforte resta aperta."),
+            (Stay::No, _) => tr("Dopo un po' che non tocchi DuckTerm. Le sessioni aperte restano collegate."),
+            _ => tr("La chiave resta custodita dal sistema: chi usa il tuo account su questo computer apre la cassaforte."),
+        };
+        let mut to = now;
+        sheet.row(ui, tr("Si chiude da sola"), more, |ui| {
+            let name = |how: (Stay, u32)| match how {
+                (Stay::Always, _) => tr("Mai").to_string(),
+                (Stay::Boot, _) => tr("Al riavvio del computer").into(),
+                (Stay::No, 0) => tr("Alla chiusura di DuckTerm").into(),
+                (Stay::No, m) => tf!("Dopo {} minuti", m),
+            };
+            duck::combo("riposo").width(210.0).height(320.0).selected_text(name(now)).show_ui(ui, |ui| {
+                let all = [(Stay::No, 0), (Stay::Boot, 0)].into_iter().chain([5, 15, 30, 60].map(|m| (Stay::No, m))).chain([(Stay::Always, 0)]);
+                for how in all.filter(|h| stay::can(h.0)) {
+                    duck::choice(ui, &mut to, how, name(how));
+                }
+            });
+        });
+        if to != now {
+            (set.stay, set.lock_after) = to;
+            *act = Some(Do::Stay);
+        }
+    }
+
     fn vault_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
         let p = sheet.p;
         match &self.safe {
@@ -1239,7 +1268,8 @@ impl App {
                 });
             }),
             Safe::Working(_) => sheet.card(ui, tr("Stato"), |ui, sheet| sheet.row(ui, tr("Un momento…"), "", |ui| drop(ui.spinner()))),
-            Safe::Locked => sheet.card(ui, tr("Stato"), |ui, sheet| {
+            Safe::Locked => {
+                sheet.card(ui, tr("Stato"), |ui, sheet| {
                 sheet.state(ui, tr("Cifrata e chiusa"), tr("Per usare le connessioni salvate serve la password."), tr("Chiusa"), p.accent);
                 let error = self.unlock_error.clone().unwrap_or_default();
                 sheet.row(ui, tr("Password"), &error, |ui| {
@@ -1249,7 +1279,10 @@ impl App {
                         *act = Some(Do::Unlock);
                     }
                 });
-            }),
+                });
+                // Si sceglie anche da chiusa: vale dal prossimo sblocco.
+                sheet.card(ui, tr("Blocco"), |ui, sheet| Self::when_locked(ui, sheet, &mut self.set, act));
+            }
             Safe::Open(v) => {
                 let n = v.data.profiles.len();
                 sheet.card(ui, tr("Stato"), |ui, sheet| {
@@ -1258,31 +1291,7 @@ impl App {
                     sheet.row(ui, tr("Connessioni salvate"), "", |ui| drop(ui.label(RichText::new(n.to_string()).monospace().color(p.label_2))));
                 });
                 sheet.card(ui, tr("Blocco"), |ui, sheet| {
-                    let now = (self.set.stay, self.set.lock_after);
-                    let more = match now {
-                        (Stay::No, 0) => tr("Finché DuckTerm è aperto la cassaforte resta aperta."),
-                        (Stay::No, _) => tr("Dopo un po' che non tocchi DuckTerm. Le sessioni aperte restano collegate."),
-                        _ => tr("La chiave resta custodita dal sistema: chi usa il tuo account su questo computer apre la cassaforte."),
-                    };
-                    let mut to = now;
-                    sheet.row(ui, tr("Chiedi la password"), more, |ui| {
-                        let name = |how: (Stay, u32)| match how {
-                            (Stay::Always, _) => tr("Mai").to_string(),
-                            (Stay::Boot, _) => tr("Al riavvio del computer").into(),
-                            (Stay::No, 0) => tr("A ogni avvio di DuckTerm").into(),
-                            (Stay::No, m) => tf!("Dopo {} minuti", m),
-                        };
-                        duck::combo("riposo").width(200.0).selected_text(name(now)).show_ui(ui, |ui| {
-                            let all = [5, 15, 30, 60, 0].map(|m| (Stay::No, m)).into_iter().chain([(Stay::Boot, 0), (Stay::Always, 0)]);
-                            for how in all.filter(|h| stay::can(h.0)) {
-                                duck::choice(ui, &mut to, how, name(how));
-                            }
-                        });
-                    });
-                    if to != now {
-                        (self.set.stay, self.set.lock_after) = to;
-                        *act = Some(Do::Stay);
-                    }
+                    Self::when_locked(ui, sheet, &mut self.set, act);
                     sheet.put(ui, tr("Chiudi la cassaforte"), tr("L'elenco si chiude e per riaprirlo serve la password. Le sessioni aperte restano collegate."), true, |ui| {
                         if duck::primary(ui, p, tr("Chiudi ora")).clicked() {
                             *act = Some(Do::Lock);

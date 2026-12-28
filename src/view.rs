@@ -212,6 +212,8 @@ pub enum Out {
     Clip,
     /// Dei file della sessione, da mettere nella cartella Download.
     Fetch(Vec<String>),
+    /// Dei file della sessione, da aprire col loro programma.
+    Open(Vec<String>),
     /// Due dita: il carattere nuovo.
     Zoom(f32),
     Reconnect,
@@ -1019,8 +1021,13 @@ impl View {
                 }
             }
         }
-        // Il tasto destro sul nome di un file apre il suo menu; sul resto incolla, come sempre.
-        let name = resp.interact_pointer_pos().filter(|_| resp.secondary_clicked()).and_then(|pos| {
+        // Il tasto destro copia la selezione; senza, sul nome di un file apre il suo menu e sul resto incolla.
+        let taken = (resp.secondary_clicked() && set.right_click_paste).then(|| t.selection_to_string().filter(|t| !t.is_empty())).flatten();
+        if let Some(text) = &taken {
+            ui.ctx().copy_text(text.clone());
+            t.selection = None;
+        }
+        let name = resp.interact_pointer_pos().filter(|_| resp.secondary_clicked() && taken.is_none()).and_then(|pos| {
             let point = viewport_to_point(off, self.cell_at(area, pos).0);
             let chosen = t.selection.as_ref().and_then(|s| s.to_range(&*t)).is_some_and(|r| r.contains(point));
             if !chosen && t.grid()[point].c == ' ' {
@@ -1039,7 +1046,7 @@ impl View {
         drop(t);
         if resp.secondary_clicked() {
             self.menu = name.map(|(pos, f)| (pos, f, Instant::now()));
-            if self.menu.is_none() && set.right_click_paste {
+            if self.menu.is_none() && taken.is_none() && set.right_click_paste {
                 out.push(Out::Clip);
             }
         }
@@ -1077,6 +1084,9 @@ impl View {
                 all => crate::tf!("{} elementi", all.len()),
             };
             duck::menu_title(ui, &what);
+            if !duck::PHONE && ui.button(tr("Apri")).clicked() {
+                out.push(Out::Open(files.clone()));
+            }
             if ui.button(tr("Scarica")).clicked() {
                 out.push(Out::Fetch(files.clone()));
             }

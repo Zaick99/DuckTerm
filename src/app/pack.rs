@@ -106,7 +106,7 @@ impl App {
                 if !cfg!(handheld)
                     && let Some(d) = at.parent()
                 {
-                    crate::files::reveal(d);
+                    crate::opened::launch(d);
                 }
                 self.info(tr("Configurazione esportata"), tf!("Il file è {}.\n\nSu un altro computer: Impostazioni, Cassaforte, Importa.", at.display()));
                 return false;

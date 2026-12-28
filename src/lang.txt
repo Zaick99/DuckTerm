@@ -1153,13 +1153,6 @@ Sélectionner copie
 Auswählen kopiert
 Selecionar copia
 
-Il clic destro incolla
-Right click pastes
-El clic derecho pega
-Le clic droit colle
-Rechtsklick fügt ein
-O clique direito cola
-
 Chiedi prima di incollare più righe
 Ask before pasting several lines
 Preguntar antes de pegar varias líneas
@@ -3645,13 +3638,6 @@ Le texte choisi à la souris va aussitôt dans le presse-papiers
 Mit der Maus gewählter Text landet sofort in der Zwischenablage
 O texto escolhido com o mouse vai direto para a área de transferência
 
-Come in PuTTY
-As in PuTTY
-Como en PuTTY
-Comme dans PuTTY
-Wie in PuTTY
-Como no PuTTY
-
 Come si aprono
 How they open
 Cómo se abren
@@ -3806,19 +3792,19 @@ Le serveur écrit :
 Der Server schreibt:
 O servidor diz:
 
-Chiedi la password
-Ask for the password
-Pedir la contraseña
-Demander le mot de passe
-Passwort verlangen
-Pedir a senha
+Si chiude da sola
+Locks by itself
+Se cierra sola
+Se ferme tout seul
+Schließt sich selbst
+Fecha sozinho
 
-A ogni avvio di DuckTerm
-Every time DuckTerm starts
-Cada vez que se abre DuckTerm
-À chaque ouverture de DuckTerm
-Bei jedem Start von DuckTerm
-Sempre que o DuckTerm abre
+Alla chiusura di DuckTerm
+When DuckTerm closes
+Al cerrar DuckTerm
+À la fermeture de DuckTerm
+Beim Schließen von DuckTerm
+Ao fechar o DuckTerm
 
 Al riavvio del computer
 When the computer restarts
@@ -5772,3 +5758,150 @@ copiar a {}
 copier vers {}
 kopieren nach {}
 copiar para {}
+
+non si è potuto mettere nel cestino
+could not be moved to the trash
+no se pudo mover a la papelera
+impossible de le mettre à la corbeille
+konnte nicht in den Papierkorb gelegt werden
+não foi possível mover para a lixeira
+
+non c'è un cestino su questo disco: Maiusc+Canc elimina per sempre
+this disk has no trash: Shift+Delete removes for good
+este disco no tiene papelera: Mayús+Supr elimina para siempre
+ce disque n’a pas de corbeille : Maj+Suppr supprime définitivement
+dieses Laufwerk hat keinen Papierkorb: Umschalt+Entf löscht endgültig
+este disco não tem lixeira: Shift+Delete exclui para sempre
+
+Non si apre
+It does not open
+No se abre
+Impossible d’ouvrir
+Lässt sich nicht öffnen
+Não abre
+
+Nessun programma di questo computer apre «{}». La copia è in:\n{}
+No program on this computer opens “{}”. The copy is in:\n{}
+Ningún programa de este equipo abre «{}». La copia está en:\n{}
+Aucun programme de cet ordinateur n’ouvre « {} ». La copie est dans :\n{}
+Kein Programm auf diesem Computer öffnet „{}“. Die Kopie liegt in:\n{}
+Nenhum programa deste computador abre “{}”. A cópia está em:\n{}
+
+{}: non è arrivato
+{}: it did not arrive
+{}: no ha llegado
+{} : il n’est pas arrivé
+{}: nicht angekommen
+{}: não chegou
+
+«{}» è un programma: è stato solo scaricato, in\n{}
+“{}” is a program: it was only downloaded, to\n{}
+«{}» es un programa: solo se ha descargado, en\n{}
+« {} » est un programme : il a seulement été téléchargé, dans\n{}
+„{}“ ist ein Programm: es wurde nur heruntergeladen, nach\n{}
+“{}” é um programa: foi apenas baixado, em\n{}
+
+Modifiche non inviate
+Changes not sent
+Cambios sin enviar
+Modifications non envoyées
+Änderungen nicht gesendet
+Alterações não enviadas
+
+«{}» è cambiato, ma la sessione è chiusa. Le modifiche sono in:\n{}
+“{}” has changed, but the session is closed. The changes are in:\n{}
+«{}» ha cambiado, pero la sesión está cerrada. Los cambios están en:\n{}
+« {} » a changé, mais la session est fermée. Les modifications sont dans :\n{}
+„{}“ wurde geändert, aber die Sitzung ist geschlossen. Die Änderungen liegen in:\n{}
+“{}” mudou, mas a sessão está fechada. As alterações estão em:\n{}
+
+Invio
+Enter
+Intro
+Entrée
+Eingabe
+Enter
+
+1 eliminato
+1 deleted
+1 eliminado
+1 supprimé
+1 gelöscht
+1 excluído
+
+{} eliminati
+{} deleted
+{} eliminados
+{} supprimés
+{} gelöscht
+{} excluídos
+
+Il clic destro copia e incolla
+Right click copies and pastes
+El clic derecho copia y pega
+Le clic droit copie et colle
+Rechtsklick kopiert und fügt ein
+O clique direito copia e cola
+
+Copia il testo selezionato; senza selezione incolla
+Copies the selected text; with no selection it pastes
+Copia el texto seleccionado; sin selección, pega
+Copie le texte sélectionné ; sans sélection, colle
+Kopiert den markierten Text; ohne Markierung fügt er ein
+Copia o texto selecionado; sem seleção, cola
+
+Rimetti
+Undo
+Deshacer
+Restituer
+Rückgängig
+Desfazer
+
+Nuovo file
+New file
+Nuevo archivo
+Nouveau fichier
+Neue Datei
+Novo arquivo
+
+Nome del file
+File name
+Nombre del archivo
+Nom du fichier
+Dateiname
+Nome do arquivo
+
+Duplica
+Duplicate
+Duplicar
+Dupliquer
+Duplizieren
+Duplicar
+
+Calcola il peso
+Calculate size
+Calcular el tamaño
+Calculer la taille
+Größe berechnen
+Calcular o tamanho
+
+aperto: se lo salvi torna sul server
+open: saving it sends it back to the server
+abierto: al guardarlo vuelve al servidor
+ouvert : l’enregistrer le renvoie au serveur
+offen: beim Speichern geht sie zurück an den Server
+aberto: ao salvar, volta para o servidor
+
+pronto da incollare anche fuori da DuckTerm
+ready to paste outside DuckTerm too
+listo para pegar también fuera de DuckTerm
+prêt à coller aussi hors de DuckTerm
+kann auch außerhalb von DuckTerm eingefügt werden
+pronto para colar também fora do DuckTerm
+
+troppo grande per gli appunti: trascinalo fuori dalla finestra
+too big for the clipboard: drag it out of the window
+demasiado grande para el portapapeles: arrástralo fuera de la ventana
+trop gros pour le presse-papiers : faites-le glisser hors de la fenêtre
+zu groß für die Zwischenablage: aus dem Fenster ziehen
+grande demais para a área de transferência: arraste para fora da janela

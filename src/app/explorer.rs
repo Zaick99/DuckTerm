@@ -1,7 +1,7 @@
 //! L'esplora file accanto al terminale: schede di cartelle, due pannelli affiancati, ognuno su una
 //! macchina qualsiasi. Tutto si fa trascinando; la tastiera è una scorciatoia, mai l'unica via.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -48,8 +48,12 @@ pub enum Ask {
     Download(u64, Vec<String>),
     /// Un file di questo computer, con il suo programma.
     Open(String),
+    /// Dei file di una macchina: si aprono qui, e salvandoli tornano là.
+    Edit(u64, Vec<String>),
     /// La cartella in cui si è scelto, e cosa.
     Remove { at: Browser, dir: String, entries: Vec<Entry> },
+    /// Una copia accanto all'originale.
+    Twin(u64, Vec<String>, String),
     /// Negli appunti; vero se incollando si sposta.
     Clip(u64, Vec<String>, bool),
     Paste(u64, String),
@@ -112,6 +116,8 @@ enum By {
 struct Edit {
     /// Il nome di prima; `None` per una cartella nuova.
     old: Option<String>,
+    /// Nuovo, è un file e non una cartella.
+    file: bool,
     text: String,
     focus: bool,
 }
@@ -157,8 +163,38 @@ struct Glance {
     image: Option<egui::TextureHandle>,
 }
 
+/// Quanto pesa una cartella, con tutto ciò che contiene.
+#[derive(Default)]
+struct Weight {
+    /// Finché la si sta ancora leggendo.
+    tree: Option<Arc<Tree>>,
+    seen: u64,
+    sum: u64,
+    /// Troppi file, o la connessione è caduta: ce n'è altro.
+    more: bool,
+}
+
+impl Weight {
+    fn read(&mut self) {
+        let Some(t) = &self.tree else { return };
+        let (list, seen, busy) = t.read();
+        if seen != self.seen || !busy {
+            (self.seen, self.sum) = (seen, list.iter().filter(|e| !e.dir).map(|e| e.size).sum());
+        }
+        if !busy {
+            self.more = t.cut.load(std::sync::atomic::Ordering::Relaxed);
+            self.tree = None;
+        }
+    }
+
+    fn say(&self) -> String {
+        format!("{}{}", files::size(self.sum), if self.tree.is_some() { "…" } else if self.more { "+" } else { "" })
+    }
+}
+
 #[derive(Default)]
 struct Folder {
+    heavy: BTreeMap<String, Weight>,
     id: u64,
     on: u64,
     b: Option<Browser>,
@@ -182,11 +218,13 @@ struct Folder {
     by: By,
     down: bool,
     shown: Arc<Vec<usize>>,
-    shown_for: Option<(u64, u64, String, By, bool, bool, bool)>,
+    shown_for: Option<(u64, u64, String, By, bool, bool, bool, Vec<String>)>,
     edit: Option<Edit>,
     batch: Option<Batch>,
     band: Option<Band>,
     look: bool,
+    /// Quanti se ne stanno andando e quanto resta, anche mentre la striscia si richiude.
+    gone: (usize, f32),
     glance: Option<Glance>,
     /// Da quando il file da guardare è questo: scorrendo in fretta non se ne legge nessuno.
     since: Option<(String, Instant)>,
@@ -378,6 +416,19 @@ impl Drawer {
     fn folder(&mut self, on: u64, path: Option<String>) -> Folder {
         self.next += 1;
         Folder { id: self.next, on, first: path, ..Default::default() }
+    }
+
+    /// Apre l'esplora file su una cartella di quella macchina.
+    pub fn visit(&mut self, on: u64, path: String) {
+        self.open = true;
+        let f = self.folder(on, Some(path));
+        if self.sides.is_empty() {
+            self.sides.push(Side::default());
+        }
+        let at = self.at.min(self.sides.len() - 1);
+        let s = &mut self.sides[at];
+        s.tabs.push(f);
+        s.on = s.tabs.len() - 1;
     }
 
     /// Ha due pannelli affiancati, che chiedono più spazio.
@@ -800,6 +851,7 @@ impl Folder {
         self.stepping = false;
         self.pick.clear();
         self.filter.clear();
+        self.heavy.clear();
         (self.tree, self.edit, self.batch, self.band, self.anchor) = (None, None, None, None, None);
         // Salendo si ritrova la cartella da cui si viene.
         self.cursor = was.strip_prefix(path.trim_end_matches('/')).and_then(|r| r.strip_prefix('/')).and_then(|r| r.split('/').next()).filter(|n| !n.is_empty()).map(String::from);
@@ -857,9 +909,17 @@ impl Folder {
         }
         let deep = self.tree.as_ref().map(|t| t.0.read());
         let (list, seen, digging) = deep.map_or((list, 0, false), |(l, n, busy)| (l, n, busy));
-        let key = (turn, seen, self.filter.clone(), self.by, self.down, *d.hidden, self.tree.is_some());
+        let key = (turn, seen, self.filter.clone(), self.by, self.down, *d.hidden, self.tree.is_some(), b.leaving());
         if self.shown_for.as_ref() != Some(&key) {
-            self.shown = Arc::new(arrange(&list, &self.filter, self.by, self.down, *d.hidden));
+            let mut shown = arrange(&list, &self.filter, self.by, self.down, *d.hidden);
+            let leaving = &key.7;
+            if !leaving.is_empty() {
+                shown.retain(|i| {
+                    let p = join(&path, &list[*i].name);
+                    !leaving.iter().any(|g| p.strip_prefix(g.as_str()).is_some_and(|r| r.is_empty() || r.starts_with('/')))
+                });
+            }
+            self.shown = Arc::new(shown);
             self.shown_for = Some(key);
         }
         let shown = self.shown.clone();
@@ -1079,8 +1139,10 @@ impl Folder {
 
     /// Ciò che si può fare nella cartella: sta dietro ai tre punti e al tasto destro nel vuoto.
     fn folder_menu(&mut self, ui: &mut Ui, d: &mut Desk, b: &Browser, path: &str) {
-        if item(ui, tr("Nuova cartella"), "") {
-            self.edit = Some(Edit { old: None, text: String::new(), focus: true });
+        for (name, file) in [(tr("Nuova cartella"), false), (tr("Nuovo file"), true)] {
+            if item(ui, name, "") {
+                self.edit = Some(Edit { old: None, file, text: String::new(), focus: true });
+            }
         }
         if item(ui, tr("Incolla"), &command("V")) {
             d.out.push(Ask::Paste(self.on, path.into()));
@@ -1127,13 +1189,13 @@ impl Folder {
     fn new_folder(&mut self, ui: &mut Ui, d: &mut Desk, b: &Browser, path: &str) {
         let Some(e) = self.edit.as_mut().filter(|e| e.old.is_none()) else { return };
         *d.keys = true;
-        let r = ui.add(duck::field(&mut e.text).hint_text(tr("Nome della cartella")).desired_width(f32::INFINITY));
+        let r = ui.add(duck::field(&mut e.text).hint_text(if e.file { tr("Nome del file") } else { tr("Nome della cartella") }).desired_width(f32::INFINITY));
         if std::mem::take(&mut e.focus) {
             r.request_focus();
         } else if r.lost_focus() {
             let name = e.text.trim().to_string();
             if ui.input(|i| i.key_pressed(Key::Enter)) && good_name(&name) {
-                b.mkdir(join(path, &name));
+                b.make(join(path, &name), !e.file);
                 (self.cursor, self.reveal) = (Some(name.clone()), true);
                 self.pick = BTreeSet::from([name]);
             }
@@ -1172,8 +1234,11 @@ impl Folder {
             self.go(full);
         } else if host.here() {
             d.out.push(Ask::Open(full));
-        } else {
+        } else if e.odd || crate::opened::program(&e.name) {
+            // Un programma preso da un server non si avvia da qui.
             d.out.push(Ask::Download(self.on, vec![full]));
+        } else {
+            d.out.push(Ask::Edit(self.on, vec![full]));
         }
     }
 
@@ -1184,16 +1249,27 @@ impl Folder {
             let names = shown.iter().map(|i| &list[*i]).filter(|e| self.pick.contains(&e.name)).map(|e| (e.name.clone(), e.mtime)).collect();
             self.batch = Some(Batch { names, text: format!("{{{}}}", tr("nome")), find: String::new(), with: String::new(), focus: true, new: vec![], made: String::new() });
         } else if let Some(n) = self.pick.first().cloned() {
-            self.edit = Some(Edit { text: leaf(&n).into(), old: Some(n.clone()), focus: true });
+            self.edit = Some(Edit { text: leaf(&n).into(), old: Some(n.clone()), file: false, focus: true });
             (self.cursor, self.reveal) = (Some(n), true);
         }
     }
 
-    fn remove(&self, d: &mut Desk, b: &Browser, list: &[Entry]) {
+    /// Via subito, con qualche secondo per ripensarci; `forever` chiede, e salta il cestino.
+    fn remove(&mut self, d: &mut Desk, b: &Browser, list: &[Entry], shown: &[usize], forever: bool) {
         let entries: Vec<Entry> = list.iter().filter(|e| self.pick.contains(&e.name)).cloned().collect();
-        if !entries.is_empty() {
-            d.out.push(Ask::Remove { at: b.clone(), dir: self.was.clone(), entries });
+        if entries.is_empty() {
+            return;
         }
+        if forever {
+            return d.out.push(Ask::Remove { at: b.clone(), dir: self.was.clone(), entries });
+        }
+        // Il cursore passa a chi viene dopo, così si può continuare.
+        let at = shown.iter().rposition(|i| self.pick.contains(&list[*i].name)).unwrap_or(0);
+        let left = |i: &&usize| !self.pick.contains(&list[**i].name);
+        self.cursor = shown[at..].iter().find(left).or_else(|| shown[..at].iter().rev().find(left)).map(|i| list[*i].name.clone());
+        self.pick.clear();
+        self.anchor = None;
+        b.discard(self.was.clone(), entries);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1236,7 +1312,7 @@ impl Folder {
                         Key::Home => by = -(shown.len() as isize),
                         Key::End => by = shown.len() as isize,
                         Key::Backspace | Key::ArrowLeft if !cmd => self.up(),
-                        Key::Delete | Key::Backspace => self.remove(d, b, list),
+                        Key::Delete | Key::Backspace => self.remove(d, b, list, shown, m.shift),
                         Key::Enter | Key::ArrowRight => {
                             if let Some(e) = self.cursor.as_ref().and_then(|c| shown.iter().map(|i| &list[*i]).find(|e| e.name == *c)).filter(|e| key == Key::Enter || e.dir) {
                                 self.open(d, host, &e.clone());
@@ -1245,7 +1321,7 @@ impl Folder {
                         Key::F2 => self.rename(list, shown),
                         Key::F5 => b.refresh(),
                         Key::A if cmd => self.pick = shown.iter().map(|i| list[*i].name.clone()).collect(),
-                        Key::Z if cmd => b.undo(),
+                        Key::Z if cmd => if b.going().is_some() { b.restore() } else { b.undo() },
                         Key::F if cmd => ui.memory_mut(|m| m.request_focus(Id::unique(("filtro dei file", self.id)))),
                         Key::Escape => {
                             if d.moving.is_some() {
@@ -1454,6 +1530,13 @@ impl Folder {
             }
             return;
         }
+        if end - k > 1.0
+            && e.dir
+            && let Some(w) = self.heavy.get_mut(&e.name)
+        {
+            w.read();
+            side(end, w.say());
+        }
         if end - k > 1.0 && !e.dir {
             side(end, files::size(e.size));
         }
@@ -1527,8 +1610,14 @@ impl Folder {
     #[allow(clippy::too_many_arguments)]
     fn entry_menu(&mut self, ui: &mut Ui, d: &mut Desk, b: &Browser, host: &Host, list: &[Entry], shown: &[usize], e: &Entry, full: &str) {
         let all = self.chosen();
-        if (e.dir || host.here()) && item(ui, tr("Apri"), "") {
-            self.open(d, host, e);
+        if (e.dir || host.here() || !(e.odd || crate::opened::program(&e.name))) && item(ui, tr("Apri"), tr("Invio")) {
+            // Più file scelti si aprono tutti; una cartella è una sola.
+            let many: Vec<&Entry> = list.iter().filter(|x| self.pick.contains(&x.name) && !x.dir).collect();
+            if !e.dir && many.len() > 1 {
+                many.into_iter().take(12).for_each(|x| self.open(d, host, x));
+            } else {
+                self.open(d, host, e);
+            }
         }
         if e.dir {
             if item(ui, tr("Apri in un'altra scheda"), "") {
@@ -1558,8 +1647,16 @@ impl Folder {
         if item(ui, tr("Incolla"), &command("V")) {
             d.out.push(Ask::Paste(self.on, if e.dir { full.into() } else { self.was.clone() }));
         }
+        if item(ui, tr("Duplica"), "") {
+            d.out.push(Ask::Twin(self.on, all.clone(), self.was.clone()));
+        }
         if item(ui, tr("Copia il percorso"), "") {
             self.copy_path(ui, d, &all);
+        }
+        if e.dir && item(ui, tr("Calcola il peso"), "") {
+            for x in list.iter().filter(|x| x.dir && self.pick.contains(&x.name)) {
+                self.heavy.insert(x.name.clone(), Weight { tree: Some(b.tree(join(&self.was, &x.name), true)), ..Default::default() });
+            }
         }
         ui.separator();
         if item(ui, tr("Sposta…"), "") {
@@ -1574,8 +1671,8 @@ impl Folder {
             b.undo();
         }
         ui.separator();
-        if item(ui, tr("Elimina…"), if cfg!(target_os = "macos") { "⌘⌫" } else { tr("Canc") }) {
-            self.remove(d, b, list);
+        if item(ui, tr("Elimina"), if cfg!(target_os = "macos") { "⌘⌫" } else { tr("Canc") }) {
+            self.remove(d, b, list, shown, false);
         }
     }
 
@@ -1611,11 +1708,17 @@ impl Folder {
     fn foot_height(&self, ui: &Ui, d: &Desk, area: Rect) -> f32 {
         let go = ui.ctx().animate_bool_with_time_and_easing(Id::unique(("sposta", self.id)), d.moving.is_some(), 0.2, motion::out);
         let more = ui.ctx().animate_bool_with_time_and_easing(Id::unique(("rinomina insieme", self.id)), self.batch.is_some(), 0.2, motion::out);
-        FOOT + 50.0 * go + if area.width() < 460.0 { 112.0 } else { 40.0 } * more
+        FOOT + self.sorry(ui) + 50.0 * go + if area.width() < 460.0 { 112.0 } else { 40.0 } * more
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn foot(&mut self, ui: &mut Ui, p: &Palette, d: &mut Desk, b: &Browser, list: &[Entry], shown: &[usize], r: Rect) {
+    fn foot(&mut self, ui: &mut Ui, p: &Palette, d: &mut Desk, b: &Browser, list: &[Entry], shown: &[usize], mut r: Rect) {
+        let high = self.sorry(ui);
+        if high > 0.0 {
+            let (up, down) = r.split_top_bottom_at_y(r.top() + high);
+            self.regret(ui, p, b, up);
+            r = down;
+        }
         ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0_f32, p.separator));
         if self.batch.is_some() {
             return self.batch_bar(ui, d, p, b, r);
@@ -1669,6 +1772,34 @@ impl Folder {
             self.tree = if deep { None } else { Some((b.tree(self.was.clone(), *d.hidden), *d.hidden)) };
             self.pick.clear();
             ui.memory_mut(|m| m.request_focus(id));
+        }
+    }
+
+    /// Quanto è alta la striscia di ciò che si è appena eliminato.
+    fn sorry(&self, ui: &Ui) -> f32 {
+        let on = self.b.as_ref().is_some_and(|b| b.going().is_some());
+        (34.0 * ui.ctx().animate_bool_with_time_and_easing(Id::unique(("eliminati", self.id)), on, 0.18, motion::out)).round()
+    }
+
+    /// Cosa si è eliminato, e il modo di riaverlo finché si è in tempo.
+    fn regret(&mut self, ui: &mut Ui, p: &Palette, b: &Browser, r: Rect) {
+        if let Some((n, left)) = b.going() {
+            self.gone = (n, left);
+            ui.ctx().request_repaint_after(Duration::from_millis(33));
+        }
+        let (n, left) = self.gone;
+        let clip = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
+        clip.hline(r.x_range(), r.top(), Stroke::new(1.0_f32, p.separator));
+        clip.hline(r.left()..=r.left() + r.width() * left, r.top() + 1.0, Stroke::new(2.0_f32, p.accent));
+        let full = Rect::from_min_size(r.min, vec2(r.width(), 34.0));
+        clip.text(full.left_center() + vec2(17.0, 1.0), Align2::CENTER_CENTER, '\u{f1f8}', FontId::proportional(11.5), p.label_2);
+        let g = duck::line(ui, &if n == 1 { tr("1 eliminato").to_string() } else { tf!("{} eliminati", n) }, 12.0, p.label, (r.width() - 120.0).max(40.0));
+        clip.galley(pos2(full.left() + 31.0, full.center().y + 1.0 - g.size().y * 0.5), g, p.label);
+        let mut ui = ui.new_child(UiBuilder::new().id_salt("ripensarci").max_rect(full.shrink2(vec2(8.0, 4.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
+        ui.set_clip_rect(r.intersect(ui.clip_rect()));
+        if duck::soft(&mut ui, tr("Rimetti")).clicked() {
+            b.restore();
+            ui.memory_mut(|m| m.request_focus(list_id(self.id)));
         }
     }
 

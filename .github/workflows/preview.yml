@@ -1,139 +1,52 @@
-# Builds the installers and photographs them. It publishes nothing.
+# Prova degli agenti su un Mac vero. Solo sul ramo di lavoro.
 name: Preview
 
 on:
-  push:
-    branches: [main]
-    paths: ['packaging/**', 'src/setup.rs', 'src/ios.rs', '.github/workflows/preview.yml']
   workflow_dispatch:
+    inputs:
+      what: { type: string, default: rilascio }
 
 permissions:
   contents: read
 
-concurrency:
-  group: preview
-  cancel-in-progress: true
-
 env:
   CARGO_TERM_COLOR: always
+  CARGO_PROFILE_RELEASE_LTO: 'off'
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
 
 jobs:
-  windows:
-    runs-on: windows-latest
-    env:
-      RUSTFLAGS: -C target-feature=+crt-static
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: rustup update stable --no-self-update && rustup default stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: cargo build --release --locked
-      - name: Install, start, remove
-        shell: pwsh
+      - name: Agenti
         run: |
-          Copy-Item target/release/DuckTerm.exe DuckTerm-Setup.exe
-          $dir = "$env:LOCALAPPDATA\Programs\DuckTerm"; $exe = "$dir\DuckTerm.exe"
-          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DuckTerm'
-          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\DuckTerm.lnk"
-          function Check($ok, $what) { if ($ok) { "ok: $what" } else { "::error::$what"; $script:bad = $true } }
-          foreach ($n in 1, 2) {
-            $p = Start-Process ./DuckTerm-Setup.exe /S -Wait -PassThru
-            Check ($p.ExitCode -eq 0) "install $n exits 0"
-          }
-          Check (Test-Path $exe) 'program in place'
-          Check ((New-Object -ComObject WScript.Shell).CreateShortcut($menu).TargetPath -eq $exe) 'Start menu shortcut'
-          Get-ItemProperty $key | Out-String
-          Check ((Get-ItemProperty $key).DisplayName -eq 'DuckTerm') 'listed among the apps'
-          $p = Start-Process $exe '--uninstall /S' -Wait -PassThru
-          Check ($p.ExitCode -eq 0) 'uninstall exits 0'
-          foreach ($i in 1..30) { if (Test-Path $dir) { Start-Sleep 1 } }
-          Check (-not (Test-Path $dir)) 'folder removed'
-          Check (-not (Test-Path $menu)) 'shortcut removed'
-          Check (-not (Test-Path $key)) 'no longer listed'
-          if ($bad) { exit 1 }
-
-  macos:
-    runs-on: macos-latest
-    env:
-      MACOSX_DEPLOYMENT_TARGET: '11.0'
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: rustup update stable --no-self-update && rustup default stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: cargo build --release --locked --target aarch64-apple-darwin
-      - run: packaging/macos/build.sh
-      - name: Picture of the window
+          npm i -g @anthropic-ai/claude-code 2>&1 | tail -1; brew install uv 2>&1 | tail -1
+          curl -sL https://codeload.github.com/NousResearch/hermes-agent/tar.gz/refs/heads/main | tar xz; uv tool install --python 3.12 "./hermes-agent-main[mcp]" 2>&1 | tail -3
+          mkdir -p ~/.hermes; printf 'model:\n  default: mock\n  provider: custom\n  base_url: http://127.0.0.1:8078/v1\n  api_key: x\n' > ~/.hermes/config.yaml
+          which claude ~/.local/bin/hermes; ~/.local/bin/hermes --version || true
+          cat .github/foto/prova.zsh >> ~/.zshrc; echo 'export PATH=$HOME/.local/bin:'"$(dirname $(which claude))"':$PATH' >> ~/.zprofile
+      - if: inputs.what == 'ramo'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with: { shared-key: mac-prova }
+      - if: inputs.what == 'ramo'
+        run: cargo build --release --locked --bin DuckTerm
+      - name: Prova
         run: |
-          mkdir -p shots
-          hdiutil attach -noautoopen dist/*.dmg; ls -la /Volumes/DuckTerm
-          test -d /Volumes/DuckTerm/DuckTerm.app && test -L /Volumes/DuckTerm/Applications
-          codesign --verify --strict --deep /Volumes/DuckTerm/DuckTerm.app
-          open /Volumes/DuckTerm; sleep 12; screencapture -x shots/macos.png
-          sips -g pixelWidth -g pixelHeight shots/macos.png
-      - name: The picture in the log
-        if: always()
+          mkdir -p shots; swiftc -o mano .github/foto/mano.swift
+          v=0.3.15; for i in 1 2 3; do curl -sfL -o d.dmg https://github.com/Zaick99/DuckTerm/releases/download/v$v/DuckTerm-$v-macos.dmg && break; sleep 5; done
+          hdiutil attach -noautoopen d.dmg >/dev/null; cp -R /Volumes/DuckTerm*/DuckTerm.app /Applications/; xattr -cr /Applications/DuckTerm.app
+          [ ! -f target/release/DuckTerm ] || { cp target/release/DuckTerm /Applications/DuckTerm.app/Contents/MacOS/DuckTerm; codesign --force --sign - /Applications/DuckTerm.app; }
+          python3 .github/foto/mock.py mock.txt & python3 .github/foto/switch.py &
+          D="$HOME/Library/Application Support/DuckTerm"; mkdir -p "$D"; cp .github/foto/mac/* "$D/"; chmod 700 "$D"
+          open /Applications/DuckTerm.app; sleep 8
+          n=10; p() { n=$((n+1)); screencapture -x -o -l $(./mano DuckTerm) shots/$n.png || true; }
+          ./mano DuckTerm .5,.5 t:duck r w:15; ./mano DuckTerm .983,.697 w:1 .2,.4 w:1; p
+          ./mano DuckTerm t:uno r w:5; p; ./mano DuckTerm r w:25; p; sleep 20; p
+          ./mano DuckTerm t:due r w:12; p; ./mano DuckTerm r w:30; p; ./mano DuckTerm r w:30; p; sleep 30; p
+          ./mano DuckTerm t:tre r w:25; p; ./mano DuckTerm t:ciao r w:25; p; sleep 15; p
+      - if: always()
         run: |
-          sips -Z 900 -s format jpeg -s formatOptions 75 shots/macos.png --out small.jpg > /dev/null
-          base64 -b 4000 -i small.jpg | sed 's/^/jpg:/'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with: { name: shot-macos, path: shots }
-
-  ios:
-    # Whichever Mac is free first.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    env:
-      # Only a trial: less optimised, ready much sooner.
-      CARGO_PROFILE_RELEASE_LTO: 'off'
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: rustup update stable --no-self-update && rustup default stable && rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: { cache-on-failure: true }
-      - run: packaging/ios/build.sh sim
-      - name: Pictures from the simulator
-        run: |
-          mkdir -p shots; xcodebuild -version
-          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone')))")
-          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b > /dev/null
-          xcrun simctl install "$id" target/ios/Payload/DuckTerm.app
-          export SIMCTL_CHILD_RUST_BACKTRACE=1
-          xcrun simctl launch --stdout="$PWD/out.txt" --stderr="$PWD/err.txt" "$id" net.zaick.duckterm | tee launch.txt
-          sleep 12; xcrun simctl io "$id" screenshot shots/ios.png
-          pid=$(sed 's/.*: //' launch.txt)
-          if ! ps -p "$pid" > /dev/null; then
-            echo "::error::DuckTerm closed by itself"; head -c 6000 out.txt err.txt
-            xcrun simctl spawn "$id" log show --last 2m --style compact --predicate 'process == "DuckTerm" OR (eventMessage CONTAINS "duckterm" AND messageType >= 16)' | cut -c1-300 | tail -80
-            cat ~/Library/Logs/DiagnosticReports/DuckTerm* 2>/dev/null | head -150; exit 1
-          fi
-          # Now a console, with the keyboard on the screen.
-          python3 packaging/ios/test/server.py "$PWD/typed.bin" > /dev/null 2>&1 & server=$!
-          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-          defaults write com.apple.iphonesimulator ShowChrome -bool false
-          open -a Simulator; sleep 15
-          swiftc -o tap packaging/ios/test/tap.swift
-          go() { xcrun simctl launch --terminate-running-process --stdout="$PWD/out.txt" --stderr="$PWD/err.txt" "$id" net.zaick.duckterm "$@"; }
-          go tcp://127.0.0.1:2399; sleep 6; xcrun simctl io "$id" screenshot shots/console.png
-          ./tap .5 .4; sleep 3; xcrun simctl io "$id" screenshot shots/keyboard.png
-          # a, s, d, delete, return on an English keyboard.
-          ./tap .1 .77 .2 .77 .3 .77 .93 .83 .88 .895; sleep 2; xcrun simctl io "$id" screenshot shots/typed.png
-          ./tap .5 .3; sleep 2; xcrun simctl io "$id" screenshot shots/hidden.png
-          screencapture -x shots/desktop.png
-          echo "typed:"; xxd typed.bin || true; cat err.txt; kill $server
-      - name: The pictures in the log
-        if: always()
-        run: |
-          for f in shots/*.png; do
-            sips -Z 800 -s format jpeg -s formatOptions 75 "$f" --out small.jpg > /dev/null
-            base64 -b 4000 -i small.jpg | sed "s/^/jpg-$(basename "$f" .png):/"
-          done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with: { name: 'shot-ios-${{ matrix.os }}', path: shots }
-      - run: packaging/ios/build.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: 'ios-${{ matrix.os }}', path: dist }
+          for f in ~/uno.txt ~/due.txt mock.txt ~/.hermes/config.yaml "$HOME/Library/Application Support/DuckTerm/agents/claude.json" ~/.hermes/logs/*.log; do echo "######## $f"; tail -c 9000 "$f" || true; echo; done
+          for f in shots/*.png; do base64 -b 4000 -i $f | sed "s/^/png-s$(basename $f .png):/"; done

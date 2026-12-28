@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.14] - 2026-12-28
+
+**A real file explorer beside the terminal, a vault that stays open as long as you choose, and Hermes finding its consoles by itself.**
+
 ### Added
 
 - **A real file explorer beside the terminal**, in place of the simple list. Folders open in tabs; drag a tab to an edge and the

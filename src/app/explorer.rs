@@ -864,6 +864,13 @@ impl Folder {
         }
         let shown = self.shown.clone();
 
+        // Prima della barra: i pezzi del percorso, che vengono dopo, hanno la precedenza.
+        // Finché non si sa quale cartella è, non ci si può lasciare niente.
+        if path.starts_with('/') {
+            d.spots.push(Perch { on: self.on, rect: area, path: path.clone() });
+        }
+        // L'Invio che chiude un campo qui sotto non deve valere anche per l'elenco.
+        let ready = ui.memory(|m| m.has_focus(list_id(self.id)));
         self.bar(ui, p, d, host, &b, &path);
         if busy || digging {
             // Una riga sottile che scorre: la cartella di prima resta leggibile.
@@ -881,10 +888,6 @@ impl Folder {
 
         let foot = self.foot_height(ui, d, area);
         let mut body = Rect::from_min_max(pos2(area.left(), ui.cursor().top()), pos2(area.right(), area.bottom() - foot));
-        // Finché non si sa quale cartella è, non ci si può lasciare niente.
-        if path.starts_with('/') {
-            d.spots.push(Perch { on: self.on, rect: area, path: path.clone() });
-        }
         let open = ui.ctx().animate_bool_with_time_and_easing(Id::unique(("guarda dentro", self.id)), self.look, 0.2, motion::out);
         if open > 0.0 {
             let side = body.width() >= 520.0;
@@ -892,7 +895,7 @@ impl Folder {
             body = if side { body.with_max_x(r.left()) } else { body.with_max_y(r.top()) };
             self.inside(ui, p, &b, &list, r, side);
         }
-        self.keyboard(ui, d, &b, host, &list, &shown, body);
+        self.keyboard(ui, d, &b, host, &list, &shown, body, ready);
         if let Some(b) = &mut self.batch {
             b.make();
         }
@@ -1194,14 +1197,14 @@ impl Folder {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn keyboard(&mut self, ui: &mut Ui, d: &mut Desk, b: &Browser, host: &Host, list: &[Entry], shown: &[usize], body: Rect) {
+    fn keyboard(&mut self, ui: &mut Ui, d: &mut Desk, b: &Browser, host: &Host, list: &[Entry], shown: &[usize], body: Rect, ready: bool) {
         let id = list_id(self.id);
         if !ui.memory(|m| m.has_focus(id)) {
             return;
         }
         *d.keys = true;
         ui.memory_mut(|m| m.set_focus_lock_filter(id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
-        if egui::Popup::is_any_open(ui.ctx()) || self.band.is_some() {
+        if !ready || egui::Popup::is_any_open(ui.ctx()) || self.band.is_some() {
             return;
         }
         let page = ((body.height() / ROW) as isize - 2).max(1);

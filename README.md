@@ -25,6 +25,22 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 
 <img src="assets/readme/pond.svg" width="100%" alt="">
 
+## Your agent, on your servers
+
+<img src="assets/readme/agent.png" width="828" alt="An AI agent working in DuckTerm: Claude Code on the left finds why a shop is slow, while its commands run in plain sight in the open SSH sessions of web-01, web-02 and db-01">
+
+<sub>Drop <b>Claude Code</b>, <b>Codex</b> or <b>Hermes</b> on a group: it works in the SSH sessions you already have open, and every command it runs stays there to be read.</sub>
+
+<br>
+
+## Files, beside the shell
+
+<img src="assets/readme/files.png" width="828" alt="The SFTP file manager of DuckTerm: three local files dragged into a folder of the server web-01, with the preview of an nginx configuration">
+
+<sub>Tabs, two panels, preview and search. Drag from this computer to a server, or from one server to another.</sub>
+
+<br>
+
 ## One terminal, five systems
 
 <img src="assets/readme/linux.png" width="828" alt="DuckTerm on Linux: ten switches in one window and, below, one shell that commands them all and lists only the errors, with the name of each machine">
@@ -40,7 +56,13 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 
 <br>
 
-<img src="assets/readme/android.png" width="828" alt="DuckTerm on Android: saved SSH connections, and a console with its own row of Esc, Tab, Ctrl and arrow keys">
+<img src="assets/readme/ios.png" width="828" alt="DuckTerm on iPhone: the locked vault, the saved SSH connections, and the console of a switch">
+
+<sub><b>iPhone and iPad</b>: the same vault, the same consoles.</sub>
+
+<br>
+
+<img src="assets/readme/android.png" width="828" alt="DuckTerm on Android: the locked vault, the saved SSH connections, and a console with its own row of Esc, Tab, Ctrl and arrow keys">
 
 <sub><b>Android</b>: your servers in your pocket, with Esc, Ctrl and arrows.</sub>
 

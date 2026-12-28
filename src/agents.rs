@@ -286,8 +286,33 @@ async fn act(q: Request) -> Result<Value, String> {
             Ok(to.into_iter().map(each).collect())
         }
         "run" => run(q).await,
+        "link" => Ok(json!(tied(&q).await)),
         _ => Err("Unknown request.".into()),
     }
+}
+
+/// Se collegare quell'agente a DuckTerm. Si chiede una volta, fino al prossimo avvio dell'app.
+async fn tied(q: &Request) -> bool {
+    static ASKED: Mutex<Vec<&str>> = Mutex::new(vec![]);
+    let Some(k) = KNOWN.iter().find(|k| k.0 == q.text) else { return false };
+    // La scheda appena aperta può non essere ancora in lista.
+    let mut me = None;
+    for _ in 0..30 {
+        me = lock(board()).seats.get(&q.token).map(|s| s.me.clone());
+        if me.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let Some(me) = me else { return false };
+    {
+        let mut asked = lock(&ASKED);
+        if asked.contains(&k.0) {
+            return false;
+        }
+        asked.push(k.0);
+    }
+    me.agree(tf!("Collegare {} a DuckTerm?", k.1), tr("DuckTerm si aggiunge ai suoi server MCP, nella sua configurazione. Si fa una volta sola: poi trova da solo le schede del gruppo.\n\nCon Annulla si avvia lo stesso, senza collegamento."), tr("Collega")).await
 }
 
 /// Il nome che si legge sopra ai suoi comandi.
@@ -580,6 +605,7 @@ pub fn cli(args: &[String]) -> i32 {
         Some("read") => Request { op: "read".into(), on, lines: rest.parse().unwrap_or(0), ..Default::default() },
         Some("send") => Request { op: "send".into(), on, text: rest, enter: true, ..Default::default() },
         Some("key") => Request { op: "send".into(), on, key: rest, ..Default::default() },
+        Some("link") => return link(&on.join(",")),
         _ => {
             println!("{HELP}");
             return i32::from(!args.is_empty());
@@ -649,44 +675,89 @@ pub fn wire(env: &mut std::collections::HashMap<String, String>) {
 /// Dove Gemini e Hermes tengono la loro configurazione: nessuna variabile né argomento può sostituirla.
 fn config(program: &str) -> Option<std::path::PathBuf> {
     let home = crate::files::here::home();
+    let set = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
     match program {
         "gemini" => Some(home.join(".gemini/settings.json")),
-        "hermes" => Some(std::env::var_os("HERMES_HOME").map_or_else(|| home.join(".hermes"), Into::into).join("config.yaml")),
+        "hermes" => {
+            let root = set("HERMES_HOME").unwrap_or_else(|| if cfg!(windows) { home.join("AppData/Local/hermes") } else { home.join(".hermes") });
+            // Il profilo scelto con `hermes profile use` ha una configurazione sua.
+            let profile = std::fs::read_to_string(root.join("active_profile")).unwrap_or_default();
+            Some(match profile.trim() {
+                "" | "default" => root,
+                p => root.join("profiles").join(p),
+            }.join("config.yaml"))
+        }
         _ => None,
     }
 }
 
-fn linked(program: &str) -> bool {
-    config(program).is_none_or(|f| std::fs::read_to_string(f).is_ok_and(|t| t.contains("duckterm")))
+#[derive(PartialEq, Debug)]
+enum Tie {
+    /// Mai collegato.
+    None,
+    /// Collegato a un DuckTerm che ora sta altrove.
+    Old,
+    Good,
 }
 
-fn declined(program: &str) -> std::path::PathBuf {
-    crate::store::dir().join("agents").join(format!("{program}.no"))
-}
-
-/// L'agente di quel comando va collegato una volta, e l'utente non ha ancora detto niente.
-pub fn to_link(command: &str) -> Option<&'static str> {
-    let program = command.strip_prefix(SCHEME)?;
-    let k = KNOWN.iter().find(|k| k.0 == program)?;
-    (!linked(program) && !declined(program).exists()).then_some(k.1)
-}
-
-/// Non chiederlo più per quell'agente.
-pub fn decline(command: &str) {
-    let f = declined(command.trim_start_matches(SCHEME));
-    let _ = f.parent().map(std::fs::create_dir_all);
-    let _ = std::fs::write(f, "");
-}
-
-/// Il comando dell'agente stesso che gli aggiunge DuckTerm.
-fn link(program: &str) -> Option<String> {
-    let me = quote(&me());
-    match program {
-        "gemini" => Some(format!("gemini mcp add -s user -e '{VAR}=${VAR}' duckterm {me} -- --mcp")),
-        // Chiede se tenere tutti gli strumenti.
-        "hermes" => Some(format!("echo y | hermes mcp add duckterm --command {me} --env '{VAR}=${{{VAR}}}' --args=--mcp")),
-        _ => None,
+fn tie(text: &str, me: &str) -> Tie {
+    // JSON raddoppia le barre di Windows, e YAML può andare a capo a uno spazio.
+    let flat = |s: &str| s.chars().filter(|c| !c.is_whitespace() && *c != '\\').collect::<String>();
+    let ours = |l: &str| ["duckterm:", "\"duckterm\":"].iter().any(|k| l.trim_start().starts_with(k));
+    match text.lines().any(ours) {
+        false => Tie::None,
+        true if flat(text).contains(&flat(me)) => Tie::Good,
+        true => Tie::Old,
     }
+}
+
+/// `DuckTerm --agent link hermes`, prima di avviarlo: se non è collegato lo chiede nella finestra di
+/// DuckTerm e lo fa col comando dell'agente stesso. Qualunque cosa succeda, poi l'agente parte.
+fn link(program: &str) -> i32 {
+    let Some(conf) = config(program) else { return 0 };
+    let known = tie(&std::fs::read_to_string(conf).unwrap_or_default(), &me());
+    if known == Tie::Good || std::env::var_os(VAR).is_none() {
+        return 0;
+    }
+    // Se DuckTerm ha solo cambiato posto il sì c'è già stato.
+    let ask = Request { op: "link".into(), text: program.into(), ..Default::default() };
+    if known == Tie::None && call(ask).ok() != Some(json!(true)) {
+        return 0;
+    }
+    let me = me();
+    let args: Vec<String> = match program {
+        "gemini" => ["mcp", "add", "-s", "user", "-e", &format!("{VAR}=${VAR}"), "duckterm", &me, "--", "--mcp"].map(String::from).into(),
+        _ => ["mcp", "add", "duckterm", "--command", &me, "--env", &format!("{VAR}=${{{VAR}}}"), "--args=--mcp"].map(String::from).into(),
+    };
+    match tell(program, &args) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("DuckTerm: {}", tf!("{} non si è collegato: {}", program, e));
+            1
+        }
+    }
+}
+
+/// Esegue quel programma e risponde sì a ciò che chiede.
+fn tell(program: &str, args: &[String]) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let start = |name: String| {
+        let mut c = Command::new(name);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // CREATE_NO_WINDOW
+        c.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+    };
+    let mut c = if cfg!(windows) { start(format!("{program}.exe")).or_else(|_| start(format!("{program}.cmd"))) } else { start(program.into()) }.map_err(|e| e.to_string())?;
+    if let Some(mut i) = c.stdin.take() {
+        // Hermes: sostituire quello di prima, e tenere tutti gli strumenti.
+        let _ = i.write_all(b"y\ny\n");
+    }
+    let out = c.wait_with_output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(if out.stderr.is_empty() { &out.stdout } else { &out.stderr }).into_owned();
+    Err(said.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("?").trim().into())
 }
 
 /// Il comando che avvia un agente già collegato a DuckTerm, senza toccare la sua configurazione.
@@ -697,20 +768,15 @@ pub fn launch(program: &str) -> String {
 
 /// Il comando di una scheda che apre un agente: resta giusto anche se DuckTerm cambia posto.
 pub const SCHEME: &str = "agent:";
-/// In coda a quel comando: prima va collegato.
-pub const LINK: &str = "+link";
-
 /// Ciò che avvia davvero quell'agente. Passa dalla shell dell'utente: è lei che sa dove sta.
 pub fn argv(command: &str) -> Option<Vec<String>> {
     let program = command.strip_prefix(SCHEME)?;
-    let (program, first) = program.strip_suffix(LINK).map_or((program, false), |p| (p, true));
     let (program, ..) = KNOWN.iter().find(|k| k.0 == program)?;
     let mut run = launch(program);
-    if first
-        && !linked(program)
-        && let Some(l) = link(program)
-    {
-        run = format!("{l}; {run}");
+    if config(program).is_some() {
+        // PowerShell aspetta un programma con finestra solo se ne legge l'uscita.
+        let (call, wait) = if cfg!(windows) { ("& ", " | Out-Null") } else { ("", "") };
+        run = format!("{call}{} --agent link {program}{wait}; {run}", quote(&me()));
     }
     Some(if cfg!(windows) {
         // Le npm installano uno script: senza, la politica predefinita di Windows non lo esegue.
@@ -768,6 +834,15 @@ mod tests {
         assert_eq!(answer(&json!({ "id": 3, "method": "boh" }), no).unwrap()["error"]["code"], -32601);
         let v = json!([{ "name": "web", "status": "done", "output": "a\nb" }]);
         assert_eq!(plain(&v), "=== web [done] ===\na\nb");
+    }
+
+    #[test]
+    fn knows_its_own_link() {
+        let yaml = "model: x\nmcp_servers:\n  duckterm:\n    command: C:\\Program Files\\Duck\n      Term\\DuckTerm.exe\n";
+        assert_eq!(tie(yaml, "C:\\Program Files\\Duck Term\\DuckTerm.exe"), Tie::Good);
+        assert_eq!(tie("{\n \"mcpServers\": {\n  \"duckterm\": {\n   \"command\": \"C:\\\\a\\\\DuckTerm.exe\"", "C:\\a\\DuckTerm.exe"), Tie::Good);
+        assert_eq!(tie(yaml, "/opt/DuckTerm"), Tie::Old);
+        assert_eq!(tie("cwd: /home/x/duckterm\n", "/opt/DuckTerm"), Tie::None);
     }
 
     #[test]

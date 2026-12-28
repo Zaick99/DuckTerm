@@ -5381,30 +5381,23 @@ Connecter {} à DuckTerm ?
 {} mit DuckTerm verbinden?
 Conectar {} ao DuckTerm?
 
-DuckTerm si aggiunge ai suoi server MCP, nella sua configurazione. Si fa una volta sola: poi trova le schede del gruppo anche quando lo avvii a mano.
-DuckTerm adds itself to its MCP servers, in its configuration. It is done only once: from then on it finds the tabs of the group even when you start it by hand.
-DuckTerm se añade a sus servidores MCP, en su configuración. Se hace una sola vez: después encuentra las pestañas del grupo aunque lo inicies a mano.
-DuckTerm s’ajoute à ses serveurs MCP, dans sa configuration. Une seule fois suffit : ensuite il trouve les onglets du groupe même si vous le lancez à la main.
-DuckTerm trägt sich bei seinen MCP-Servern ein, in seiner Konfiguration. Das ist nur einmal nötig: Danach findet er die Tabs der Gruppe auch, wenn du ihn von Hand startest.
-O DuckTerm se adiciona aos servidores MCP dele, na configuração dele. É feito uma única vez: depois ele encontra as abas do grupo mesmo quando você o inicia à mão.
+DuckTerm si aggiunge ai suoi server MCP, nella sua configurazione. Si fa una volta sola: poi trova da solo le schede del gruppo.\n\nCon Annulla si avvia lo stesso, senza collegamento.
+DuckTerm adds itself to its MCP servers, in its own configuration. It is done only once: from then on it finds the tabs of the group by itself.\n\nWith Cancel it starts anyway, not connected.
+DuckTerm se añade a sus servidores MCP, en su configuración. Se hace una sola vez: después encuentra solo las pestañas del grupo.\n\nCon Cancelar se inicia igualmente, sin conexión.
+DuckTerm s'ajoute à ses serveurs MCP, dans sa configuration. Une seule fois suffit : ensuite il trouve seul les onglets du groupe.\n\nAvec Annuler il démarre quand même, sans connexion.
+DuckTerm trägt sich in seinen MCP-Servern ein, in seiner Konfiguration. Das geschieht nur einmal: danach findet er die Tabs der Gruppe von selbst.\n\nMit Abbrechen startet er trotzdem, ohne Verbindung.
+O DuckTerm se adiciona aos servidores MCP dele, na configuração dele. É feito uma só vez: depois ele encontra sozinho as abas do grupo.\n\nCom Cancelar ele inicia mesmo assim, sem conexão.
 
-Collega e apri
-Connect and open
-Conectar y abrir
-Connecter et ouvrir
-Verbinden und öffnen
-Conectar e abrir
+{} non si è collegato: {}
+{} could not be connected: {}
+{} no se ha conectado: {}
+{} ne s'est pas connecté : {}
+{} wurde nicht verbunden: {}
+{} não foi conectado: {}
 
-Apri soltanto
-Just open
-Solo abrir
-Ouvrir seulement
-Nur öffnen
-Só abrir
-
-Non lo chiederò più per questo agente
-It will not be asked again for this agent
-No se volverá a preguntar para este agente
-La question ne sera plus posée pour cet agent
-Für diesen Agenten wird nicht mehr gefragt
-Não será perguntado de novo para este agente
+Collega
+Connect
+Conectar
+Connecter
+Verbinden
+Conectar

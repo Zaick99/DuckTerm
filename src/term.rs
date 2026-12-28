@@ -45,6 +45,8 @@ pub struct Ask {
     pub title: String,
     pub text: String,
     pub danger: bool,
+    /// Invio vale come il pulsante.
+    pub easy: bool,
     /// Etichetta e se il testo si può mostrare mentre si scrive.
     pub fields: Vec<(String, bool)>,
     pub ok: &'static str,
@@ -377,9 +379,18 @@ impl Shared {
         ok: &'static str,
         danger: bool,
     ) -> Option<Vec<String>> {
+        self.pose(title.into(), text.into(), fields, ok, danger, false).await
+    }
+
+    /// Una domanda senza rischi: basta Invio.
+    pub async fn agree(&self, title: String, text: &str, ok: &'static str) -> bool {
+        self.pose(title, text.into(), vec![], ok, false, true).await.is_some()
+    }
+
+    async fn pose(&self, title: String, text: String, fields: Vec<(String, bool)>, ok: &'static str, danger: bool, easy: bool) -> Option<Vec<String>> {
         let (reply, answer) = oneshot::channel();
         let wrong = lock(&self.wrong).take();
-        lock(&self.asks).push_back(Ask { title: title.into(), text: text.into(), danger, fields, ok, wrong, reply });
+        lock(&self.asks).push_back(Ask { title, text, danger, easy, fields, ok, wrong, reply });
         self.notify();
         struct Out<'a>(&'a AtomicUsize);
         impl Drop for Out<'_> {

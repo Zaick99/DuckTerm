@@ -118,11 +118,11 @@ from the page of the **+**, which shows the ones installed on this computer, and
   permission**, in the right click on it.
 
 **There is nothing to configure.** Claude Code, Codex, OpenCode and Goose find DuckTerm by themselves, opened from the **+** or
-typed by hand in a local shell. Gemini CLI and Hermes keep the list of their tools in a file of their own: the first time you open
-them from the **+**, DuckTerm asks to add itself there, and from then on they work when typed by hand too. Outside DuckTerm it offers
-them nothing.
+typed by hand in a local shell. Gemini CLI and Hermes keep the list of their tools in a file of their
+own: the first time you start them, either way, DuckTerm asks to add itself there. Press Enter and it is done, once and for all.
+Outside DuckTerm it offers them nothing.
 
-For `claude` and `codex` typed by hand, the shell must have the look of DuckTerm (**Settings › Local shell**, on by default) and be
+For `claude`, `codex`, `hermes` and `gemini` typed by hand, the shell must have the look of DuckTerm (**Settings › Local shell**, on by default) and be
 bash, zsh, fish, PowerShell or cmd. Any other agent that speaks MCP can be given the command `DuckTerm --mcp`, and one that
 does not can run `DuckTerm --agent help`. API keys go in **Settings › Vault › Agent keys** and reach only the agents opened from
 the **+**.

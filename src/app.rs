@@ -175,6 +175,8 @@ pub struct App {
     drag: Option<Drag>,
     /// I file di una macchina che si stanno portando altrove.
     cargo: Option<files::Load>,
+    /// Ciò che è successo dopo una presa, da vedere al prossimo fotogramma.
+    late: Vec<Event>,
     /// L'ultima volta che si è mosso il mouse o premuto un tasto.
     awake: Instant,
     /// Lasciato su un'altra macchina: dove, cosa, e per dove; si sceglie se spostarlo o copiarlo.
@@ -354,6 +356,7 @@ impl App {
             wins: vec![],
             drag: None,
             cargo: None,
+            late: vec![],
             awake: Instant::now(),
             choice: None,
             zones: Zones::default(),
@@ -2396,6 +2399,9 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut egui::RawInput) {
         #[cfg(target_os = "ios")]
         raw.events.extend(crate::handset::typed());
+        if frame::one_grab(&mut self.late, &mut raw.events) {
+            ctx.request_repaint();
+        }
         frame::grab_edges(ctx, raw);
         let in_term = matches!(self.tabs.get(self.active), Some(Tab { id, page: Page::Term(_), .. }) if ctx.memory(|m| m.has_focus(view::focus_id(*id))));
         let asked = self.tabs.len() > 1 && matches!(self.tabs.get(self.active), Some(Tab { page: Page::Start, .. }));

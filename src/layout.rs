@@ -36,6 +36,7 @@ pub enum Node {
 }
 
 /// Il confine fra due riquadri: `path` porta alla divisione, `at` è il primo dei due.
+#[derive(Clone)]
 pub struct Divider {
     pub path: Vec<usize>,
     pub at: usize,
@@ -311,9 +312,45 @@ impl Node {
             kids[d.at + 1].1 = pair / 2.0;
             return;
         };
-        let least = (LEAST / d.room * sum).min(pair / 2.0);
-        kids[d.at].1 = (kids[d.at].1 + by / d.room * sum).clamp(least, pair - least);
-        kids[d.at + 1].1 = pair - kids[d.at].1;
+        // Quello che cresce prende dal vicino, e quando non ne resta da quelli dopo.
+        let (grows, gives): (usize, Vec<usize>) = if by > 0.0 { (d.at, (d.at + 1..kids.len()).collect()) } else { (d.at + 1, (0..=d.at).rev().collect()) };
+        let mut want = by.abs() / d.room * sum;
+        for i in gives {
+            let least = kids[i].0.least(d.stacked) / d.room * sum;
+            let give = want.min((kids[i].1 - least).max(0.0));
+            kids[i].1 -= give;
+            kids[grows].1 += give;
+            want -= give;
+        }
+    }
+
+    /// Il minimo in cui ciò che c'è dentro resta usabile.
+    fn least(&self, along: bool) -> f32 {
+        match self {
+            Node::Pane(_) => LEAST,
+            Node::Split { stacked, kids } => {
+                let each = kids.iter().map(|k| k.0.least(along));
+                if *stacked == along { each.sum::<f32>() + GAP * (kids.len() - 1) as f32 } else { each.fold(0.0, f32::max) }
+            }
+        }
+    }
+
+    /// Dove più confini si toccano: tirando lì si spostano insieme.
+    pub fn crossings(all: &[Divider]) -> Vec<(Pos2, Vec<usize>)> {
+        let mut out: Vec<(Pos2, Vec<usize>)> = vec![];
+        for (i, v) in all.iter().enumerate().filter(|x| !x.1.stacked) {
+            for (j, h) in all.iter().enumerate().filter(|x| x.1.stacked) {
+                if !v.rect.expand(1.0).intersects(h.rect.expand(1.0)) {
+                    continue;
+                }
+                let at = pos2(v.center(), h.center());
+                match out.iter_mut().find(|c| c.0.distance(at) < GAP) {
+                    Some(c) => c.1.extend([i, j].into_iter().filter(|k| !c.1.contains(k)).collect::<Vec<_>>()),
+                    None => out.push((at, vec![i, j])),
+                }
+            }
+        }
+        out
     }
 }
 
@@ -385,6 +422,25 @@ mod tests {
         assert!((rects(&n).0[1].1.width() - LEAST).abs() < 0.1);
         n.shift(&d, None);
         assert!((rects(&n).0[0].1.width() - 400.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_divider_pushes_the_ones_after() {
+        let mut n = Node::row(false, vec![Node::Pane(1), Node::Pane(2), Node::Pane(3)]);
+        let d = rects(&n).1.remove(0);
+        n.shift(&d, Some(300.0));
+        let w: Vec<f32> = rects(&n).0.iter().map(|x| x.1.width()).collect();
+        assert!((w[1] - LEAST).abs() < 0.1 && w[2] < 220.0 && w[2] > LEAST, "{w:?}");
+        n.shift(&d, Some(5000.0));
+        assert!(rects(&n).0[1..].iter().all(|x| (x.1.width() - LEAST).abs() < 0.1));
+    }
+
+    #[test]
+    fn aligned_dividers_cross_in_one_point() {
+        let n = Node::grid(&[1, 2, 3, 4], Vec2::new(900.0, 600.0));
+        let d = rects(&n).1;
+        let c = Node::crossings(&d);
+        assert_eq!((d.len(), c.len(), c[0].1.len()), (3, 1, 3));
     }
 
     #[test]

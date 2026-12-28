@@ -23,6 +23,16 @@ configuration in one encrypted file.**
 - **More for each session**: clear the screen after signing in, hide the banner, one connection for several tabs, go back to the
   same folder, how long to wait and when to give up, terminal name, environment variables.
 - **The import from OpenSSH** also brings `ProxyCommand`, `ForwardX11`, `ForwardAgent`, `Ciphers`, `SetEnv` and other options.
+- **Resize in two directions at once**, from the point where the lines between the panes cross.
+
+### Changed
+
+- **A pane that can shrink no more pushes the next one**, and goes back to its place if you turn back. **Esc** undoes the resizing.
+- **What you drag out of the window stays on the pointer**, with its icon, all the way to the desktop.
+
+### Fixed
+
+- **A quick pull no longer misses**: a tab, a pane, a file or a line is taken even when you press and pull in one flick.
 
 ## [0.3.12] - 2026-12-27
 

@@ -19,14 +19,15 @@ included, and the tabs open a gap: what you see is what you get when you let go.
 | the title of a pane | another pane | it moves to that side; on the centre, the two swap |
 | the title of a pane | the edge of the window | it takes the whole side |
 | the title of a pane | the bar | it becomes a tab again |
-| a line between two panes | anywhere | one grows, the other shrinks; it stops by itself halfway or in line with the others; a double click makes them equal |
+| a line between two panes | anywhere | one grows, the other shrinks, and when it can shrink no more it pushes the next; it stops by itself halfway or in line with the others; a double click makes them equal |
+| the point where lines cross | anywhere | they move together, in both directions |
 | a tab or a pane | the line between two panes | in the middle it goes between them, near the top above both, near the bottom below both |
 | a tab or a pane | the tab of a group | it goes inside, just for now; what is saved does not change |
 | a saved connection | a pane, the bar | it opens there; onto another group of the list, in the settings, it changes group |
 
 When the tabs are too many only their icons stay; the one under the pointer shows its name.
 Holding a tab over another one for half a second opens that one, to drop it inside.
-**Esc** leaves everything as it was. A double click on the title of a pane, or its right click, enlarges it to the whole
+**Esc** leaves everything as it was, a line you are moving included. A double click on the title of a pane, or its right click, enlarges it to the whole
 window and back. The empty part of the bar moves the window. On a phone, sliding along the bar scrolls it: pull the tab down to move it.
 
 ## Files
@@ -44,7 +45,8 @@ window and back. The empty part of the bar moves the window. On a phone, sliding
 | drop files on a local shell | their paths are typed, quoted |
 
 - **The folder icon** next to the wheel opens the files of the machine beside the terminal. Click a folder to enter, double
-  click a file to download it, right click to rename or delete. Dragging a file onto a folder moves it.
+  click a file to download it, right click to rename or delete. Dragging a file onto a folder moves it; pulled out of the
+  window its name follows the pointer, and it lands on your desktop.
 - **The local shell has the same panel**: it follows the folder you `cd` into. Double click opens a file with its program,
   dragging it onto the shell types its path, onto an SSH session uploads it. On Windows the folder is read from DuckTerm's own
   prompt: with a prompt of yours the panel opens on your home folder and does not follow.

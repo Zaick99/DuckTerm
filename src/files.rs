@@ -382,6 +382,11 @@ impl Browser {
         f(&lock(&self.shelf))
     }
 
+    /// Se quel percorso, nella cartella aperta, è una cartella.
+    pub fn is_dir(&self, path: &str) -> bool {
+        self.shelf(|s| join(&s.path, leaf(path)) == path && s.list.iter().any(|e| e.dir && e.name == leaf(path)))
+    }
+
     /// Fa qualcosa e poi rilegge la cartella. `None`: quella della shell.
     fn act(&self, to: Option<String>, job: Job) {
         let me = self.clone();

@@ -401,9 +401,12 @@ pub async fn run(p: Profile, chain: Vec<Profile>, sink: &mut Sink, mut rx: Unbou
     let (r, x, stay) = (remote, shared.clone(), p.stay);
     tasks.spawn(async move {
         r.sweep().await;
+        if !stay {
+            return;
+        }
         // Dove si trova la shell si chiede ogni tanto, e solo se intanto ci si è scritto.
         let mut seen = 0;
-        while stay {
+        loop {
             tokio::time::sleep(Duration::from_secs(5)).await;
             let now = x.typed();
             if now != seen

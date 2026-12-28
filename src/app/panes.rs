@@ -45,6 +45,13 @@ pub enum Thing {
     Saved(String),
 }
 
+/// Un confine preso, e com'erano i riquadri in quel momento.
+pub struct Grip {
+    win: u64,
+    root: Node,
+    lines: Vec<Divider>,
+}
+
 pub struct Drag {
     pub thing: Thing,
     face: Face,
@@ -196,6 +203,7 @@ pub struct Zones {
     win: Option<(u64, usize)>,
     /// Trascinamento annullato: finché non si alza il dito non ne comincia un altro.
     stuck: bool,
+    grip: Option<Grip>,
     /// La scheda appena lasciata, da dove e da quando: raggiunge il suo posto.
     pub landing: Option<(u64, Pos2, f64)>,
     /// La scheda sotto il mouse.
@@ -563,6 +571,17 @@ impl App {
     pub(super) fn panes(&mut self, ui: &mut Ui, p: &Palette) {
         let area = ui.available_rect_before_wrap();
         let w = self.win();
+        // Prima dei terminali, che altrimenti se lo prenderebbero.
+        if self.zones.grip.is_some()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+            && let Some(g) = self.zones.grip.take()
+        {
+            ui.ctx().stop_dragging();
+            self.zones.stuck = true;
+            if let Some(w) = self.wins.iter_mut().find(|w| w.id == g.win) {
+                w.root = g.root;
+            }
+        }
         let mut panes = vec![];
         let mut dividers = vec![];
         let seat = |many: bool| if many { area.shrink(EDGE) } else { area };
@@ -668,29 +687,50 @@ impl App {
         if still {
             return;
         }
-        for d in &dividers {
-            let reach = if duck::PHONE { 10.0 } else { 2.0 };
+        let win = self.wins[w].id;
+        let reach = if duck::PHONE { 10.0 } else { 2.0 };
+        let lines = dividers.iter().enumerate().map(|(k, d)| {
             let zone = d.rect.expand2(if d.stacked { vec2(0.0, reach) } else { vec2(reach, 0.0) });
-            let id = ui.scope_id().with(("confine", self.wins[w].id, &d.path, d.at));
-            let r = ui.interact(zone, id, Sense::click_and_drag()).on_hover_and_drag_cursor(if d.stacked { CursorIcon::ResizeVertical } else { CursorIcon::ResizeHorizontal });
+            (zone, vec![k], if d.stacked { CursorIcon::ResizeVertical } else { CursorIcon::ResizeHorizontal })
+        });
+        // Gli incroci stanno sopra alle linee.
+        let crossings = Node::crossings(&dividers).into_iter().map(|(at, all)| (Rect::from_center_size(at, Vec2::splat(12.0 + reach * 2.0)), all, CursorIcon::AllScroll));
+        let mut held = false;
+        for (zone, all, cursor) in lines.chain(crossings).collect::<Vec<_>>() {
+            let name: Vec<_> = all.iter().map(|k| (&dividers[*k].path, dividers[*k].at)).collect();
+            let r = ui.interact(zone, ui.scope_id().with(("confine", win, name)), Sense::click_and_drag()).on_hover_and_drag_cursor(cursor);
             if r.hovered() || r.dragged() {
-                let line = d.rect.shrink2(if d.stacked { vec2(ROUND, 1.5) } else { vec2(1.5, ROUND) });
-                ui.painter().rect_filled(line, 2, p.accent);
+                for d in all.iter().map(|k| &dividers[*k]) {
+                    let line = d.rect.shrink2(if d.stacked { vec2(ROUND, 1.5) } else { vec2(1.5, ROUND) });
+                    ui.painter().rect_filled(line, 2, p.accent);
+                }
             }
             if r.double_clicked() {
-                self.wins[w].root.shift(d, None);
+                for k in &all {
+                    self.wins[w].root.shift(&dividers[*k], None);
+                }
             } else if r.dragged()
+                && !self.zones.stuck
                 && let Some(at) = r.interact_pointer_pos()
             {
-                // Sulla posizione e non sullo spostamento: arrivati al minimo, il confine aspetta il puntatore.
-                let (here, now) = if d.stacked { (at.y, d.rect.center().y) } else { (at.x, d.rect.center().x) };
-                let (to, snap) = d.snap(here, &dividers);
-                self.wins[w].root.shift(d, Some(to - now));
-                if let Some(s) = snap {
-                    guide(ui, p, area, d, to, s);
+                held = true;
+                // Sempre da com'era alla presa: tornando indietro chi era stato spinto torna al suo posto.
+                let g = self.zones.grip.get_or_insert_with(|| Grip { win, root: self.wins[w].root.clone(), lines: dividers.clone() });
+                let mut root = g.root.clone();
+                for d in all.iter().filter_map(|k| g.lines.get(*k)) {
+                    let (here, now) = if d.stacked { (at.y, d.rect.center().y) } else { (at.x, d.rect.center().x) };
+                    let (to, snap) = d.snap(here, &g.lines);
+                    root.shift(d, Some(to - now));
+                    if let Some(s) = snap {
+                        guide(ui, p, area, d, to, s);
+                    }
                 }
+                self.wins[w].root = root;
                 ui.ctx().request_repaint();
             }
+        }
+        if !held {
+            self.zones.grip = None;
         }
     }
 

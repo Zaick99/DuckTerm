@@ -505,7 +505,7 @@ fn call(q: Request) -> Result<Value, String> {
 }
 
 fn call_at(at: Option<String>, mut q: Request) -> Result<Value, String> {
-    let at = at.ok_or_else(|| "Not inside a DuckTerm terminal: the variable DUCKTERM_AGENT is missing. Start the agent from a local shell in DuckTerm; with Codex, list it in env_vars.".to_string())?;
+    let at = at.filter(|a| !a.is_empty()).ok_or_else(|| "Not inside a DuckTerm terminal: the variable DUCKTERM_AGENT is missing. Start the agent from a local shell in DuckTerm; with Codex, list it in env_vars.".to_string())?;
     let (addr, token) = at.split_once('/').ok_or("DUCKTERM_AGENT is not valid.")?;
     // Solo questo computer: la variabile non deve poter mandare i comandi altrove.
     let addr = addr.parse::<std::net::SocketAddr>().ok().filter(|a| a.ip().is_loopback()).ok_or("DUCKTERM_AGENT is not valid.")?;

@@ -2,16 +2,6 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
-
-### Changed
-
-- **PowerShell tabs have a name instead of a path**: PowerShell 7, PowerShell Preview or Windows PowerShell.
-
-### Fixed
-
-- **Local shells start on the first line**, with no empty row above the first prompt: PowerShell, bash, zsh and fish.
-
 ## [0.3.13] - 2026-12-28
 
 **Tunnels on open sessions, groups with their own settings, AI agents that work on the consoles of a group, and the whole
@@ -39,10 +29,12 @@ configuration in one encrypted file.**
 
 - **A pane that can shrink no more pushes the next one**, and goes back to its place if you turn back. **Esc** undoes the resizing.
 - **What you drag out of the window stays on the pointer**, with its icon, all the way to the desktop.
+- **PowerShell tabs have a name instead of a path**: PowerShell 7, PowerShell Preview or Windows PowerShell.
 
 ### Fixed
 
 - **A quick pull no longer misses**: a tab, a pane, a file or a line is taken even when you press and pull in one flick.
+- **Local shells start on the first line**, with no empty row above the first prompt: PowerShell, bash, zsh and fish.
 
 ## [0.3.12] - 2026-12-27
 

@@ -50,7 +50,7 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 <br>
 
 <img src="assets/readme/windows.png" width="410" alt="DuckTerm on Windows: cmd, PowerShell, groups and saved SSH and Telnet connections on one page">
-<img src="assets/readme/macos.png" width="410" alt="DuckTerm on macOS: a local shell with file icons next to a Cisco switch, in split panes">
+<img src="assets/readme/macos.png" width="410" alt="DuckTerm on macOS: a local shell with file icons beside a Cisco switch, in split panes, and the shell they share below">
 
 <sub><b>Windows</b>: every connection one click away. &nbsp;·&nbsp; <b>macOS</b>: split panes, side by side.</sub>
 
@@ -125,7 +125,7 @@ Packages: `packaging/linux/build.sh`, `packaging/macos/build.sh`, `packaging/ios
 
 <div align="center">
 
-<sub>Simulated switches in every picture. Windows ran under Wine and Android in the emulator; the macOS window is a mock-up made from the Linux one.</sub>
+<sub>Every picture is the real app; the servers and switches in it are simulated. The agent's words are scripted, its commands really ran in those sessions. Windows ran under Wine, iOS and Android in their simulators.</sub>
 
 <br><br>
 

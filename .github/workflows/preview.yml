@@ -43,47 +43,45 @@ jobs:
       - if: always()
         run: for f in shots/*.png; do base64 -w 4000 $f | sed "s/^/png-$(basename $f .png):/"; done
 
-  mac:
-    if: contains(inputs.what, 'mac')
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+  ios:
+    if: contains(inputs.what, 'ios')
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: rustup update stable --no-self-update && rustup default stable && rustup target add aarch64-apple-ios-sim x86_64-apple-ios
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: { cache-on-failure: true }
-      - name: Desktop
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: |
-          mkdir -p shots; swiftc -o mano .github/foto/mano.swift
-          gh release download v0.3.14 -p '*macos.dmg' -O d.dmg; hdiutil attach -noautoopen d.dmg >/dev/null; cp -R /Volumes/DuckTerm*/DuckTerm.app .; xattr -cr DuckTerm.app
-          mkdir -p ~/projects/{backups,network,scripts}; cd ~/projects; touch README.md backup.tar.gz deploy.py docker-compose.yml inventory.json logo.png main.rs notes.txt vlan.csv; cd - >/dev/null
-          python3 .github/foto/switch.py & sw=$!
-          cp -R .github/foto/mac casa; chmod 700 casa
-          DUCKTERM_HOME=$PWD/casa DuckTerm.app/Contents/MacOS/DuckTerm > mac.txt 2>&1 & app=$!
-          sleep 6; osascript -e 'tell application "System Events" to set frontmost of process "DuckTerm" to true' || true
-          p() { screencapture -x -o -l $(./mano DuckTerm) shots/$1.png || screencapture -x shots/$1.png; }
-          p mac1; ./mano DuckTerm .5,.5 t:duck r w:4; p mac2
-          ./mano DuckTerm .983,.697 w:1 .2,.4 "t:cd projects" r t:clear r t:ls r w:1 .7,.4 "t:show logging" r "t:show interface" r "t:show ip interface" r w:1; p mac3
-          cat mac.txt; screencapture -x shots/mac4.png; system_profiler SPDisplaysDataType | grep -i reso; kill $app $sw || true
-      - run: packaging/ios/build.sh sim
+      - uses: actions/cache@v4
+        id: app
+        with: { path: target/ios, key: ios-sim-0.3.14 }
+      - if: steps.app.outputs.cache-hit != 'true'
+        run: rustup target add x86_64-apple-ios
+      - if: steps.app.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with: { shared-key: ios-sim }
+      - if: steps.app.outputs.cache-hit != 'true'
+        run: packaging/ios/build.sh sim
       - name: iPhone
         run: |
+          mkdir -p shots; swiftc -o mano .github/foto/mano.swift
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; l=[(d['name'],d['udid']) for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone')]; print(next((u for n,u in l if n.endswith('Pro')),l[0][1]))")
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false; defaults write com.apple.iphonesimulator ShowChrome -bool false
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b >/dev/null
+          for d in com.apple.keyboard.preferences com.apple.Preferences; do xcrun simctl spawn "$id" defaults write $d DidShowContinuousPathIntroduction -bool true; done
           xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularMode notSupported
           xcrun simctl install "$id" target/ios/Payload/DuckTerm.app
           H="$(xcrun simctl get_app_container "$id" net.zaick.duckterm data)/Library/Application Support/DuckTerm"; mkdir -p "$H"; cp .github/foto/ios/* "$H/"
           python3 .github/foto/switch.py "show logging" "show interface" & sw=$!
-          p() { xcrun simctl io "$id" screenshot shots/$1.png >/dev/null; }
-          open -a Simulator; sleep 12; xcrun simctl launch "$id" net.zaick.duckterm; sleep 8; p ios1
-          ./mano Simulator .5,.44 w:3; p ios2
-          # a, s, d e Invio sulla tastiera dello schermo.
-          ./mano Simulator .1,.77 .2,.77 .3,.77 w:1; p ios3; ./mano Simulator .88,.895 w:4; p ios4
-          ./mano Simulator .5,.68 w:4; p ios5; ./mano Simulator .5,.35 w:3; p ios6; kill $sw || true
+          p() { xcrun simctl io "$id" screenshot shots/$1.png >/dev/null 2>&1; }
+          shut() { ./mano px shots/$1.png .516 .233; }
+          open -a Simulator; sleep 15; xcrun simctl launch "$id" net.zaick.duckterm; sleep 15; p ios1
+          n=1; for go in tasti maiuscole fisica; do
+            case $go in
+              tasti) ./mano Simulator .5,.948 w:3 .1,.762 w:1 .2,.762 w:1 .3,.762 w:1;;
+              maiuscole) ./mano Simulator .5,.454 w:3 .93,.824 .93,.824 .93,.824 .93,.824 .07,.824 w:1 .1,.762 w:1 .2,.762 w:1 .3,.762 w:1;;
+              fisica) ./mano Simulator .5,.454 w:2 hw w:2 del del del del del t:asd r;;
+            esac
+            n=$((n+1)); p ios$n; [ $go = fisica ] || ./mano Simulator .88,.886
+            for k in 1 2 3 4 5 6; do sleep 5; p lista; shut lista || break 2; done
+          done
+          [ $go = fisica ] && ./mano Simulator hw; sleep 3; p lista
+          ./mano Simulator .5,.66 w:12; p console; ./mano Simulator .5,.35 w:5; p console2; kill $sw || true
       - if: always()
         run: for f in shots/*.png; do base64 -b 4000 -i $f | sed "s/^/png-$(basename $f .png):/"; done

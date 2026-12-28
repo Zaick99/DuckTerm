@@ -81,6 +81,8 @@ pub struct Contents {
     pub teams: std::collections::BTreeMap<String, Team>,
     /// L'ultima cartella di ogni macchina che la ricorda.
     pub folders: std::collections::BTreeMap<String, String>,
+    /// Le cartelle preferite di ogni macchina.
+    pub places: std::collections::BTreeMap<String, Vec<String>>,
     /// Le variabili che riceve solo chi gira come agente: di solito la chiave della sua API.
     pub keys: std::collections::BTreeMap<String, String>,
 }

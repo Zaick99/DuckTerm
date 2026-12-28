@@ -486,6 +486,10 @@ pub struct Settings {
     pub stay: crate::stay::Stay,
     /// Quanto è largo il cassetto dei file.
     pub drawer: f32,
+    /// E con due pannelli affiancati.
+    pub drawer_two: f32,
+    /// Le cartelle preferite di questo computer.
+    pub places: Vec<String>,
     /// Ogni connessione comincia con lo schermo pulito.
     pub clear: bool,
 }
@@ -514,7 +518,9 @@ impl Default for Settings {
             recall: true,
             lock_after: 0,
             stay: Default::default(),
-            drawer: 280.0,
+            drawer: 340.0,
+            drawer_two: 680.0,
+            places: vec![],
             clear: false,
         }
     }

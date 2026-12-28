@@ -3092,13 +3092,6 @@ Ils disparaissent de la machine distante. Il n'y a pas de corbeille.
 Sie verschwinden vom entfernten Rechner. Es gibt keinen Papierkorb.
 Somem da máquina remota. Não há lixeira.
 
-Trascina i file, dentro e fuori
-Drag files, in and out
-Arrastra archivos, dentro y fuera
-Glissez des fichiers, dedans et dehors
-Dateien hinein- und herausziehen
-Arraste arquivos, para dentro e para fora
-
 Vuoto e Invio: la cartella in cui sta la shell
 Empty and Enter: the folder the shell is in
 Vacío e Intro: la carpeta en la que está la shell
@@ -5429,3 +5422,353 @@ Conectar
 Connecter
 Verbinden
 Conectar
+
+gen feb mar apr mag giu lug ago set ott nov dic
+Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec
+ene feb mar abr may jun jul ago sep oct nov dic
+janv févr mars avr mai juin juil août sept oct nov déc
+Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez
+jan fev mar abr mai jun jul ago set out nov dez
+
+oggi {}
+today {}
+hoy {}
+aujourd'hui {}
+heute {}
+hoje {}
+
+ieri {}
+yesterday {}
+ayer {}
+hier {}
+gestern {}
+ontem {}
+
+Non è un file da guardare
+Not a file to look inside
+No es un archivo que se pueda ver
+Ce fichier ne peut pas être affiché
+Diese Datei lässt sich nicht anzeigen
+Não é um arquivo para visualizar
+
+File vuoto
+Empty file
+Archivo vacío
+Fichier vide
+Leere Datei
+Arquivo vazio
+
+Non è testo
+Not text
+No es texto
+Ce n'est pas du texte
+Kein Text
+Não é texto
+
+numero
+number
+número
+numéro
+nummer
+número
+
+data
+date
+fecha
+date
+datum
+data
+
+nome
+name
+nombre
+nom
+name
+nome
+
+Accanto al terminale
+Beside the terminal
+Junto al terminal
+À côté du terminal
+Neben dem Terminal
+Ao lado do terminal
+
+Tutta la finestra
+Whole window
+Toda la ventana
+Toute la fenêtre
+Ganzes Fenster
+Janela inteira
+
+Guarda dentro (barra spaziatrice)
+Look inside (space bar)
+Ver el contenido (barra espaciadora)
+Voir le contenu (barre d'espace)
+Hineinschauen (Leertaste)
+Ver o conteúdo (barra de espaço)
+
+Doppione della scheda
+Duplicate tab
+Duplicar pestaña
+Dupliquer l'onglet
+Tab duplizieren
+Duplicar aba
+
+Apri in un pannello accanto
+Open in a panel beside
+Abrir en un panel al lado
+Ouvrir dans un panneau à côté
+Im Bereich daneben öffnen
+Abrir em um painel ao lado
+
+Un'altra cartella
+Another folder
+Otra carpeta
+Un autre dossier
+Weiterer Ordner
+Outra pasta
+
+Questa cartella
+This folder
+Esta carpeta
+Ce dossier
+Dieser Ordner
+Esta pasta
+
+Nessun file con questo nome
+No files with this name
+Ningún archivo con ese nombre
+Aucun fichier avec ce nom
+Keine Datei mit diesem Namen
+Nenhum arquivo com esse nome
+
+Avanti
+Forward
+Adelante
+Suivant
+Vor
+Avançar
+
+Preferiti e recenti
+Favorites and recent
+Favoritos y recientes
+Favoris et récents
+Favoriten und zuletzt besucht
+Favoritos e recentes
+
+Altro
+More
+Más
+Plus
+Mehr
+Mais
+
+Togli dai preferiti
+Remove from favorites
+Quitar de favoritos
+Retirer des favoris
+Aus Favoriten entfernen
+Remover dos favoritos
+
+Aggiungi ai preferiti
+Add to favorites
+Añadir a favoritos
+Ajouter aux favoris
+Zu Favoriten hinzufügen
+Adicionar aos favoritos
+
+Preferiti
+Favorites
+Favoritos
+Favoris
+Favoriten
+Favoritos
+
+Annulla l'ultimo spostamento
+Undo the last move
+Deshacer el último movimiento
+Annuler le dernier déplacement
+Letztes Verschieben rückgängig machen
+Desfazer a última movimentação
+
+Apri qui una console
+Open a console here
+Abrir una consola aquí
+Ouvrir une console ici
+Konsole hier öffnen
+Abrir um console aqui
+
+Copia il percorso
+Copy path
+Copiar la ruta
+Copier le chemin
+Pfad kopieren
+Copiar caminho
+
+Ordina per nome
+Sort by name
+Ordenar por nombre
+Trier par nom
+Nach Name sortieren
+Ordenar por nome
+
+Ordina per data
+Sort by date
+Ordenar por fecha
+Trier par date
+Nach Datum sortieren
+Ordenar por data
+
+Ordina per peso
+Sort by size
+Ordenar por tamaño
+Trier par taille
+Nach Größe sortieren
+Ordenar por tamanho
+
+Nome della cartella
+Folder name
+Nombre de la carpeta
+Nom du dossier
+Name des Ordners
+Nome da pasta
+
+Permessi
+Permissions
+Permisos
+Droits
+Rechte
+Permissões
+
+Modificato
+Modified
+Modificado
+Modifié
+Geändert
+Modificado
+
+Peso
+Size
+Tamaño
+Taille
+Größe
+Tamanho
+
+era {}
+was {}
+era {}
+avant : {}
+vorher {}
+era {}
+
+Apri in un'altra scheda
+Open in another tab
+Abrir en otra pestaña
+Ouvrir dans un autre onglet
+In weiterem Tab öffnen
+Abrir em outra aba
+
+Guarda dentro
+Look inside
+Ver el contenido
+Voir le contenu
+Hineinschauen
+Ver o conteúdo
+
+Taglia
+Cut
+Cortar
+Couper
+Ausschneiden
+Recortar
+
+Rinomina insieme…
+Rename together…
+Renombrar juntos…
+Renommer ensemble…
+Gemeinsam umbenennen…
+Renomear juntos…
+
+Canc
+Del
+Supr
+Suppr
+Entf
+Del
+
+Filtra…
+Filter…
+Filtrar…
+Filtrer…
+Filtern…
+Filtrar…
+
+Cerca anche nelle sottocartelle
+Search subfolders too
+Buscar también en las subcarpetas
+Chercher aussi dans les sous-dossiers
+Auch in Unterordnern suchen
+Buscar também nas subpastas
+
+Nome nuovo
+New name
+Nombre nuevo
+Nouveau nom
+Neuer Name
+Nome novo
+
+Rinomina {}
+Rename {}
+Renombrar {}
+Renommer {}
+{} umbenennen
+Renomear {}
+
+Togli o cambia…
+Remove or replace…
+Quitar o cambiar…
+Retirer ou remplacer…
+Entfernen oder ersetzen…
+Remover ou trocar…
+
+…con
+…with
+…por
+…par
+…durch
+…por
+
+Scegli un file per vederlo qui
+Pick a file to see it here
+Elige un archivo para verlo aquí
+Choisissez un fichier pour le voir ici
+Datei auswählen, um sie hier zu sehen
+Escolha um arquivo para vê-lo aqui
+
+Questo computer
+This computer
+Este equipo
+Cet ordinateur
+Dieser Computer
+Este computador
+
+I preferiti di una macchina stanno nella cassaforte: sbloccala e riprova.
+A machine's favorites are kept in the vault: unlock it and try again.
+Los favoritos de una máquina se guardan en la bóveda: desbloquéala y vuelve a intentarlo.
+Les favoris d'une machine sont dans le coffre : déverrouillez-le et réessayez.
+Die Favoriten eines Rechners liegen im Tresor: entsperren und erneut versuchen.
+Os favoritos de uma máquina ficam no cofre: desbloqueie-o e tente novamente.
+
+sposta in {} ({}: copia)
+move to {} ({}: copy)
+mover a {} ({}: copiar)
+déplacer vers {} ({} : copier)
+verschieben nach {} ({}: kopieren)
+mover para {} ({}: copiar)
+
+copia in {}
+copy to {}
+copiar a {}
+copier vers {}
+kopieren nach {}
+copiar para {}

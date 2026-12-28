@@ -195,7 +195,8 @@ pub struct Zones {
     panes: Vec<(u64, Rect)>,
     pub groups: Vec<GroupZone>,
     /// I cassetti dei file e le loro cartelle.
-    pub files: super::files::Spots,
+    /// Le cartelle che si vedono, con la scheda che le mostra.
+    pub files: Vec<(u64, super::files::Perch)>,
     /// Dove si vede ogni riquadro adesso, mentre scivola al suo posto.
     shown: Vec<(u64, Rect)>,
     moving: bool,

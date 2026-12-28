@@ -41,6 +41,7 @@ pub enum Safe {
 }
 
 mod done;
+mod explorer;
 mod files;
 pub(crate) mod frame;
 mod links;
@@ -71,7 +72,7 @@ struct Term {
     chain: Vec<Profile>,
     /// Scollegata di proposito: la scheda resta, pronta per essere ricollegata.
     parked: bool,
-    files: files::Drawer,
+    files: explorer::Drawer,
     links: links::Links,
     back: Back,
     /// Dove si ricorda il suo testo, e da quando è scritto.
@@ -134,7 +135,7 @@ enum Dialog {
     /// Chiudere una scheda (il suo numero), o tutto: quante sessioni e quante copie si fermano.
     Close { win: Option<u64>, live: usize, copies: usize },
     /// Togliere dei file dalla macchina di quella scheda.
-    Remove { tab: u64, dir: String, entries: Vec<crate::files::Entry> },
+    Remove { at: crate::files::Browser, dir: String, entries: Vec<crate::files::Entry> },
 }
 
 pub struct App {
@@ -176,6 +177,8 @@ pub struct App {
     drag: Option<Drag>,
     /// I file di una macchina che si stanno portando altrove.
     cargo: Option<files::Load>,
+    /// I file copiati o tagliati nell'esplora file.
+    clip: Option<files::Clip>,
     /// Ciò che è successo dopo una presa, da vedere al prossimo fotogramma.
     late: Vec<Event>,
     /// L'ultima volta che si è mosso il mouse o premuto un tasto.
@@ -359,6 +362,7 @@ impl App {
             wins: vec![],
             drag: None,
             cargo: None,
+            clip: None,
             late: vec![],
             awake: Instant::now(),
             choice: None,
@@ -1706,6 +1710,13 @@ impl App {
         let whole = ui.available_rect_before_wrap();
         let room = self.drawer(ui, p, i);
         let room = self.links(ui, p, i, room);
+        // L'esplora file occupa tutto: il terminale continua, ma senza farsi vedere.
+        if room.width() < 24.0 {
+            let Page::Term(t) = &self.tabs[i].page else { return };
+            let gone = files::strips(ui, p, whole, true, files::term_strips(t));
+            t.s.shared.moves(|m| !gone.iter().any(|g| std::ptr::eq(&**g, m)));
+            return;
+        }
         let told = matches!(&self.tabs[i].page, Page::Term(t) if self.wins[self.win()].root.panes().into_iter().filter_map(|x| self.index(x)).any(|x| matches!(&self.tabs[x].page, Page::Group(g) if g.name == t.group)));
         let mut ui = ui.new_child(egui::UiBuilder::new().id_salt(("schermo", id)).max_rect(room));
         ui.set_clip_rect(room.intersect(ui.clip_rect()));
@@ -2129,10 +2140,10 @@ impl App {
                         }
                     });
                 }
-                Dialog::Remove { tab, dir, entries } => {
+                Dialog::Remove { at, dir, entries } => {
                     let one = entries.len() == 1;
                     ui.heading(if one { tf!("Eliminare «{}»?", entries[0].name) } else { tf!("Eliminare {} elementi?", entries.len()) });
-                    let here = self.tabs.iter().any(|t| t.id == *tab && matches!(&t.page, Page::Term(t) if t.s.profile.kind == Kind::Local));
+                    let here = matches!(at.end, crate::files::Machine::Here(_));
                     let file = one && !entries[0].dir;
                     ui.label(if file && here {
                         tr("Sparisce da questo computer. Non passa dal cestino.")
@@ -2149,11 +2160,7 @@ impl App {
                     ui.horizontal(|ui| {
                         if duck::danger(ui, p, tr("Elimina")).clicked() {
                             keep = false;
-                            if let Some(Page::Term(t)) = self.tabs.iter().find(|t| t.id == *tab).map(|t| &t.page)
-                                && let Some(b) = t.files.browser()
-                            {
-                                b.remove(std::mem::take(dir), std::mem::take(entries));
-                            }
+                            at.remove(std::mem::take(dir), std::mem::take(entries));
                         }
                         if duck::soft(ui, tr("Annulla")).clicked() {
                             keep = false;

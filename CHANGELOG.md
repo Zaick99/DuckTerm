@@ -6,6 +6,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A real file explorer beside the terminal**, in place of the simple list. Folders open in tabs; drag a tab to an edge and the
+  panel splits in two, side by side or one above the other, each on the machine you want: this computer, the server, another
+  server. Files go across by dragging, and the label at the pointer says whether they will be moved or copied.
+- **Pick files the way you expect**: a rectangle drawn on empty space, checkboxes, Shift and Ctrl. Columns for date, size and
+  permissions, each one sorts. Back, forward, up, a path made of folders to click or drop on, favourites and recent folders.
+- **Type to filter, or search the subfolders too**, with what you typed lit up in the names.
+- **Look inside without opening**: text with line numbers, pictures, the contents of a folder, on servers as well.
+- **Rename many files at once**, with a number, a date or a part replaced, and the new names shown in the list before you confirm.
+- **Copy, cut, paste and undo** for files, also between machines and with the other programs of this computer; **open a console
+  here** from any folder.
 - **Choose when the vault asks for the password**: after some minutes, every time DuckTerm starts, when the computer restarts, or
   never. The key is kept by the system — DPAPI, Keychain, Secret Service — and never written in the clear; closing the vault
   by hand always takes it away.

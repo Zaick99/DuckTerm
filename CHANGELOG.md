@@ -2,7 +2,7 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.3.13] - 2026-12-28
 
 **Tunnels on open sessions, groups with their own settings, AI agents that work on the consoles of a group, and the whole
 configuration in one encrypted file.**

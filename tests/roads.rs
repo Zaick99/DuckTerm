@@ -164,20 +164,21 @@ fn two_tabs_share_one_connection() {
     };
     let first = who(&a);
     assert_eq!(first, who(&b));
-    // Ognuna sa in quale cartella sta la sua shell.
+    // Ognuna sa in quale cartella sta la sua shell. Su macOS /etc è un collegamento, e si vede il percorso vero.
+    let real = |d: &str| std::fs::canonicalize(d).unwrap().display().to_string();
     let mut n = 0;
     for (s, d) in [(&a, "/usr"), (&b, "/etc")] {
         n += 1;
         s.shared.input(format!("cd {d}; echo fatto$(({n}))\r"));
         until(s, yes, |s| screen(s).contains(&format!("fatto{n}")));
-        assert_eq!(folder(s), d);
+        assert_eq!(folder(s), real(d));
     }
     // La prima se ne va, l'altra resta.
     a.disconnect();
     until(&a, yes, |s| matches!(s.shared.status(), Status::Closed(_)));
     b.shared.input(*b"echo ancora$((1+1))\r");
     until(&b, yes, |s| screen(s).contains("ancora2"));
-    assert_eq!(folder(&b), "/etc");
+    assert_eq!(folder(&b), real("/etc"));
     let c = open(Profile { reuse: false, ..p }, vec![]);
     until(&c, yes, is_open);
     assert_ne!(first, who(&c));
@@ -219,6 +220,11 @@ fn settings_of_the_connection_are_obeyed() {
 
 #[test]
 fn windows_come_back_only_with_the_right_cookie() {
+    // Su macOS arriva con XQuartz, e senza sshd non inoltra le finestre.
+    if cfg!(target_os = "macos") && std::process::Command::new("xauth").arg("version").output().is_err() {
+        eprintln!("xauth non installato: test saltato");
+        return;
+    }
     let Some(srv) = server("x11", "X11Forwarding yes\nX11UseLocalhost yes\n") else { return };
     // Uno schermo finto: annota come gli si presenta chi apre una finestra.
     let l = TcpListener::bind("127.0.0.1:0").unwrap();

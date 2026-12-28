@@ -18,10 +18,15 @@ use crate::term::{self, Cmd, Screen, Shared, Sink, Status};
 
 mod dress;
 pub mod local;
+mod road;
 #[cfg(not(handheld))]
 pub mod serial;
 pub(crate) mod ssh;
 mod telnet;
+pub mod tunnel;
+mod x11;
+pub(crate) use ssh::expand;
+pub use ssh::{known, offered};
 
 pub struct Session {
     pub profile: Profile,
@@ -167,11 +172,25 @@ pub(crate) fn fault(e: &std::io::Error) -> String {
     }
 }
 
+/// Perché una porta di questo computer non si apre.
+pub(crate) fn busy(e: &std::io::Error) -> String {
+    use std::io::ErrorKind as K;
+    match e.kind() {
+        K::AddrInUse => tr("la usa già un altro programma").into(),
+        K::PermissionDenied => tr("sotto la 1024 serve l'amministratore").into(),
+        K::AddrNotAvailable => tr("l'indirizzo non è di questo computer").into(),
+        _ => fault(e),
+    }
+}
+
 pub(crate) async fn dial(host: &str, port: u16) -> Result<TcpStream, String> {
-    let t = std::time::Duration::from_secs(15);
+    dial_in(host, port, Duration::from_secs(15)).await
+}
+
+pub(crate) async fn dial_in(host: &str, port: u16, t: Duration) -> Result<TcpStream, String> {
     let s = tokio::time::timeout(t, TcpStream::connect((host.trim(), port)))
         .await
-        .map_err(|_| tf!("{}:{} non risponde (15 s)", host, port))?
+        .map_err(|_| tf!("{}:{} non risponde ({} s)", host, port, t.as_secs()))?
         .map_err(|e| format!("{host}:{port}: {}", fault(&e)))?;
     let _ = s.set_nodelay(true);
     Ok(s)
@@ -190,10 +209,11 @@ pub(crate) async fn closed_early(rx: &mut UnboundedReceiver<Cmd>) {
 async fn tcp(p: Profile, sink: &mut Sink, mut rx: UnboundedReceiver<Cmd>) -> Result<(), String> {
     sink.note(&tf!("Connessione a {}:{}", p.host, p.port));
     let stream = tokio::select! {
-        s = dial(&p.host, p.port) => s?,
+        s = dial_in(&p.host, p.port, Duration::from_secs(p.patience.clamp(1, 600).into())) => s?,
         _ = closed_early(&mut rx) => return Ok(()),
     };
     sink.shared.set_status(Status::Open);
+    let mut typist = Typist::new(&p.script, p.clear);
     let (mut rd, mut wr) = stream.into_split();
     let mut telnet = (p.kind == Kind::Telnet).then(|| telnet::Telnet::new(sink.shared.size()));
     let mut script = Script::new(&p.steps);
@@ -219,6 +239,11 @@ async fn tcp(p: Profile, sink: &mut Sink, mut rx: UnboundedReceiver<Cmd>) -> Res
                 reply.extend(if telnet.is_some() { telnet::escape(&say) } else { line_endings(&say) });
                 if !reply.is_empty() {
                     wr.write_all(&reply).await.map_err(|e| e.to_string())?;
+                }
+            }
+            _ = tokio::time::sleep(Duration::from_millis(60)), if typist.busy() && script.done() => {
+                if let Some(l) = typist.next(sink) {
+                    wr.write_all(&if telnet.is_some() { telnet::escape(&l) } else { line_endings(&l) }).await.map_err(|e| e.to_string())?;
                 }
             }
             c = rx.recv() => {
@@ -293,6 +318,10 @@ impl Script {
         Self { steps, tail: vec![], until: std::time::Instant::now() + Self::WAIT }
     }
 
+    pub fn done(&self) -> bool {
+        self.steps.is_empty()
+    }
+
     /// I passi iniziali senza testo da aspettare partono subito.
     pub fn start(&mut self) -> Option<Vec<u8>> {
         let mut out = vec![];
@@ -323,6 +352,92 @@ impl Script {
         let cut = self.tail.len().saturating_sub(keep);
         self.tail.drain(..cut);
         out
+    }
+}
+
+/// Lo script che parte da solo: una riga per volta, ognuna quando è tornato il prompt. Una riga
+/// mandata prima finirebbe a chi sta chiedendo qualcosa, per esempio `sudo`.
+pub(crate) struct Typist {
+    lines: std::collections::VecDeque<String>,
+    since: std::time::Instant,
+    first: bool,
+    /// Al primo prompt pulisce lo schermo.
+    wipe: bool,
+}
+
+impl Typist {
+    const WAIT: Duration = Duration::from_secs(300);
+
+    pub fn new(script: &str, wipe: bool) -> Self {
+        let lines = script.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).map(Into::into).collect();
+        Self { lines, since: std::time::Instant::now(), first: true, wipe }
+    }
+
+    pub fn busy(&self) -> bool {
+        self.wipe || !self.lines.is_empty()
+    }
+
+    pub fn next(&mut self, sink: &mut Sink) -> Option<Vec<u8>> {
+        let was = self.first;
+        let out = self.pick(&sink.line(), sink.quiet());
+        if was && !self.first && std::mem::take(&mut self.wipe) {
+            sink.lift();
+        }
+        out
+    }
+
+    fn pick(&mut self, line: &str, quiet: Duration) -> Option<Vec<u8>> {
+        if self.since.elapsed() > Self::WAIT {
+            self.lines.clear();
+            self.wipe = false;
+        }
+        let line = line.trim();
+        let asks = line.is_empty() || line.ends_with([':', '?', ']', ')']);
+        // Un prompt che non finisce come gli altri si riconosce solo dal silenzio, e solo la prima volta.
+        let ready = quiet > Duration::from_millis(250) && crate::capture::is_prompt(line) || self.first && quiet > Duration::from_secs(2) && !asks;
+        if !ready {
+            return None;
+        }
+        self.first = false;
+        self.since = std::time::Instant::now();
+        self.lines.pop_front().map(|l| (l + "\r").into_bytes())
+    }
+}
+
+/// Tiene da parte il messaggio del giorno finché arriva il prompt, e poi lascia passare solo quello.
+pub(crate) struct Hush {
+    held: Vec<u8>,
+    born: std::time::Instant,
+    last: std::time::Instant,
+}
+
+impl Hush {
+    pub fn new() -> Self {
+        let now = std::time::Instant::now();
+        Self { held: vec![], born: now, last: now }
+    }
+
+    pub fn hold(&mut self, b: &[u8]) {
+        self.held.extend_from_slice(b);
+        self.last = std::time::Instant::now();
+    }
+
+    /// `Some` quando è ora di smettere.
+    pub fn release(&self) -> Option<Vec<u8>> {
+        let at = self.held.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        let prompt = !plain(&self.held[at..]).trim().is_empty() && self.last.elapsed() > Duration::from_millis(250);
+        // Chi non mostra un prompt non deve restare con lo schermo vuoto.
+        if prompt {
+            Some(self.held[at..].to_vec())
+        } else if self.born.elapsed() > Duration::from_secs(5) || self.held.len() > 256 * 1024 {
+            Some(self.all())
+        } else {
+            None
+        }
+    }
+
+    pub fn all(&self) -> Vec<u8> {
+        self.held.clone()
     }
 }
 
@@ -477,6 +592,32 @@ mod tests {
     fn script_two_prompts_in_one_packet() {
         let mut s = Script::new(&[step("a", "1"), step("b", "2")]);
         assert_eq!(s.feed(b"xaxb"), b"1\r2\r");
+    }
+
+    #[test]
+    fn a_script_waits_for_the_prompt() {
+        let mut t = Typist::new("sudo -i\n\nuptime\n", false);
+        let ms = Duration::from_millis;
+        assert!(t.pick("root@srv:~# ", ms(50)).is_none(), "sta ancora arrivando qualcosa");
+        assert_eq!(t.pick("io@srv:~$ ", ms(300)).unwrap(), b"sudo -i\r");
+        assert!(t.pick("[sudo] password for io: ", ms(9000)).is_none());
+        assert_eq!(t.pick("root@srv:~# ", ms(300)).unwrap(), b"uptime\r");
+        assert!(!t.busy());
+        let mut t = Typist::new("ls", false);
+        assert!(t.pick("Password:", ms(9000)).is_none());
+        assert_eq!(t.pick("io ➜ casa", ms(3000)).unwrap(), b"ls\r");
+    }
+
+    #[test]
+    fn only_the_prompt_survives_the_welcome() {
+        let mut h = Hush::new();
+        h.hold(b"Welcome\r\n * News\r\n\x1b[?2004hio@srv:~$ ");
+        assert!(h.release().is_none());
+        h.last -= Duration::from_secs(1);
+        assert_eq!(h.release().unwrap(), b"\x1b[?2004hio@srv:~$ ");
+        h.hold(b"\r\n\x1b[0m");
+        h.last -= Duration::from_secs(1);
+        assert!(h.release().is_none(), "una riga vuota non è un prompt");
     }
 
     #[test]

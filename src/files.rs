@@ -27,12 +27,59 @@ use crate::tf;
 /// Quante richieste viaggiano insieme: con una alla volta la velocità la decide la distanza.
 const WINDOW: usize = 64;
 
-/// Quale cartella è quella della shell: SFTP non lo sa, il sistema sì. La shell è la figlia dello
-/// stesso `sshd` che sta su un terminale.
+/// Quale cartella è quella della shell: SFTP non lo sa, il sistema sì. La shell è figlia dello
+/// stesso `sshd`, e sta su un terminale. Con più schede sullo stesso collegamento sono più d'una:
+/// si elencano dalla più vecchia, col numero del processo.
 const WHERE: &str = "exec sh -c '\
 for f in $(grep -l \"^PPid:[[:space:]]*$PPID\\$\" /proc/[0-9]*/status 2>/dev/null); do \
-d=${f%/status}; case $(readlink $d/fd/0) in /dev/pts/*|/dev/tty*) readlink $d/cwd && exit;; esac; done; \
-for i in $(pgrep -P $PPID 2>/dev/null); do [ $i = $$ ] || lsof -a -p $i -d cwd -Fn 2>/dev/null | sed -n s/^n//p; done'";
+d=${f%/status}; case $(readlink $d/fd/0) in /dev/pts/*|/dev/tty*) echo \"${d#/proc/} $(readlink $d/cwd)\";; esac; done; \
+[ -r /proc/self/status ] || for i in $(pgrep -P $PPID 2>/dev/null); do [ $i = $$ ] || lsof -a -p $i -d cwd -Fn 2>/dev/null | sed -n \"s/^n/$i /p\"; done'";
+
+/// Le shell aperte su un collegamento, dalla più vecchia.
+#[derive(Default)]
+pub(crate) struct Shells(Mutex<(u64, Vec<u64>)>);
+
+impl Shells {
+    pub fn enter(self: &Arc<Self>) -> Shell {
+        let mut s = lock(&self.0);
+        s.0 += 1;
+        let id = s.0;
+        s.1.push(id);
+        Shell { all: self.clone(), id, pid: Default::default() }
+    }
+}
+
+pub(crate) struct Shell {
+    all: Arc<Shells>,
+    id: u64,
+    /// Il suo processo, una volta riconosciuto.
+    pid: std::sync::OnceLock<u32>,
+}
+
+impl Shell {
+    /// La sua cartella, fra quelle elencate da `WHERE`.
+    fn place(&self, text: &str) -> Option<String> {
+        let mut all: Vec<(u32, &str)> = text.lines().filter_map(|l| l.split_once(' ')).filter_map(|(p, d)| Some((p.parse().ok()?, d))).collect();
+        all.sort_by_key(|x| x.0);
+        let mine = self.pid.get().and_then(|p| all.iter().find(|x| x.0 == *p));
+        let x = mine.or_else(|| {
+            let s = lock(&self.all.0);
+            let x = all.get(s.1.iter().position(|x| *x == self.id)?)?;
+            // Una shell che sta ancora finendo sposterebbe il conto: allora non lo si dà per certo.
+            if all.len() == s.1.len() {
+                let _ = self.pid.set(x.0);
+            }
+            Some(x)
+        })?;
+        Some(x.1).filter(|d| d.starts_with('/') && !d.ends_with(" (deleted)")).map(Into::into)
+    }
+}
+
+impl Drop for Shell {
+    fn drop(&mut self) {
+        lock(&self.all.0).1.retain(|x| *x != self.id);
+    }
+}
 
 struct Sftp {
     raw: RawSftpSession,
@@ -102,11 +149,13 @@ pub struct Remote {
     sftp: tokio::sync::Mutex<Option<Arc<Sftp>>>,
     /// Di quale macchina si tratta, per ritrovarci i pezzi lasciati a metà.
     key: String,
+    /// Quale shell è, fra quelle dello stesso collegamento.
+    shell: Shell,
 }
 
 impl Remote {
-    pub(crate) fn new(h: Arc<Handle<Client>>, key: String) -> Self {
-        Self { h, sftp: Default::default(), key }
+    pub(crate) fn new(h: Arc<Handle<Client>>, key: String, shell: Shell) -> Self {
+        Self { h, sftp: Default::default(), key, shell }
     }
 
     async fn sftp(&self) -> Res<Arc<Sftp>> {
@@ -213,7 +262,7 @@ impl Remote {
             }
         }
         let text = String::from_utf8(out).ok()?;
-        text.lines().next().filter(|l| l.starts_with('/') && !l.ends_with(" (deleted)")).map(Into::into)
+        self.shell.place(&text)
     }
 }
 
@@ -331,6 +380,11 @@ impl Browser {
 
     pub fn shelf<R>(&self, f: impl FnOnce(&Shelf) -> R) -> R {
         f(&lock(&self.shelf))
+    }
+
+    /// Se quel percorso, nella cartella aperta, è una cartella.
+    pub fn is_dir(&self, path: &str) -> bool {
+        self.shelf(|s| join(&s.path, leaf(path)) == path && s.list.iter().any(|e| e.dir && e.name == leaf(path)))
     }
 
     /// Fa qualcosa e poi rilegge la cartella. `None`: quella della shell.

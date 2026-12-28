@@ -34,7 +34,7 @@ const PATIENCE: Duration = Duration::from_secs(25);
 
 /// Solo il collegamento: niente comandi all'accesso, né porte inoltrate, né password in chiaro.
 fn bare(p: &Profile) -> Profile {
-    let mut q = Profile { steps: vec![], forwards: vec![], ..p.clone() };
+    let mut q = Profile { steps: vec![], script: String::new(), forwards: vec![], x11: false, agent: false, reuse: false, stay: false, clear: false, env: String::new(), ..p.clone() };
     if q.kind != Kind::Ssh {
         (q.user, q.password) = Default::default();
     }

@@ -25,6 +25,27 @@ const LS: &str = r#"
 
 const COLOUR: &str = if cfg!(target_os = "macos") { "_duck_colour=-G" } else { "_duck_colour=--color=auto" };
 
+/// Scritti a mano trovano DuckTerm come quelli aperti dalla pagina del +: ai primi due lo si dice
+/// negli argomenti, gli altri si collegano prima, una volta (`agents::link`).
+/// Una funzione dell'utente con lo stesso nome resta la sua.
+const WIRED: [&str; 4] = ["claude", "codex", "hermes", "gemini"];
+const TIED: [&str; 2] = ["hermes", "gemini"];
+
+fn first(program: &str, link: &str) -> String {
+    if TIED.contains(&program) { link.replace('@', program) } else { String::new() }
+}
+
+/// Per le shell Unix. Lo stdin resta all'agente.
+const TIE: &str = "\"$DUCKTERM_BIN\" --agent link @ </dev/null; ";
+
+fn sh(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+fn args(program: &str) -> String {
+    crate::agents::flags(program).iter().map(|f| sh(f)).collect::<Vec<_>>().join(" ")
+}
+
 fn bash() -> String {
     let start = if cfg!(target_os = "macos") {
         // Il suo Terminale apre shell di login: è lì che si completa PATH.
@@ -32,6 +53,7 @@ fn bash() -> String {
     } else {
         "[ -r ~/.bashrc ] && . ~/.bashrc"
     };
+    let wired: String = WIRED.map(|a| format!("declare -F {a} >/dev/null || eval {}\n", sh(&format!("function {a} {{ {}command {a} {} \"$@\"; }}", first(a, TIE), args(a))))).concat();
     format!(
         r#"{start}
 {COLOUR}
@@ -39,13 +61,14 @@ fn bash() -> String {
 case "${{BASH_ALIASES[ls]}}" in *eza*|*exa*|*lsd*) ;; *) unalias ls 2>/dev/null
 eval 'function ls {{ {LS} }}' ;;
 esac
-"#
+{wired}"#
     )
 }
 
 /// Letto al posto di `~/.zshenv`: rimette a posto ZDOTDIR, così zsh continua con i file
 /// dell'utente, e si veste al primo prompt, quando quelli sono già stati letti.
 fn zsh() -> String {
+    let wired: String = WIRED.map(|a| format!("  (( $+functions[{a}] )) || functions[{a}]={}\n", sh(&format!("{}command {a} {} \"$@\"", first(a, TIE), args(a))))).concat();
     format!(
         r#"if [[ -n "$DUCKTERM_ZDOTDIR" ]]; then export ZDOTDIR="$DUCKTERM_ZDOTDIR"; else unset ZDOTDIR; fi
 unset DUCKTERM_ZDOTDIR
@@ -57,7 +80,7 @@ function _duck_dress {{
   precmd_functions=(${{precmd_functions:#_duck_dress}})
   [[ -z "$STARSHIP_SHELL" ]] && PROMPT=$'\n%{{\e[2;36m%}}%~%{{\e[0m%}}\n%F{{208}}❯%f ' && RPROMPT=
   case "${{aliases[ls]}}" in *eza*|*exa*|*lsd*) ;; *) unalias ls 2>/dev/null; functions[ls]=$functions[_duck_ls] ;; esac
-}}
+{wired}}}
 typeset -ga precmd_functions
 precmd_functions+=(_duck_dress)
 fi
@@ -115,9 +138,27 @@ pub fn dress(parts: &mut Vec<String>, env: &mut HashMap<String, String>) {
                 env.insert("ZDOTDIR".into(), dir.display().to_string());
             }
         }
-        "fish" => parts.extend(["-C".into(), FISH.into()]),
-        "cmd" => drop(env.insert("PROMPT".into(), "$_$E[2;36m$P$E[0m$_$E[38;5;208m❯$E[0m$S".into())),
-        "powershell" | "pwsh" => parts.extend(["-NoExit".into(), "-EncodedCommand".into(), encoded(POWERSHELL)]),
+        "fish" => {
+            // Dentro gli apici fish legge anche `\\`.
+            let q = |s: &str| format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"));
+            let wired: String = WIRED.map(|a| format!("functions -q {a}; or function {a}; {}command {a} {} $argv; end\n", first(a, TIE), crate::agents::flags(a).iter().map(|f| q(f)).collect::<Vec<_>>().join(" "))).concat();
+            parts.extend(["-C".into(), format!("{FISH}{wired}")]);
+        }
+        "cmd" => {
+            env.insert("PROMPT".into(), "$_$E[2;36m$P$E[0m$_$E[38;5;208m❯$E[0m$S".into());
+            // Le macro di doskey valgono solo per ciò che si scrive a mano: è quello che serve.
+            let line = |a: &str| crate::agents::flags(a).iter().map(|f| format!(" \"{f}\"")).collect::<String>();
+            if let Some(f) = write("macros.txt", WIRED.map(|a| format!("{a}={}{a}{} $*\r\n", first(a, "start \"\" /b /wait \"%DUCKTERM_BIN%\" --agent link @ $T "), line(a))).concat())
+                && parts.len() == 1
+            {
+                parts.push(format!("/k doskey /macrofile=\"{f}\""));
+            }
+        }
+        "powershell" | "pwsh" => {
+            let line = |a: &str| crate::agents::flags(a).iter().map(|f| format!(" '{}'", f.replace('\'', "''"))).collect::<String>();
+            let wired = WIRED.map(|a| format!("; if (-not (Test-Path function:{a})) {{ function global:{a} {{ {}& (Get-Command {a} -CommandType Application,ExternalScript -ErrorAction Stop | Select-Object -First 1){} @args }} }}", first(a, "& $env:DUCKTERM_BIN --agent link @ | Out-Null; "), line(a))).concat();
+            parts.extend(["-NoExit".into(), "-EncodedCommand".into(), encoded(&format!("{POWERSHELL}{wired}"))]);
+        }
         _ => {}
     }
 }

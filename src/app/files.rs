@@ -521,6 +521,7 @@ impl App {
     pub(super) fn toggle_files(&mut self, i: usize) {
         if let Some(Page::Term(t)) = self.tabs.get_mut(i).map(|t| &mut t.page) {
             t.files.open = !t.files.open;
+            t.links.open &= !t.files.open;
             // Aprirlo vuol dire «i file di dove sono adesso».
             if t.files.open
                 && let Some(b) = t.files.browser()
@@ -668,6 +669,14 @@ impl App {
             let dropped: Vec<PathBuf> = i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect();
             (over, dropped)
         });
+        if let [one] = &dropped[..]
+            && super::pack::is_ours(one)
+            && !self.locked()
+            && (self.preferring || matches!(self.dialog, Some(Dialog::Import(_))) || matches!(self.tabs.get(self.active).map(|t| &t.page), Some(Page::Start)))
+        {
+            self.dialog = Some(Dialog::Import(super::pack::Import::new(Some(one.clone()))));
+            return;
+        }
         let (dropped_none, over_none) = (dropped.is_empty(), over.is_empty());
         let (load, drop) = if !dropped.is_empty() {
             (Load::Here(dropped), true)
@@ -719,7 +728,7 @@ impl App {
             return;
         }
         if outside || at.is_none_or(|at| !screen.contains(at)) {
-            ctx.request_repaint_after(Duration::from_millis(30));
+            ctx.request_repaint_after(Duration::from_millis(8));
         }
         // Fermi su un'altra scheda la si apre, come trascinando un riquadro.
         if let Some(at) = at {
@@ -758,9 +767,11 @@ impl App {
 
     fn cargo_preview(&self, ctx: &Context, p: &Palette, at: Pos2, load: &Load, spot: Option<(Haven, Option<Rect>)>) {
         let paint = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("carico")));
+        let inside = ctx.content_rect().contains(at);
         let what = match load {
             Load::Here(f) if f.len() == 1 => f[0].file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
             // Il nome da solo non dice da quale cartella viene.
+            Load::There(_, f) if f.len() == 1 && !inside => leaf(&f[0]).to_string(),
             Load::There(_, f) if f.len() == 1 => format!("{} ({})", cut(leaf(&f[0]), 32), tail(parent(&f[0]), 28)),
             Load::Here(f) => tf!("{} elementi", f.len()),
             Load::There(_, f) => tf!("{} elementi", f.len()),
@@ -782,12 +793,55 @@ impl App {
             text = format!("{text} · {to}");
         }
         let g = paint.layout_no_wrap(text, FontId::proportional(12.5), p.label);
-        let size = g.size() + vec2(20.0, 12.0);
+        let size = g.size() + vec2(38.0, 12.0);
         let screen = ctx.content_rect();
+        let dir = self.is_folder(load);
+        let draw = move |paint: &egui::Painter, min: Pos2, p: &Palette| {
+            let r = Rect::from_min_size(min, size);
+            paint.rect(r, 4, p.solid, Stroke::new(1.0_f32, p.accent), StrokeKind::Inside);
+            paint.text(r.left_center() + vec2(16.0, 0.0), Align2::CENTER_CENTER, if dir { '\u{f07b}' } else { '\u{f15b}' }, FontId::proportional(12.5), if dir { p.accent } else { p.label_2 });
+            paint.galley(r.min + vec2(28.0, 6.0), g.clone(), p.label);
+        };
+        if !inside && self.outside_label(ctx, p, at, size, &draw) {
+            return;
+        }
         let min = pos2((at.x + 14.0).min(screen.right() - size.x).max(screen.left()), (at.y + 12.0).min(screen.bottom() - size.y).max(screen.top()));
-        let r = Rect::from_min_size(min, size);
-        paint.rect(r, 4, p.solid, Stroke::new(1.0_f32, p.accent), StrokeKind::Inside);
-        paint.galley(r.min + vec2(10.0, 6.0), g, p.label);
+        draw(&paint, min, p);
+    }
+
+    /// Fuori dalla finestra l'etichetta ne ha una sua, che segue il puntatore e non riceve clic.
+    /// Falso dove il sistema non dice dov'è il puntatore, come in Wayland.
+    fn outside_label(&self, ctx: &Context, p: &Palette, at: Pos2, size: Vec2, draw: &dyn Fn(&egui::Painter, Pos2, &Palette)) -> bool {
+        let Some(win) = ctx.input(|i| i.viewport().inner_rect) else { return false };
+        if cfg!(handheld) || ctx.embed_viewports() {
+            return false;
+        }
+        let look = egui::ViewportBuilder::default()
+            .with_title("DuckTerm")
+            .with_position(win.min + at.to_vec2() + vec2(14.0, 12.0))
+            .with_inner_size(size)
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_active(false)
+            .with_taskbar(false)
+            .with_has_shadow(false)
+            .with_always_on_top()
+            .with_mouse_passthrough(true)
+            .with_window_type(egui::X11WindowType::Dnd)
+            .with_override_redirect(true);
+        ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("carico fuori"), look, |ui, _| draw(ui.painter(), Pos2::ZERO, p));
+        true
+    }
+
+    fn is_folder(&self, load: &Load) -> bool {
+        match load {
+            Load::Here(f) => matches!(&f[..], [one] if one.is_dir()),
+            Load::There(tab, f) => {
+                let [one] = &f[..] else { return false };
+                let Some(Page::Term(t)) = self.index(*tab).map(|i| &self.tabs[i].page) else { return false };
+                t.files.browser().is_some_and(|b| b.is_dir(one))
+            }
+        }
     }
 
     fn title_of(&self, tab: u64) -> Option<String> {

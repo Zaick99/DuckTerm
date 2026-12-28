@@ -10,12 +10,14 @@ use crate::duck::{self, Palette};
 use crate::glyphs;
 use crate::motion;
 use crate::probe::{Probe, Verdict};
-use crate::model::{Auth, Forward, ForwardKind, Kind, Profile, Step};
+use crate::model::{Auth, Forward, ForwardKind, Kind, Profile, Step, Way};
 
 pub struct Form {
     pub p: Profile,
     filter: String,
     more: bool,
+    /// Quale pagina delle altre opzioni.
+    page: usize,
     /// Aprendola, tenerla nella cassaforte con le sue credenziali.
     keep: bool,
     ports: Option<Vec<(String, String)>>,
@@ -40,7 +42,7 @@ fn copy_name(name: &str, taken: &[Profile]) -> String {
 
 impl Form {
     pub fn new(p: Profile) -> Self {
-        Form { p, filter: String::new(), more: false, keep: false, ports: None, error: None, copied: None, tried: None, from: None, focus: false, open: false }
+        Form { p, filter: String::new(), more: false, page: 0, keep: false, ports: None, error: None, copied: None, tried: None, from: None, focus: false, open: false }
     }
 
     /// Una connessione già fatta come modello: stessi campi, nome nuovo.
@@ -97,6 +99,8 @@ pub struct Look<'a> {
     pub profiles: &'a [Profile],
     /// Le icone scelte per i gruppi.
     pub icons: std::collections::BTreeMap<String, String>,
+    /// Le impostazioni dei gruppi.
+    pub teams: std::collections::BTreeMap<String, crate::model::Team>,
     pub safe: &'a Safe,
     pub unlock_error: &'a Option<String>,
     /// I gruppi chiusi nell'elenco.
@@ -342,7 +346,7 @@ fn entry(ui: &mut Ui, f: &mut Form, k: &mut Look, q: &Profile) -> Option<Want> {
     want
 }
 
-fn line(ui: &mut Ui, p: &Palette, label: &str, add: impl FnOnce(&mut Ui)) {
+pub fn line(ui: &mut Ui, p: &Palette, label: &str, add: impl FnOnce(&mut Ui)) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 3.0;
         duck::caption(ui, p, label);
@@ -350,8 +354,39 @@ fn line(ui: &mut Ui, p: &Palette, label: &str, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-fn edit<'a>(s: &'a mut String, hint: &'a str) -> TextEdit<'a> {
+pub fn edit<'a>(s: &'a mut String, hint: &'a str) -> TextEdit<'a> {
     duck::field(s).hint_text(hint).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 6))
+}
+
+/// Chi entra, e con cosa. Vero se si è premuto Invio.
+pub fn access(ui: &mut Ui, p: &Palette, q: &mut Profile) -> bool {
+    let mut enter = false;
+    ui.columns(2, |c| {
+        line(&mut c[0], p, tr("Utente"), |ui| {
+            let r = ui.add(edit(&mut q.user, tr("chiesto alla connessione")));
+            enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        });
+        line(&mut c[1], p, tr("Autenticazione"), |ui| {
+            duck::combo("auth").width(ui.available_width()).selected_text(q.auth.label()).show_ui(ui, |ui| {
+                for a in Auth::ALL {
+                    duck::choice(ui, &mut q.auth, *a, a.label());
+                }
+            });
+        });
+    });
+    if matches!(q.auth, Auth::Auto | Auth::Password) {
+        line(ui, p, tr("Password"), |ui| {
+            let r = duck::secret(ui, edit(&mut q.password, tr("chiesta alla connessione")));
+            enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        });
+    }
+    if q.auth == Auth::Key {
+        line(ui, p, tr("Chiave privata: percorso del file, o il testo della chiave"), |ui| {
+            ui.add(TextEdit::multiline(&mut q.key).hint_text("~/.ssh/id_ed25519").desired_rows(2).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
+        });
+        line(ui, p, tr("Passphrase della chiave"), |ui| drop(duck::secret(ui, edit(&mut q.key_pass, tr("chiesta se serve")))));
+    }
+    enter
 }
 
 fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
@@ -413,31 +448,7 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
     }
 
     if f.p.kind == Kind::Ssh {
-        ui.columns(2, |c| {
-            line(&mut c[0], p, tr("Utente"), |ui| {
-                let r = ui.add(edit(&mut f.p.user, tr("chiesto alla connessione")));
-                enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            });
-            line(&mut c[1], p, tr("Autenticazione"), |ui| {
-                duck::combo("auth").width(ui.available_width()).selected_text(f.p.auth.label()).show_ui(ui, |ui| {
-                    for a in Auth::ALL {
-                        duck::choice(ui, &mut f.p.auth, *a, a.label());
-                    }
-                });
-            });
-        });
-        if matches!(f.p.auth, Auth::Auto | Auth::Password) {
-            line(ui, p, tr("Password"), |ui| {
-                let r = duck::secret(ui, edit(&mut f.p.password, tr("chiesta alla connessione")));
-                enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            });
-        }
-        if f.p.auth == Auth::Key {
-            line(ui, p, tr("Chiave privata: percorso del file, o il testo della chiave"), |ui| {
-                ui.add(TextEdit::multiline(&mut f.p.key).hint_text("~/.ssh/id_ed25519").desired_rows(2).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
-            });
-            line(ui, p, tr("Passphrase della chiave"), |ui| drop(duck::secret(ui, edit(&mut f.p.key_pass, tr("chiesta se serve")))));
-        }
+        enter |= access(ui, p, &mut f.p);
     }
 
     if matches!(f.p.kind, Kind::Telnet | Kind::Serial | Kind::Raw) {
@@ -474,7 +485,18 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
 
     if f.p.kind != Kind::Local {
         let turn = duck::more(ui, p, tr("Altre opzioni"), &mut f.more);
-        duck::reveal(ui, ui.scope_id().with("altre opzioni"), turn, |ui| options(ui, f, k));
+        let team = k.teams.get(&f.p.group);
+        duck::reveal(ui, ui.scope_id().with("altre opzioni"), turn, |ui| {
+            if team.is_some() {
+                let mut uses = !f.p.alone;
+                toggle(ui, p, &mut uses, None, &tf!("Usa le impostazioni del gruppo «{}»", f.p.group), tr("Dove qui non hai scelto niente, vale quello che dice il gruppo"));
+                f.p.alone = !uses;
+            }
+            let group = f.p.group.clone();
+            let base = team.filter(|_| !f.p.alone).map(|t| (group.as_str(), &t.base));
+            let jumps = k.profiles.iter().filter(|s| s.kind == Kind::Ssh).map(|s| s.name.clone()).collect();
+            options(ui, p, &mut f.p, &mut Options { page: &mut f.page, jumps, base });
+        });
     }
 
     if f.p != was {
@@ -633,64 +655,232 @@ fn serial(ui: &mut Ui, f: &mut Form, p: &Palette) {
     });
 }
 
-fn options(ui: &mut Ui, f: &mut Form, k: &Look) {
-    let p = k.p;
-    let frame = Frame::new().fill(p.bg_sidebar).corner_radius(duck::PANEL).inner_margin(Margin::symmetric(14, 12));
+/// Le opzioni di una connessione, o quelle che un gruppo dà alle sue.
+pub struct Options<'a> {
+    pub page: &'a mut usize,
+    /// Le connessioni da cui si può passare.
+    pub jumps: Vec<String>,
+    /// Il gruppo e ciò che ne arriva.
+    pub base: Option<(&'a str, &'a Profile)>,
+}
+
+/// Nome e interruttore. Acceso dal gruppo si vede acceso, e si dice da dove viene.
+fn toggle(ui: &mut Ui, p: &Palette, on: &mut bool, from: Option<&str>, name: &str, note: &str) {
+    let given = from.filter(|_| !*on);
+    ui.horizontal_top(|ui| {
+        let room = ui.available_width() - 48.0;
+        ui.allocate_ui(vec2(room, 0.0), |ui| {
+            ui.vertical(|ui| {
+                ui.set_width(room);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(name);
+                match given {
+                    Some(g) => drop(duck::caption(ui, p, &tf!("dal gruppo «{}»", g))),
+                    None if note.is_empty() => {}
+                    None => drop(duck::caption(ui, p, note)),
+                }
+            })
+        });
+        ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
+            if ui.add_enabled_ui(given.is_none(), |ui| duck::switch(ui, p, *on || given.is_some(), 18.0, name)).inner.clicked() {
+                *on = !*on;
+            }
+        });
+    });
+}
+
+fn number(ui: &mut Ui, name: &str, n: &mut u32, range: std::ops::RangeInclusive<u32>, unit: &str) {
+    ui.horizontal(|ui| {
+        ui.label(name);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| drop(ui.add(DragValue::new(n).range(range).suffix(unit))));
+    });
+}
+
+pub fn options(ui: &mut Ui, p: &Palette, q: &mut Profile, o: &mut Options) {
+    let frame = Frame::new().fill(p.bg_sidebar).stroke(egui::Stroke::new(1.0_f32, p.separator)).corner_radius(duck::PANEL).inner_margin(Margin::symmetric(14, 12));
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
-        let q = &mut f.p;
-        if q.kind == Kind::Ssh {
-            line(ui, p, tr("Passa da (connessione salvata o utente@host:porta)"), |ui| {
-                ui.horizontal(|ui| {
-                    let room = ui.available_width() - 100.0;
-                    ui.add_sized([room, 28.0], edit(&mut q.jump, tr("collegamento diretto")));
-                    duck::combo("salti").width(72.0).selected_text(tr("scegli")).show_ui(ui, |ui| {
-                        for s in k.profiles.iter().filter(|s| s.kind == Kind::Ssh && s.name != q.name) {
-                            if duck::option(ui, q.jump == s.name, &s.name).clicked() {
-                                q.jump = s.name.clone();
-                            }
+        if q.kind != Kind::Ssh {
+            toggle(ui, p, &mut q.backspace_h, None, tr("Backspace invia Ctrl+H"), "");
+            if matches!(q.kind, Kind::Telnet | Kind::Raw) {
+                toggle(ui, p, &mut q.clear, None, tr("Pulisci lo schermo dopo l'accesso"), "");
+            }
+            return login(ui, p, q);
+        }
+        let labels = [tr("Strada"), tr("Sessione"), tr("Login"), tr("Algoritmi"), tr("Tunnel")];
+        duck::pills(ui, p, &labels, o.page);
+        ui.add_space(4.0);
+        // Una alla volta, ognuna alta quanto le serve.
+        let page = *o.page;
+        ui.push_id(("pagina", page), |ui| match page {
+            0 => road(ui, p, q, o),
+            1 => session(ui, p, q, o),
+            2 => login(ui, p, q),
+            3 => algorithms(ui, p, q),
+            _ => forwards(ui, p, &mut q.forwards),
+        });
+    });
+}
+
+fn road(ui: &mut Ui, p: &Palette, q: &mut Profile, o: &Options) {
+    let way = q.way();
+    let mut i = Way::ALL.iter().position(|w| *w == way).unwrap_or(0);
+    let names = [tr("Diretta"), tr("Salto"), tr("Comando"), "SOCKS5", "HTTP"];
+    let items: Vec<(String, &str)> = names.iter().zip(Way::ALL).map(|(n, w)| (n.to_string(), w.label())).collect();
+    duck::segments(ui, p, &items, &mut i);
+    if Way::ALL[i] != way {
+        q.way = Way::ALL[i];
+        // Con un salto scritto la strada sarebbe ancora quella.
+        if q.way != Way::Jump {
+            q.jump.clear();
+        }
+        if matches!(q.way, Way::Socks | Way::Http) && q.proxy.port == 0 {
+            q.proxy.port = if q.way == Way::Socks { 1080 } else { 3128 };
+        }
+    }
+    match q.way() {
+        Way::Direct => {
+            if let Some((g, b)) = o.base.filter(|b| b.1.way() != Way::Direct) {
+                duck::caption(ui, p, &tf!("Passa da dove passa il gruppo «{}»: {}", g, b.way().label()));
+            }
+        }
+        Way::Jump => line(ui, p, tr("Passa da (connessione salvata o utente@host:porta)"), |ui| {
+            ui.horizontal(|ui| {
+                let room = ui.available_width() - 100.0;
+                ui.add_sized([room, 28.0], edit(&mut q.jump, tr("bastion, oppure io@bastion:22")));
+                duck::combo("salti").width(72.0).selected_text(tr("scegli")).show_ui(ui, |ui| {
+                    for s in o.jumps.iter().filter(|s| **s != q.name) {
+                        if duck::option(ui, q.jump == *s, s).clicked() {
+                            q.jump.clone_from(s);
                         }
-                    });
+                    }
                 });
             });
-            ui.checkbox(&mut q.pq_only, tr("Pretendi lo scambio di chiavi post-quantum"))
-                .on_hover_text(tr("Senza, DuckTerm lo propone comunque per primo ma accetta anche quelli classici."));
-            ui.add_enabled_ui(!q.pq_only, |ui| {
-                ui.checkbox(&mut q.legacy, tr("Algoritmi obsoleti, per apparati vecchi"))
-                    .on_hover_text(tr("Aggiunge SHA-1, CBC e 3DES. Solo su reti di cui ti fidi."));
-            });
-            ui.checkbox(&mut q.agent, tr("Presta l'agente SSH al server"))
-                .on_hover_text(tr("Da lì puoi collegarti ad altre macchine con le chiavi di questo computer. Chi amministra quel server può usarle finché sei collegato: solo dove ti fidi."));
-            ui.horizontal(|ui| {
-                ui.label(tr("Segnale di vita ogni"));
-                ui.add(DragValue::new(&mut q.keepalive).range(0..=3600).suffix(" s"));
-                duck::caption(ui, p, tr("0 lo spegne"));
-            });
-            forwards(ui, p, &mut q.forwards);
+        }),
+        Way::Command => {
+            line(ui, p, tr("Comando che porta al server"), |ui| drop(ui.add(edit(&mut q.proxy.command, "cloudflared access ssh --hostname %h").font(egui::TextStyle::Monospace))));
+            duck::caption(ui, p, tr("%h è l'host, %p la porta, %r l'utente. Gira su questo computer, con i tuoi permessi."));
         }
-        ui.checkbox(&mut q.backspace_h, tr("Backspace invia Ctrl+H"));
-        steps(ui, p, &mut q.steps);
+        Way::Socks | Way::Http => {
+            ui.horizontal_top(|ui| {
+                let room = ui.available_width();
+                ui.allocate_ui(vec2(room - 94.0, 0.0), |ui| line(ui, p, tr("Proxy"), |ui| drop(ui.add(edit(&mut q.proxy.host, "proxy.lan")))));
+                line(ui, p, tr("Porta"), |ui| drop(ui.add_sized([86.0, 28.0], DragValue::new(&mut q.proxy.port).range(0..=65535).speed(0.1))));
+            });
+            ui.columns(2, |c| {
+                line(&mut c[0], p, tr("Utente"), |ui| drop(ui.add(edit(&mut q.proxy.user, tr("facoltativo")))));
+                line(&mut c[1], p, tr("Password"), |ui| drop(duck::secret(ui, edit(&mut q.proxy.password, tr("facoltativa")))));
+            });
+        }
+    }
+    ui.separator();
+    number(ui, tr("Attesa massima perché il server risponda"), &mut q.patience, 1..=600, " s");
+    number(ui, tr("Segnale di vita ogni (0 lo spegne)"), &mut q.keepalive, 0..=3600, " s");
+    number(ui, tr("Segnali senza risposta prima di chiudere"), &mut q.keepalive_max, 1..=100, "");
+}
+
+fn session(ui: &mut Ui, p: &Palette, q: &mut Profile, o: &Options) {
+    let from = |f: fn(&Profile) -> bool| o.base.filter(|b| f(b.1)).map(|b| b.0);
+    toggle(ui, p, &mut q.clear, from(|b| b.clear), tr("Pulisci lo schermo dopo l'accesso"), "");
+    toggle(ui, p, &mut q.quiet, from(|b| b.quiet), tr("Salta il messaggio di benvenuto"), tr("Avvisi e messaggio del giorno: si vede solo il prompt"));
+    toggle(ui, p, &mut q.reuse, from(|b| b.reuse), tr("Un solo collegamento per più schede"), tr("La seconda scheda si apre subito, senza un altro accesso"));
+    toggle(ui, p, &mut q.stay, from(|b| b.stay), tr("Riparti dall'ultima cartella"), "");
+    toggle(ui, p, &mut q.x11, from(|b| b.x11), tr("Finestre X11 su questo computer"), tr("Serve un server X acceso: XQuartz su macOS, VcXsrv su Windows. Solo dove ti fidi."));
+    toggle(ui, p, &mut q.agent, from(|b| b.agent), tr("Presta l'agente SSH al server"), tr("Da lì puoi collegarti ad altre macchine con le chiavi di questo computer. Chi amministra quel server può usarle finché sei collegato: solo dove ti fidi."));
+    toggle(ui, p, &mut q.backspace_h, None, tr("Backspace invia Ctrl+H"), "");
+    ui.separator();
+    line(ui, p, tr("Nome del terminale"), |ui| drop(ui.add(edit(&mut q.term, "xterm-256color"))));
+    line(ui, p, tr("Variabili d'ambiente, una per riga: il server deve accettarle"), |ui| {
+        ui.add(TextEdit::multiline(&mut q.env).hint_text("LANG=it_IT.UTF-8").desired_rows(2).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
     });
+}
+
+fn login(ui: &mut Ui, p: &Palette, q: &mut Profile) {
+    line(ui, p, tr("Script all'accesso: ogni riga parte quando torna il prompt"), |ui| {
+        ui.add(TextEdit::multiline(&mut q.script).hint_text("sudo -i\ncd /var/log").desired_rows(4).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
+    });
+    steps(ui, p, &mut q.steps);
+}
+
+/// Buoni solo per apparati che non sanno fare di meglio.
+fn weak(n: &str) -> bool {
+    n.contains("cbc") || n.contains("sha1") || matches!(n, "ssh-rsa" | "ssh-dss")
+}
+
+fn algorithms(ui: &mut Ui, p: &Palette, q: &mut Profile) {
+    toggle(ui, p, &mut q.pq_only, None, tr("Pretendi lo scambio di chiavi post-quantum"), tr("Senza, DuckTerm lo propone comunque per primo ma accetta anche quelli classici."));
+    if !q.pq_only {
+        toggle(ui, p, &mut q.legacy, None, tr("Algoritmi obsoleti, per apparati vecchi"), tr("Aggiunge SHA-1, CBC e 3DES. Solo su reti di cui ti fidi."));
+    }
+    ui.separator();
+    let (all, now) = (crate::session::known(), crate::session::offered(q));
+    let usual = crate::session::offered(&Profile { algs: Default::default(), ..q.clone() });
+    let strict = q.pq_only;
+    let a = &mut q.algs;
+    let rows = [
+        (tr("Scambio di chiavi"), all.kex, now.kex, usual.kex, &mut a.kex),
+        (tr("Cifrari"), all.cipher, now.cipher, usual.cipher, &mut a.cipher),
+        (tr("Controllo di integrità"), all.mac, now.mac, usual.mac, &mut a.mac),
+        (tr("Chiave del server"), all.key, now.key, usual.key, &mut a.key),
+        (tr("Compressione"), all.zip, now.zip, usual.zip, &mut a.zip),
+    ];
+    for (k, (title, all, now, usual, mine)) in rows.into_iter().enumerate() {
+        ui.horizontal(|ui| {
+            duck::caption(ui, p, title);
+            if !mine.is_empty() && duck::small(ui, tr("Come sceglie DuckTerm")).clicked() {
+                mine.clear();
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
+            for n in all.iter().filter(|n| k != 0 || !strict || now.contains(n) || usual.contains(n)) {
+                let on = now.contains(n);
+                let short = n.split('@').next().unwrap_or(n);
+                let short = if all.iter().filter(|x| x.split('@').next() == Some(short)).count() > 1 { n } else { short };
+                let c = if on { p.accent_text } else { p.label_3 };
+                let b = egui::Button::new(RichText::new(short).monospace().size(10.5).color(c)).fill(if on { p.accent_soft } else { egui::Color32::TRANSPARENT }).stroke(egui::Stroke::new(1.0_f32, if on { p.accent } else { p.border })).corner_radius(duck::CONTROL);
+                let mut r = ui.add(b);
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, n));
+                if weak(n) {
+                    r = r.on_hover_text(tr("Debole: solo per apparati vecchi"));
+                }
+                if r.clicked() {
+                    let mut v: Vec<String> = all.iter().filter(|x| now.contains(x) != (*x == n)).cloned().collect();
+                    // Tolto l'ultimo non resterebbe niente da proporre: si torna alla scelta solita.
+                    if v.len() == usual.len() && v.iter().all(|x| usual.contains(x)) {
+                        v.clear();
+                    }
+                    *mine = v;
+                }
+            }
+        });
+    }
+}
+
+pub fn kind_name(k: ForwardKind) -> &'static str {
+    match k {
+        ForwardKind::Local => tr("Locale"),
+        ForwardKind::Remote => tr("Remoto"),
+        ForwardKind::Dynamic => "SOCKS5",
+    }
 }
 
 fn forwards(ui: &mut Ui, p: &Palette, list: &mut Vec<Forward>) {
     ui.horizontal(|ui| {
-        ui.label(tr("Porte inoltrate"));
+        ui.label(tr("Tunnel che si aprono con la connessione"));
         if duck::small(ui, tr("Aggiungi")).clicked() {
             list.push(Forward::default());
         }
     });
+    if list.is_empty() {
+        duck::caption(ui, p, tr("Nessuno. Si possono aprire anche a sessione avviata, dal tasto destro sulla scheda."));
+    }
     let mut gone = None;
     for (i, f) in list.iter_mut().enumerate() {
         ui.horizontal_wrapped(|ui| {
-            let name = |k| match k {
-                ForwardKind::Local => tr("Locale"),
-                ForwardKind::Remote => tr("Remota"),
-                ForwardKind::Dynamic => "SOCKS5",
-            };
-            duck::combo(("inoltro", i)).width(70.0).selected_text(name(f.kind)).show_ui(ui, |ui| {
+            duck::combo(("inoltro", i)).width(70.0).selected_text(kind_name(f.kind)).show_ui(ui, |ui| {
                 for k in [ForwardKind::Local, ForwardKind::Remote, ForwardKind::Dynamic] {
-                    duck::choice(ui, &mut f.kind, k, name(k));
+                    duck::choice(ui, &mut f.kind, k, kind_name(k));
                 }
             });
             ui.add(duck::field(&mut f.bind).desired_width(82.0));
@@ -715,7 +905,7 @@ fn forwards(ui: &mut Ui, p: &Palette, list: &mut Vec<Forward>) {
 
 fn steps(ui: &mut Ui, p: &Palette, list: &mut Vec<Step>) {
     ui.horizontal(|ui| {
-        ui.label(tr("Comandi all'accesso"));
+        ui.label(tr("Attendi un testo, poi scrivi"));
         if duck::small(ui, tr("Aggiungi")).clicked() {
             list.push(Step::default());
         }

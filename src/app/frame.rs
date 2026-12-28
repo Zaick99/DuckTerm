@@ -126,6 +126,19 @@ fn hit(r: egui::Rect, at: egui::Pos2) -> Option<ResizeDirection> {
     })
 }
 
+/// In un gesto veloce la pressione e i primi movimenti arrivano insieme, e si prenderebbe ciò che sta
+/// dove il puntatore è già arrivato. I movimenti aspettano il fotogramma dopo; vero se ce ne sono.
+pub fn one_grab(late: &mut Vec<Event>, events: &mut Vec<Event>) -> bool {
+    if !late.is_empty() {
+        late.append(events);
+        std::mem::swap(late, events);
+    }
+    let Some((i, from)) = events.iter().enumerate().find_map(|(i, e)| if let Event::PointerButton { pos, pressed: true, .. } = e { Some((i, *pos)) } else { None }) else { return false };
+    let Some(k) = events[i..].iter().position(|e| matches!(e, Event::PointerMoved(at) if at.distance(from) > 1.0)) else { return false };
+    *late = events.split_off(i + k);
+    true
+}
+
 /// Un clic sul bordo ridimensiona e non arriva a ciò che c'è sotto.
 pub fn grab_edges(ctx: &Context, raw: &mut egui::RawInput) {
     let mut dir = None;
@@ -295,6 +308,21 @@ mod mac {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quick_grab_takes_two_frames() {
+        let to = |x: f32| Event::PointerMoved(egui::pos2(x, 0.0));
+        let press = |pressed| Event::PointerButton { pos: egui::pos2(5.0, 0.0), button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let (mut late, mut now) = (vec![], vec![to(5.0), press(true), to(40.0), to(80.0)]);
+        assert!(one_grab(&mut late, &mut now));
+        assert_eq!((now, late.len()), (vec![to(5.0), press(true)], 2));
+        let mut next = vec![to(90.0)];
+        assert!(!one_grab(&mut late, &mut next));
+        assert_eq!(next, [to(40.0), to(80.0), to(90.0)]);
+        // Un clic resta un clic.
+        let mut click = vec![to(5.0), press(true), press(false)];
+        assert!(!one_grab(&mut late, &mut click) && click.len() == 3 && late.is_empty());
+    }
     use egui::{Rect, pos2};
 
     #[test]

@@ -1,3 +1,108 @@
+Sistemi
+Systems
+Sistemas
+Systèmes
+Systeme
+Sistemas
+
+Rete
+Network
+Red
+Réseau
+Netzwerk
+Rede
+
+VPN e accesso remoto
+VPN and remote access
+VPN y acceso remoto
+VPN et accès distant
+VPN und Fernzugriff
+VPN e acesso remoto
+
+Monitoraggio
+Monitoring
+Monitorización
+Supervision
+Überwachung
+Monitoramento
+
+Sicurezza e identità
+Security and identity
+Seguridad e identidad
+Sécurité et identité
+Sicherheit und Identität
+Segurança e identidade
+
+Virtualizzazione e cloud
+Virtualization and cloud
+Virtualización y nube
+Virtualisation et cloud
+Virtualisierung und Cloud
+Virtualização e nuvem
+
+Archiviazione e backup
+Storage and backup
+Almacenamiento y copias
+Stockage et sauvegarde
+Speicher und Backup
+Armazenamento e backup
+
+Automazione e sviluppo
+Automation and development
+Automatización y desarrollo
+Automatisation et développement
+Automatisierung und Entwicklung
+Automação e desenvolvimento
+
+Azienda
+Business
+Empresa
+Entreprise
+Unternehmen
+Empresa
+
+Casa e dispositivi
+Home and devices
+Casa y dispositivos
+Maison et appareils
+Haus und Geräte
+Casa e dispositivos
+
+Generiche
+Generic
+Genéricos
+Génériques
+Allgemein
+Genéricos
+
+Intelligenza artificiale
+Artificial intelligence
+Inteligencia artificial
+Intelligence artificielle
+Künstliche Intelligenz
+Inteligência artificial
+
+Server di gioco
+Game servers
+Servidores de juegos
+Serveurs de jeux
+Spieleserver
+Servidores de jogos
+
+Media e download
+Media and downloads
+Multimedia y descargas
+Médias et téléchargements
+Medien und Downloads
+Mídia e downloads
+
+Linguaggi e framework
+Languages and frameworks
+Lenguajes y frameworks
+Langages et frameworks
+Sprachen und Frameworks
+Linguagens e frameworks
+
 Preferenze non salvate
 Preferences not saved
 Preferencias no guardadas
@@ -1482,13 +1587,6 @@ Passer par (connexion enregistrée ou utilisateur@hôte:port)
 Über (gespeicherte Verbindung oder Benutzer@Host:Port)
 Passar por (conexão salva ou usuário@host:porta)
 
-collegamento diretto
-direct connection
-conexión directa
-connexion directe
-direkte Verbindung
-conexão direta
-
 Pretendi lo scambio di chiavi post-quantum
 Require the post-quantum key exchange
 Exigir el intercambio de claves poscuántico
@@ -1517,33 +1615,12 @@ Ajoute SHA-1, CBC et 3DES. Seulement sur des réseaux de confiance.
 Fügt SHA-1, CBC und 3DES hinzu. Nur in Netzen, denen du vertraust.
 Adiciona SHA-1, CBC e 3DES. Só em redes em que você confia.
 
-Segnale di vita ogni
-Keep-alive every
-Señal de vida cada
-Signal de vie toutes les
-Lebenszeichen alle
-Sinal de vida a cada
-
-0 lo spegne
-0 turns it off
-0 lo apaga
-0 le désactive
-0 schaltet es aus
-0 desliga
-
 Backspace invia Ctrl+H
 Backspace sends Ctrl+H
 Retroceso envía Ctrl+H
 Retour arrière envoie Ctrl+H
 Rücktaste sendet Strg+H
 Backspace envia Ctrl+H
-
-Porte inoltrate
-Forwarded ports
-Puertos reenviados
-Ports redirigés
-Weitergeleitete Ports
-Portas encaminhadas
 
 Locale
 Local
@@ -1552,7 +1629,7 @@ Local
 Lokal
 Local
 
-Remota
+Remoto
 Remote
 Remoto
 Distant
@@ -1573,12 +1650,12 @@ Ouvert aussi aux autres ordinateurs du réseau.
 Auch für andere Computer im Netz offen.
 Aberta também aos outros computadores da rede.
 
-Comandi all'accesso
-Commands at login
-Comandos al entrar
-Commandes à la connexion
-Befehle bei der Anmeldung
-Comandos ao entrar
+Attendi un testo, poi scrivi
+Wait for a text, then type
+Esperar un texto y escribir
+Attendre un texte, puis écrire
+Auf Text warten, dann schreiben
+Esperar um texto e escrever
 
 Aspetta il primo testo, poi invia il secondo. Senza testo da aspettare parte subito.
 Waits for the first text, then sends the second. With nothing to wait for, it goes at once.
@@ -2007,13 +2084,6 @@ Connexion fermée
 Verbindung geschlossen
 Conexão fechada
 
-{}:{} non risponde (15 s)
-{}:{} does not answer (15 s)
-{}:{} no responde (15 s)
-{}:{} ne répond pas (15 s)
-{}:{} antwortet nicht (15 s)
-{}:{} não responde (15 s)
-
 Connessione a {}:{}
 Connecting to {}:{}
 Conectando con {}:{}
@@ -2111,13 +2181,6 @@ Clave del host no aceptada
 Clé de l'hôte non acceptée
 Host-Schlüssel nicht akzeptiert
 Chave do host não aceita
-
-Inoltro remoto: {}:{} → {}:{}
-Remote forward: {}:{} → {}:{}
-Reenvío remoto: {}:{} → {}:{}
-Redirection distante : {}:{} → {}:{}
-Entfernte Weiterleitung: {}:{} → {}:{}
-Encaminhamento remoto: {}:{} → {}:{}
 
 Il server ha rifiutato l'inoltro remoto della porta {}
 The server refused the remote forward of port {}
@@ -2259,20 +2322,6 @@ Port {}:{} non disponible : {}
 Port {}:{} nicht verfügbar: {}
 Porta {}:{} não disponível: {}
 
-proxy SOCKS5
-SOCKS5 proxy
-proxy SOCKS5
-proxy SOCKS5
-SOCKS5-Proxy
-proxy SOCKS5
-
-Inoltro: {}:{} → {}
-Forward: {}:{} → {}
-Reenvío: {}:{} → {}
-Redirection : {}:{} → {}
-Weiterleitung: {}:{} → {}
-Encaminhamento: {}:{} → {}
-
 Terminato con codice {}
 Ended with code {}
 Terminado con código {}
@@ -2392,62 +2441,6 @@ Le coffre existe déjà
 Der Tresor existiert bereits
 O cofre já existe
 
-Sistemi
-Systems
-Sistemas
-Systèmes
-Systeme
-Sistemas
-
-Rete
-Network
-Red
-Réseau
-Netzwerk
-Rede
-
-VPN e accesso remoto
-VPN and remote access
-VPN y acceso remoto
-VPN et accès distant
-VPN und Fernzugriff
-VPN e acesso remoto
-
-Monitoraggio
-Monitoring
-Monitorización
-Supervision
-Überwachung
-Monitoramento
-
-Sicurezza e identità
-Security and identity
-Seguridad e identidad
-Sécurité et identité
-Sicherheit und Identität
-Segurança e identidade
-
-Virtualizzazione e cloud
-Virtualization and cloud
-Virtualización y nube
-Virtualisation et cloud
-Virtualisierung und Cloud
-Virtualização e nuvem
-
-Archiviazione e backup
-Storage and backup
-Almacenamiento y copias
-Stockage et sauvegarde
-Speicher und Backup
-Armazenamento e backup
-
-Automazione e sviluppo
-Automation and development
-Automatización y desarrollo
-Automatisation et développement
-Automatisierung und Entwicklung
-Automação e desenvolvimento
-
 Web
 Web
 Web
@@ -2461,27 +2454,6 @@ Datos
 Données
 Daten
 Dados
-
-Azienda
-Business
-Empresa
-Entreprise
-Unternehmen
-Empresa
-
-Casa e dispositivi
-Home and devices
-Casa y dispositivos
-Maison et appareils
-Haus und Geräte
-Casa e dispositivos
-
-Generiche
-Generic
-Genéricos
-Génériques
-Allgemein
-Genéricos
 
 Password
 Password
@@ -2672,13 +2644,6 @@ Ajouter pour l'instant
 Nur vorübergehend hinzufügen
 Adicionar só por enquanto
 
-Aperte {} · chiuse {}
-Open {} · closed {}
-Abiertas {} · cerradas {}
-Ouvertes {} · fermées {}
-Offen {} · geschlossen {}
-Abertas {} · fechadas {}
-
 Sessioni aperte
 Open sessions
 Sesiones abiertas
@@ -2776,13 +2741,6 @@ Funciona: acceso correcto en {} ms, intercambio {}
 Fonctionne : accès réussi en {} ms, échange {}
 Funktioniert: Anmeldung in {} ms, Schlüsselaustausch {}
 Funciona: acesso com sucesso em {} ms, troca {}
-
-Intelligenza artificiale
-Artificial intelligence
-Inteligencia artificial
-Intelligence artificielle
-Künstliche Intelligenz
-Inteligência artificial
 
 Le connessioni sono cifrate. Scrivi la password per aprirle.
 The connections are encrypted. Type the password to open them.
@@ -3420,20 +3378,6 @@ En este teléfono
 Sur ce téléphone
 Auf diesem Telefon
 Neste telefone
-
-Server di gioco
-Game servers
-Servidores de juegos
-Serveurs de jeux
-Spieleserver
-Servidores de jogos
-
-Media e download
-Media and downloads
-Multimedia y descargas
-Médias et téléchargements
-Medien und Downloads
-Mídia e downloads
 
 Gruppo {}
 Group {}
@@ -4142,13 +4086,6 @@ Ferme le journal
 Schließt das Protokoll
 Fecha o registo
 
-Linguaggi e framework
-Languages and frameworks
-Lenguajes y frameworks
-Langages et frameworks
-Sprachen und Frameworks
-Linguagens e frameworks
-
 Windows non dice qual è la cartella dei programmi
 Windows does not say which is the programs folder
 Windows no indica cuál es la carpeta de programas
@@ -4316,3 +4253,1151 @@ Reintentar
 Réessayer
 Erneut versuchen
 Tentar de novo
+
+Chiudi i tunnel
+Close tunnels
+Cerrar los túneles
+Fermer les tunnels
+Tunnel schließen
+Fechar os túneis
+
+Tunnel
+Tunnels
+Túneles
+Tunnels
+Tunnel
+Túneis
+
+Togli il permesso all'agente
+Revoke the agent's access
+Quitar el permiso al agente
+Retirer l'accès à l'agent
+Agenten die Erlaubnis entziehen
+Retirar a permissão ao agente
+
+\nAgente: {}
+\nAgent: {}
+\nAgente: {}
+\nAgent : {}
+\nAgent: {}
+\nAgente: {}
+
+ha il permesso
+has access
+tiene permiso
+a l'autorisation
+hat die Erlaubnis
+tem permissão
+
+Eliminare il gruppo «{}»?
+Delete the group “{}”?
+¿Eliminar el grupo «{}»?
+Supprimer le groupe « {} » ?
+Gruppe „{}“ löschen?
+Eliminar o grupo «{}»?
+
+Le sue connessioni restano salvate, senza gruppo. Spariscono le impostazioni del gruppo.
+Its connections stay saved, without a group. The group settings are removed.
+Sus conexiones siguen guardadas, sin grupo. Desaparecen los ajustes del grupo.
+Ses connexions restent enregistrées, sans groupe. Les réglages du groupe disparaissent.
+Die Verbindungen bleiben gespeichert, ohne Gruppe. Die Einstellungen der Gruppe verschwinden.
+As conexões continuam salvas, sem grupo. As configurações do grupo desaparecem.
+
+Chiavi degli agenti
+Agent keys
+Claves de los agentes
+Clés des agents
+Schlüssel der Agenten
+Chaves dos agentes
+
+Stanno nella cassaforte, e arrivano solo agli agenti aperti dalla pagina del +. Vuote: l'agente usa l'accesso che ha già.
+They live in the vault and reach only agents opened from the + page. Empty: the agent uses the login it already has.
+Están en la bóveda y solo llegan a los agentes abiertos desde la página del +. Vacías: el agente usa el acceso que ya tiene.
+Elles restent dans le coffre et n'arrivent qu'aux agents ouverts depuis la page du +. Vides : l'agent utilise l'accès qu'il a déjà.
+Sie liegen im Tresor und gehen nur an Agenten, die über die Seite des + geöffnet werden. Leer: Der Agent nutzt seine vorhandene Anmeldung.
+Ficam no cofre e só chegam aos agentes abertos na página do +. Vazias: o agente usa o acesso que já tem.
+
+Altre variabili, una per riga: NOME=valore
+Other variables, one per line: NAME=value
+Otras variables, una por línea: NOMBRE=valor
+Autres variables, une par ligne : NOM=valeur
+Weitere Variablen, eine pro Zeile: NAME=Wert
+Outras variáveis, uma por linha: NOME=valor
+
+Diretta
+Direct
+Directa
+Directe
+Direkt
+Direta
+
+Host di salto
+Jump host
+Host de salto
+Hôte de rebond
+Sprunghost
+Host de salto
+
+Comando proxy
+Proxy command
+Comando proxy
+Commande proxy
+Proxy-Befehl
+Comando de proxy
+
+Proxy SOCKS5
+SOCKS5 proxy
+Proxy SOCKS5
+Proxy SOCKS5
+SOCKS5-Proxy
+Proxy SOCKS5
+
+Proxy HTTP
+HTTP proxy
+Proxy HTTP
+Proxy HTTP
+HTTP-Proxy
+Proxy HTTP
+
+Chiedi la prima volta
+Ask the first time
+Preguntar la primera vez
+Demander la première fois
+Beim ersten Mal fragen
+Perguntar na primeira vez
+
+Solo lettura
+Read only
+Solo lectura
+Lecture seule
+Nur lesen
+Só leitura
+
+Possono eseguire
+Can run commands
+Pueden ejecutar
+Peuvent exécuter
+Dürfen ausführen
+Podem executar
+
+Scegli l'host di salto
+Choose the jump host
+Elige el host de salto
+Choisissez l'hôte de rebond
+Sprunghost wählen
+Escolha o host de salto
+
+Scrivi il comando proxy
+Enter the proxy command
+Escribe el comando proxy
+Saisissez la commande proxy
+Proxy-Befehl eingeben
+Escreva o comando de proxy
+
+Scrivi l'indirizzo e la porta del proxy
+Enter the proxy address and port
+Escribe la dirección y el puerto del proxy
+Saisissez l'adresse et le port du proxy
+Adresse und Port des Proxys eingeben
+Escreva o endereço e a porta do proxy
+
+{} s fa
+{} s ago
+hace {} s
+il y a {} s
+vor {} s
+há {} s
+
+{} min fa
+{} min ago
+hace {} min
+il y a {} min
+vor {} min
+há {} min
+
+Un programma in questa scheda chiede di usare le connessioni del gruppo «{}»: {}.\n\nPotrà leggerne gli schermi ed eseguire comandi con i tuoi permessi, finché la scheda resta nel gruppo. La shell comune resta solo tua.
+A program in this tab asks to use the connections of the group “{}”: {}.\n\nIt will be able to read their screens and run commands with your permissions, as long as the tab stays in the group. The common shell stays yours alone.
+Un programa de esta pestaña pide usar las conexiones del grupo «{}»: {}.\n\nPodrá leer sus pantallas y ejecutar comandos con tus permisos, mientras la pestaña siga en el grupo. La shell común sigue siendo solo tuya.
+Un programme de cet onglet demande à utiliser les connexions du groupe « {} » : {}.\n\nIl pourra lire leurs écrans et exécuter des commandes avec vos droits, tant que l'onglet reste dans le groupe. Le shell commun reste à vous seul.
+Ein Programm in diesem Tab möchte die Verbindungen der Gruppe „{}“ nutzen: {}.\n\nEs kann ihre Bildschirme lesen und Befehle mit deinen Rechten ausführen, solange der Tab in der Gruppe bleibt. Die gemeinsame Shell bleibt nur deine.
+Um programa nesta aba pede para usar as conexões do grupo «{}»: {}.\n\nPoderá ler as telas e executar comandos com as suas permissões, enquanto a aba ficar no grupo. A shell comum continua só sua.
+
+Un agente vuole usare il gruppo
+An agent wants to use the group
+Un agente quiere usar el grupo
+Un agent veut utiliser le groupe
+Ein Agent möchte die Gruppe nutzen
+Um agente quer usar o grupo
+
+Consenti
+Allow
+Permitir
+Autoriser
+Erlauben
+Permitir
+
+agente
+agent
+agente
+agent
+Agent
+agente
+
+agente {}
+agent {}
+agente {}
+agent {}
+Agent {}
+agente {}
+
+L'agente chiede conferma
+The agent asks for confirmation
+El agente pide confirmación
+L'agent demande confirmation
+Der Agent bittet um Bestätigung
+O agente pede confirmação
+
+Vuole eseguire su {}:\n\n{}
+It wants to run on {}:\n\n{}
+Quiere ejecutar en {}:\n\n{}
+Il veut exécuter sur {} :\n\n{}
+Er möchte auf {} ausführen:\n\n{}
+Quer executar em {}:\n\n{}
+
+Usa le impostazioni del gruppo «{}»
+Use the settings of the group “{}”
+Usar los ajustes del grupo «{}»
+Utiliser les réglages du groupe « {} »
+Einstellungen der Gruppe „{}“ nutzen
+Usar as configurações do grupo «{}»
+
+Dove qui non hai scelto niente, vale quello che dice il gruppo
+Where you chose nothing here, the group decides
+Donde aquí no has elegido nada, vale lo que dice el grupo
+Là où rien n'est choisi ici, c'est le groupe qui décide
+Wo hier nichts gewählt ist, gilt die Gruppe
+Onde você não escolheu nada aqui, vale o que diz o grupo
+
+dal gruppo «{}»
+from the group “{}”
+del grupo «{}»
+du groupe « {} »
+aus der Gruppe „{}“
+do grupo «{}»
+
+Pulisci lo schermo dopo l'accesso
+Clear the screen after login
+Limpiar la pantalla tras el acceso
+Effacer l'écran après la connexion
+Bildschirm nach der Anmeldung leeren
+Limpar a tela após o acesso
+
+Strada
+Route
+Ruta
+Trajet
+Weg
+Rota
+
+Sessione
+Session
+Sesión
+Session
+Sitzung
+Sessão
+
+Login
+Login
+Acceso
+Connexion
+Anmeldung
+Acesso
+
+Algoritmi
+Algorithms
+Algoritmos
+Algorithmes
+Algorithmen
+Algoritmos
+
+Salto
+Jump
+Salto
+Rebond
+Sprung
+Salto
+
+Comando
+Command
+Comando
+Commande
+Befehl
+Comando
+
+Passa da dove passa il gruppo «{}»: {}
+Goes the way of the group “{}”: {}
+Pasa por donde pasa el grupo «{}»: {}
+Passe par où passe le groupe « {} » : {}
+Nimmt den Weg der Gruppe „{}“: {}
+Passa por onde passa o grupo «{}»: {}
+
+bastion, oppure io@bastion:22
+bastion, or me@bastion:22
+bastion, o yo@bastion:22
+bastion, ou moi@bastion:22
+bastion oder ich@bastion:22
+bastion, ou eu@bastion:22
+
+Comando che porta al server
+Command that reaches the server
+Comando que lleva al servidor
+Commande qui mène au serveur
+Befehl, der zum Server führt
+Comando que leva ao servidor
+
+%h è l'host, %p la porta, %r l'utente. Gira su questo computer, con i tuoi permessi.
+%h is the host, %p the port, %r the user. It runs on this computer, with your permissions.
+%h es el host, %p el puerto, %r el usuario. Se ejecuta en este ordenador, con tus permisos.
+%h est l'hôte, %p le port, %r l'utilisateur. Elle s'exécute sur cet ordinateur, avec vos droits.
+%h ist der Host, %p der Port, %r der Benutzer. Er läuft auf diesem Computer mit deinen Rechten.
+%h é o host, %p a porta, %r o usuário. Roda neste computador, com as suas permissões.
+
+Proxy
+Proxy
+Proxy
+Proxy
+Proxy
+Proxy
+
+facoltativa
+optional
+opcional
+facultatif
+optional
+opcional
+
+Attesa massima perché il server risponda
+Longest wait for the server to answer
+Espera máxima a que responda el servidor
+Attente maximale de la réponse du serveur
+Längste Wartezeit auf den Server
+Espera máxima pela resposta do servidor
+
+Segnale di vita ogni (0 lo spegne)
+Keep-alive every (0 turns it off)
+Señal de vida cada (0 la apaga)
+Signal de vie toutes les (0 le désactive)
+Lebenszeichen alle (0 schaltet es ab)
+Sinal de vida a cada (0 desliga)
+
+Segnali senza risposta prima di chiudere
+Unanswered keep-alives before closing
+Señales sin respuesta antes de cerrar
+Signaux sans réponse avant de fermer
+Unbeantwortete Lebenszeichen bis zum Schließen
+Sinais sem resposta antes de fechar
+
+Salta il messaggio di benvenuto
+Skip the welcome message
+Saltar el mensaje de bienvenida
+Passer le message de bienvenue
+Willkommensmeldung überspringen
+Saltar a mensagem de boas-vindas
+
+Avvisi e messaggio del giorno: si vede solo il prompt
+Banner and message of the day: only the prompt shows
+Avisos y mensaje del día: solo se ve el prompt
+Bannière et message du jour : seule l'invite s'affiche
+Banner und Tagesmeldung: Nur der Prompt erscheint
+Avisos e mensagem do dia: só se vê o prompt
+
+Un solo collegamento per più schede
+One connection for several tabs
+Una sola conexión para varias pestañas
+Une seule liaison pour plusieurs onglets
+Eine Verbindung für mehrere Tabs
+Uma só conexão para várias abas
+
+La seconda scheda si apre subito, senza un altro accesso
+The second tab opens at once, without another login
+La segunda pestaña se abre al instante, sin otro acceso
+Le deuxième onglet s'ouvre aussitôt, sans autre connexion
+Der zweite Tab öffnet sofort, ohne neue Anmeldung
+A segunda aba abre logo, sem outro acesso
+
+Riparti dall'ultima cartella
+Start from the last folder
+Empezar en la última carpeta
+Repartir du dernier dossier
+Im letzten Ordner weitermachen
+Recomeçar na última pasta
+
+Finestre X11 su questo computer
+X11 windows on this computer
+Ventanas X11 en este ordenador
+Fenêtres X11 sur cet ordinateur
+X11-Fenster auf diesem Computer
+Janelas X11 neste computador
+
+Serve un server X acceso: XQuartz su macOS, VcXsrv su Windows. Solo dove ti fidi.
+Needs a running X server: XQuartz on macOS, VcXsrv on Windows. Only where you trust the server.
+Hace falta un servidor X encendido: XQuartz en macOS, VcXsrv en Windows. Solo donde te fíes.
+Il faut un serveur X lancé : XQuartz sur macOS, VcXsrv sur Windows. Seulement là où vous avez confiance.
+Braucht einen laufenden X-Server: XQuartz auf macOS, VcXsrv auf Windows. Nur bei vertrauenswürdigen Servern.
+Precisa de um servidor X ligado: XQuartz no macOS, VcXsrv no Windows. Só onde você confia.
+
+Nome del terminale
+Terminal name
+Nombre del terminal
+Nom du terminal
+Name des Terminals
+Nome do terminal
+
+Variabili d'ambiente, una per riga: il server deve accettarle
+Environment variables, one per line: the server must accept them
+Variables de entorno, una por línea: el servidor debe aceptarlas
+Variables d'environnement, une par ligne : le serveur doit les accepter
+Umgebungsvariablen, eine pro Zeile: Der Server muss sie zulassen
+Variáveis de ambiente, uma por linha: o servidor tem de as aceitar
+
+Script all'accesso: ogni riga parte quando torna il prompt
+Login script: each line runs when the prompt is back
+Script al entrar: cada línea sale cuando vuelve el prompt
+Script de connexion : chaque ligne part au retour de l'invite
+Anmeldeskript: Jede Zeile startet, sobald der Prompt zurück ist
+Script no acesso: cada linha roda quando o prompt volta
+
+Scambio di chiavi
+Key exchange
+Intercambio de claves
+Échange de clés
+Schlüsselaustausch
+Troca de chaves
+
+Cifrari
+Ciphers
+Cifrados
+Chiffrements
+Chiffren
+Cifras
+
+Controllo di integrità
+Integrity check
+Control de integridad
+Contrôle d'intégrité
+Integritätsprüfung
+Controle de integridade
+
+Chiave del server
+Server key
+Clave del servidor
+Clé du serveur
+Serverschlüssel
+Chave do servidor
+
+Compressione
+Compression
+Compresión
+Compression
+Komprimierung
+Compressão
+
+Come sceglie DuckTerm
+DuckTerm's choice
+Como elige DuckTerm
+Au choix de DuckTerm
+Wahl von DuckTerm
+Como escolhe o DuckTerm
+
+Debole: solo per apparati vecchi
+Weak: only for old devices
+Débil: solo para equipos antiguos
+Faible : seulement pour de vieux appareils
+Schwach: nur für alte Geräte
+Fraco: só para equipamentos antigos
+
+Tunnel che si aprono con la connessione
+Tunnels opened with the connection
+Túneles que se abren con la conexión
+Tunnels ouverts avec la connexion
+Tunnel, die mit der Verbindung öffnen
+Túneis que abrem com a conexão
+
+Nessuno. Si possono aprire anche a sessione avviata, dal tasto destro sulla scheda.
+None. You can also open them during a session, by right-clicking its tab.
+Ninguno. También se abren con la sesión en marcha, con el clic derecho en la pestaña.
+Aucun. On peut aussi en ouvrir en cours de session, par un clic droit sur l'onglet.
+Keine. Sie lassen sich auch in einer laufenden Sitzung öffnen, per Rechtsklick auf den Tab.
+Nenhum. Também abrem com a sessão iniciada, com o botão direito na aba.
+
+Non è una configurazione di DuckTerm
+Not a DuckTerm configuration
+No es una configuración de DuckTerm
+Ce n'est pas une configuration de DuckTerm
+Keine DuckTerm-Konfiguration
+Não é uma configuração do DuckTerm
+
+vuoto
+empty
+vacío
+vide
+leer
+vazio
+
+Nome già usato
+Name already used
+Nombre ya usado
+Nom déjà utilisé
+Name schon vergeben
+Nome já usado
+
+C'è già un gruppo «{}».
+There is already a group “{}”.
+Ya hay un grupo «{}».
+Il existe déjà un groupe « {} ».
+Es gibt schon eine Gruppe „{}“.
+Já existe um grupo «{}».
+
+Tutti i gruppi
+All groups
+Todos los grupos
+Tous les groupes
+Alle Gruppen
+Todos os grupos
+
+{}, aperte {}
+{}, {} open
+{}, {} abiertas
+{}, {} ouvertes
+{}, {} offen
+{}, {} abertas
+
+Nuovo gruppo
+New group
+Nuevo grupo
+Nouveau groupe
+Neue Gruppe
+Novo grupo
+
+Rinomina
+Rename
+Renombrar
+Renommer
+Umbenennen
+Mudar o nome
+
+Sblocca o crea la cassaforte per dare impostazioni al gruppo.
+Unlock or create the vault to give the group its settings.
+Desbloquea o crea la bóveda para dar ajustes al grupo.
+Déverrouillez ou créez le coffre pour régler le groupe.
+Tresor öffnen oder anlegen, um die Gruppe einzustellen.
+Desbloqueie ou crie o cofre para dar configurações ao grupo.
+
+Impostazioni del gruppo
+Group settings
+Ajustes del grupo
+Réglages du groupe
+Einstellungen der Gruppe
+Configurações do grupo
+
+Valgono per tutte le sue connessioni, dove queste non hanno una scelta loro. Si applicano dalla prossima apertura.
+They apply to all its connections, where these have no choice of their own. They take effect the next time one opens.
+Valen para todas sus conexiones, donde estas no tengan una elección propia. Se aplican desde la próxima apertura.
+Ils valent pour toutes ses connexions, là où elles n'ont pas leur propre choix. Ils s'appliquent à la prochaine ouverture.
+Sie gelten für alle Verbindungen der Gruppe, soweit diese nichts Eigenes festlegen. Wirksam ab dem nächsten Öffnen.
+Valem para todas as suas conexões, onde estas não têm uma escolha própria. Aplicam-se a partir da próxima abertura.
+
+Completa la strada: manca da dove passare
+Complete the route: where to pass through is missing
+Completa la ruta: falta por dónde pasar
+Complétez le trajet : il manque par où passer
+Weg vervollständigen: Es fehlt, worüber er führt
+Complete a rota: falta por onde passar
+
+Non ancora salvate
+Not saved yet
+Aún sin guardar
+Pas encore enregistrés
+Noch nicht gespeichert
+Ainda não salvas
+
+La connessione resta salvata, senza gruppo
+The connection stays saved, without a group
+La conexión sigue guardada, sin grupo
+La connexion reste enregistrée, sans groupe
+Die Verbindung bleibt gespeichert, ohne Gruppe
+A conexão continua salva, sem grupo
+
+Acceso: prende le impostazioni del gruppo. Spento: fa da sé
+On: takes the group settings. Off: goes its own way
+Encendido: toma los ajustes del grupo. Apagado: va por su cuenta
+Activé : prend les réglages du groupe. Désactivé : fait à sa manière
+An: übernimmt die Einstellungen der Gruppe. Aus: eigenständig
+Ligado: usa as configurações do grupo. Desligado: por conta própria
+
+fa da sé
+on its own
+por su cuenta
+à sa manière
+eigenständig
+por conta própria
+
+usa il gruppo
+uses the group
+usa el grupo
+suit le groupe
+nutzt die Gruppe
+usa o grupo
+
+Aggiungi una connessione…
+Add a connection…
+Añadir una conexión…
+Ajouter une connexion…
+Verbindung hinzufügen…
+Adicionar uma conexão…
+
+Le connessioni si aggiungono dalla pagina Connessioni.
+Connections are added from the Connections page.
+Las conexiones se añaden desde la página Conexiones.
+Les connexions s'ajoutent depuis la page Connexions.
+Verbindungen fügst du auf der Seite Verbindungen hinzu.
+As conexões são adicionadas na página Conexões.
+
+Agenti AI nelle schede di questo gruppo
+AI agents in the tabs of this group
+Agentes de IA en las pestañas de este grupo
+Agents IA dans les onglets de ce groupe
+KI-Agenten in den Tabs dieser Gruppe
+Agentes de IA nas abas deste grupo
+
+Alla prima richiesta di un agente DuckTerm ti chiede il permesso; vale finché la sua scheda resta nel gruppo.
+At an agent's first request DuckTerm asks you; the answer holds as long as its tab stays in the group.
+A la primera petición de un agente DuckTerm te pide permiso; vale mientras su pestaña siga en el grupo.
+À la première demande d'un agent, DuckTerm vous demande l'autorisation ; elle vaut tant que son onglet reste dans le groupe.
+Bei der ersten Anfrage eines Agenten fragt DuckTerm dich; das gilt, solange sein Tab in der Gruppe bleibt.
+No primeiro pedido de um agente o DuckTerm pede permissão a você; vale enquanto a aba ficar no grupo.
+
+Gli agenti leggono gli schermi, ma non scrivono e non eseguono.
+Agents read the screens, but do not type or run anything.
+Los agentes leen las pantallas, pero no escriben ni ejecutan.
+Les agents lisent les écrans, mais n'écrivent et n'exécutent rien.
+Agenten lesen die Bildschirme, schreiben und führen aber nichts aus.
+Os agentes leem as telas, mas não escrevem nem executam.
+
+Gli agenti leggono ed eseguono senza chiedere. I comandi che cancellano o spengono si confermano comunque.
+Agents read and run without asking. Commands that delete or shut down are still confirmed.
+Los agentes leen y ejecutan sin preguntar. Los comandos que borran o apagan se confirman igualmente.
+Les agents lisent et exécutent sans demander. Les commandes qui effacent ou éteignent sont tout de même confirmées.
+Agenten lesen und führen ohne Rückfrage aus. Befehle, die löschen oder abschalten, werden trotzdem bestätigt.
+Os agentes leem e executam sem perguntar. Os comandos que apagam ou desligam são confirmados mesmo assim.
+
+Nessun agente può usare questo gruppo.
+No agent can use this group.
+Ningún agente puede usar este grupo.
+Aucun agent ne peut utiliser ce groupe.
+Kein Agent darf diese Gruppe nutzen.
+Nenhum agente pode usar este grupo.
+
+Esporta la configurazione
+Export the configuration
+Exportar la configuración
+Exporter la configuration
+Konfiguration exportieren
+Exportar a configuração
+
+Connessioni, gruppi, password, chiavi private, chiavi degli agenti e preferenze in un file cifrato. Per aprirlo servirà la password che questa cassaforte ha adesso: se la perdi non c'è recupero.
+Connections, groups, passwords, private keys, agent keys and preferences in one encrypted file. Opening it takes the password this vault has now: if you lose it, there is no recovery.
+Conexiones, grupos, contraseñas, claves privadas, claves de los agentes y preferencias en un archivo cifrado. Para abrirlo hará falta la contraseña que esta bóveda tiene ahora: si la pierdes no hay recuperación.
+Connexions, groupes, mots de passe, clés privées, clés des agents et préférences dans un fichier chiffré. Pour l'ouvrir il faudra le mot de passe actuel de ce coffre : perdu, il est irrécupérable.
+Verbindungen, Gruppen, Passwörter, private Schlüssel, Agentenschlüssel und Einstellungen in einer verschlüsselten Datei. Zum Öffnen braucht es das jetzige Passwort dieses Tresors: Geht es verloren, gibt es keine Rettung.
+Conexões, grupos, senhas, chaves privadas, chaves dos agentes e preferências em um arquivo criptografado. Para abri-lo será precisa a senha que este cofre tem agora: se perdê-la, não há recuperação.
+
+Password della cassaforte
+Vault password
+Contraseña de la bóveda
+Mot de passe du coffre
+Passwort des Tresors
+Senha do cofre
+
+Configurazione esportata
+Configuration exported
+Configuración exportada
+Configuration exportée
+Konfiguration exportiert
+Configuração exportada
+
+Il file è {}.\n\nSu un altro computer: Impostazioni, Cassaforte, Importa.
+The file is {}.\n\nOn another computer: Settings, Vault, Import.
+El archivo es {}.\n\nEn otro ordenador: Ajustes, Bóveda, Importar.
+Le fichier est {}.\n\nSur un autre ordinateur : Réglages, Coffre, Importer.
+Die Datei ist {}.\n\nAuf einem anderen Computer: Einstellungen, Tresor, Importieren.
+O arquivo é {}.\n\nEm outro computador: Configurações, Cofre, Importar.
+
+Esporta
+Export
+Exportar
+Exporter
+Exportieren
+Exportar
+
+Importa una configurazione
+Import a configuration
+Importar una configuración
+Importer une configuration
+Konfiguration importieren
+Importar uma configuração
+
+Il file .duckterm: scrivi il percorso, o trascinalo sulla finestra
+The .duckterm file: type its path, or drop it on the window
+El archivo .duckterm: escribe la ruta o arrástralo a la ventana
+Le fichier .duckterm : saisissez son chemin ou déposez-le sur la fenêtre
+Die .duckterm-Datei: Pfad eingeben oder auf das Fenster ziehen
+O arquivo .duckterm: escreva o caminho ou arraste-o para a janela
+
+Password della cassaforte da cui viene
+Password of the vault it comes from
+Contraseña de la bóveda de la que viene
+Mot de passe du coffre d'où il vient
+Passwort des Tresors, aus dem sie stammt
+Senha do cofre de onde vem
+
+Sostituisci le connessioni e i gruppi con lo stesso nome
+Replace connections and groups with the same name
+Reemplazar las conexiones y los grupos con el mismo nombre
+Remplacer les connexions et les groupes de même nom
+Gleichnamige Verbindungen und Gruppen ersetzen
+Substituir as conexões e os grupos com o mesmo nome
+
+Prendi anche le preferenze
+Take the preferences too
+Tomar también las preferencias
+Prendre aussi les préférences
+Auch die Einstellungen übernehmen
+Trazer também as preferências
+
+Qui non c'è ancora una cassaforte: nascerà con questa stessa password.
+There is no vault here yet: it will be created with this same password.
+Aquí todavía no hay bóveda: nacerá con esta misma contraseña.
+Il n'y a pas encore de coffre ici : il sera créé avec ce même mot de passe.
+Hier gibt es noch keinen Tresor: Er entsteht mit demselben Passwort.
+Aqui ainda não há cofre: será criado com esta mesma senha.
+
+Password errata, oppure il file è stato alterato
+Wrong password, or the file was altered
+Contraseña incorrecta, o el archivo fue alterado
+Mot de passe erroné, ou fichier altéré
+Falsches Passwort, oder die Datei wurde verändert
+Senha errada, ou o arquivo foi alterado
+
+Configurazione importata
+Configuration imported
+Configuración importada
+Configuration importée
+Konfiguration importiert
+Configuração importada
+
+Connessioni nuove: {}\nSostituite: {}\nLasciate com'erano: {}
+New connections: {}\nReplaced: {}\nLeft as they were: {}
+Conexiones nuevas: {}\nReemplazadas: {}\nSin cambios: {}
+Nouvelles connexions : {}\nRemplacées : {}\nLaissées telles quelles : {}
+Neue Verbindungen: {}\nErsetzt: {}\nUnverändert: {}
+Conexões novas: {}\nSubstituídas: {}\nDeixadas como estavam: {}
+
+Agenti AI
+AI agents
+Agentes de IA
+Agents IA
+KI-Agenten
+Agentes de IA
+
+Usa le schede del suo gruppo
+Uses the tabs of its group
+Usa las pestañas de su grupo
+Utilise les onglets de son groupe
+Nutzt die Tabs seiner Gruppe
+Usa as abas do seu grupo
+
+Trascina poi la sua scheda in un gruppo: potrà usare quelle connessioni, finché resta lì.
+Then drag its tab into a group: it can use those connections as long as it stays there.
+Arrastra luego su pestaña a un grupo: podrá usar esas conexiones mientras siga ahí.
+Glissez ensuite son onglet dans un groupe : il pourra utiliser ces connexions tant qu'il y reste.
+Zieh seinen Tab dann in eine Gruppe: Er kann diese Verbindungen nutzen, solange er dort bleibt.
+Arraste depois a aba para um grupo: poderá usar essas conexões enquanto ficar lá.
+
+sul server {}:{} → {}:{}
+on the server {}:{} → {}:{}
+en el servidor {}:{} → {}:{}
+sur le serveur {}:{} → {}:{}
+auf dem Server {}:{} → {}:{}
+no servidor {}:{} → {}:{}
+
+Tunnel di {}
+Tunnels of {}
+Túneles de {}
+Tunnels de {}
+Tunnel von {}
+Túneis de {}
+
+Nessun tunnel aperto.
+No open tunnels.
+Ningún túnel abierto.
+Aucun tunnel ouvert.
+Kein offener Tunnel.
+Nenhum túnel aberto.
+
+nessuno lo sta usando, {} in tutto
+not in use, {} in total
+nadie lo usa, {} en total
+inutilisé, {} au total
+nicht in Gebrauch, {} insgesamt
+ninguém o usa, {} no total
+
+{} in uso, {} in tutto
+{} in use, {} in total
+{} en uso, {} en total
+{} en cours, {} au total
+{} in Gebrauch, {} insgesamt
+{} em uso, {} no total
+
+spento
+off
+apagado
+désactivé
+aus
+desligado
+
+Una porta qui che porta a una macchina vista dal server
+A port here that leads to a machine the server can see
+Un puerto aquí que lleva a una máquina vista desde el servidor
+Un port ici qui mène à une machine vue du serveur
+Ein Port hier, der zu einer vom Server erreichbaren Maschine führt
+Uma porta aqui que leva a uma máquina vista do servidor
+
+Una porta sul server che porta a una macchina vista da qui
+A port on the server that leads to a machine visible from here
+Un puerto en el servidor que lleva a una máquina vista desde aquí
+Un port sur le serveur qui mène à une machine vue d'ici
+Ein Port auf dem Server, der zu einer von hier erreichbaren Maschine führt
+Uma porta no servidor que leva a uma máquina vista daqui
+
+Un proxy SOCKS5 qui: si esce dal server
+A SOCKS5 proxy here: traffic leaves from the server
+Un proxy SOCKS5 aquí: se sale por el servidor
+Un proxy SOCKS5 ici : on sort par le serveur
+Ein SOCKS5-Proxy hier: Der Verkehr geht vom Server aus
+Um proxy SOCKS5 aqui: sai-se pelo servidor
+
+Porta sul server
+Server port
+Puerto servidor
+Port du serveur
+Server-Port
+Porta no servidor
+
+Porta qui
+Port here
+Puerto aquí
+Port ici
+Port hier
+Porta aqui
+
+Verso, visto da qui
+To, seen from here
+Hacia, visto desde aquí
+Vers, vu d'ici
+Ziel, von hier gesehen
+Para, visto daqui
+
+Verso, visto dal server
+To, seen from the server
+Hacia, visto desde el servidor
+Vers, vu du serveur
+Ziel, vom Server gesehen
+Para, visto do servidor
+
+Tienilo anche nella connessione salvata
+Keep it in the saved connection too
+Guardarlo también en la conexión
+Le garder aussi dans la connexion enregistrée
+Auch in der gespeicherten Verbindung behalten
+Manter também na conexão salva
+
+Togli dalla connessione salvata
+Remove from the saved connection
+Quitar de la conexión guardada
+Retirer de la connexion enregistrée
+Aus der gespeicherten Verbindung entfernen
+Retirar da conexão salva
+
+Salva nella connessione
+Save in the connection
+Guardar en la conexión
+Enregistrer dans la connexion
+In der Verbindung speichern
+Salvar na conexão
+
+Su ogni connessione. Si può scegliere anche solo per una, o per un gruppo
+On every connection. It can also be set for just one, or for a group
+En cada conexión. También se puede elegir solo para una, o para un grupo
+Sur chaque connexion. On peut aussi le choisir pour une seule, ou pour un groupe
+Bei jeder Verbindung. Geht auch nur für eine oder für eine Gruppe
+Em cada conexão. Também se pode escolher só para uma, ou para um grupo
+
+Tutta la configurazione, in un file
+The whole configuration, in one file
+Toda la configuración, en un archivo
+Toute la configuration, dans un fichier
+Die ganze Konfiguration in einer Datei
+Toda a configuração, em um arquivo
+
+Connessioni, gruppi, password, chiavi e preferenze, cifrate con la password della cassaforte
+Connections, groups, passwords, keys and preferences, encrypted with the vault password
+Conexiones, grupos, contraseñas, claves y preferencias, cifradas con la contraseña de la bóveda
+Connexions, groupes, mots de passe, clés et préférences, chiffrés avec le mot de passe du coffre
+Verbindungen, Gruppen, Passwörter, Schlüssel und Einstellungen, verschlüsselt mit dem Tresorpasswort
+Conexões, grupos, senhas, chaves e preferências, criptografadas com a senha do cofre
+
+Esporta…
+Export…
+Exportar…
+Exporter…
+Exportieren…
+Exportar…
+
+Da un file .duckterm, con la password della cassaforte da cui viene
+From a .duckterm file, with the password of the vault it comes from
+De un archivo .duckterm, con la contraseña de la bóveda de la que viene
+Depuis un fichier .duckterm, avec le mot de passe du coffre d'où il vient
+Aus einer .duckterm-Datei, mit dem Passwort des Tresors, aus dem sie stammt
+De um arquivo .duckterm, com a senha do cofre de onde vem
+
+Importa…
+Import…
+Importar…
+Importer…
+Importieren…
+Importar…
+
+ANTHROPIC_API_KEY, OPENAI_API_KEY e le altre, solo per gli agenti aperti da DuckTerm
+ANTHROPIC_API_KEY, OPENAI_API_KEY and the others, only for agents opened by DuckTerm
+ANTHROPIC_API_KEY, OPENAI_API_KEY y las demás, solo para los agentes abiertos por DuckTerm
+ANTHROPIC_API_KEY, OPENAI_API_KEY et les autres, seulement pour les agents ouverts par DuckTerm
+ANTHROPIC_API_KEY, OPENAI_API_KEY und weitere, nur für von DuckTerm geöffnete Agenten
+ANTHROPIC_API_KEY, OPENAI_API_KEY e as outras, só para os agentes abertos pelo DuckTerm
+
+Modifica…
+Edit…
+Modificar…
+Modifier…
+Bearbeiten…
+Modificar…
+
+Tunnel locale: {}:{} → {}:{}
+Local tunnel: {}:{} → {}:{}
+Túnel local: {}:{} → {}:{}
+Tunnel local : {}:{} → {}:{}
+Lokaler Tunnel: {}:{} → {}:{}
+Túnel local: {}:{} → {}:{}
+
+Tunnel remoto: {}:{} sul server → {}:{}
+Remote tunnel: {}:{} on the server → {}:{}
+Túnel remoto: {}:{} en el servidor → {}:{}
+Tunnel distant : {}:{} sur le serveur → {}:{}
+Entfernter Tunnel: {}:{} auf dem Server → {}:{}
+Túnel remoto: {}:{} no servidor → {}:{}
+
+Tunnel dinamico: proxy SOCKS5 su {}:{}
+Dynamic tunnel: SOCKS5 proxy on {}:{}
+Túnel dinámico: proxy SOCKS5 en {}:{}
+Tunnel dynamique : proxy SOCKS5 sur {}:{}
+Dynamischer Tunnel: SOCKS5-Proxy auf {}:{}
+Túnel dinâmico: proxy SOCKS5 em {}:{}
+
+La porta {} del server è già di un altro tunnel
+Server port {} already belongs to another tunnel
+El puerto {} del servidor ya es de otro túnel
+Le port {} du serveur sert déjà à un autre tunnel
+Port {} auf dem Server gehört schon einem anderen Tunnel
+A porta {} do servidor já é de outro túnel
+
+Dal collegamento già aperto con {}
+Over the connection already open to {}
+Por la conexión ya abierta con {}
+Par la liaison déjà ouverte avec {}
+Über die schon offene Verbindung zu {}
+Pela conexão já aberta com {}
+
+X11: su questo computer non c'è uno schermo X acceso
+X11: no X display is running on this computer
+X11: en este ordenador no hay ninguna pantalla X encendida
+X11 : aucun affichage X n'est lancé sur cet ordinateur
+X11: Auf diesem Computer läuft keine X-Anzeige
+X11: neste computador não há nenhuma tela X ligada
+
+{}:{} non risponde ({} s)
+{}:{} does not answer ({} s)
+{}:{} no responde ({} s)
+{}:{} ne répond pas ({} s)
+{}:{} antwortet nicht ({} s)
+{}:{} não responde ({} s)
+
+Proxy: {}
+Proxy: {}
+Proxy: {}
+Proxy : {}
+Proxy: {}
+Proxy: {}
+
+Host o utente con caratteri che nel comando proxy non si possono scrivere
+Host or user with characters that cannot go in the proxy command
+Host o usuario con caracteres que no caben en el comando proxy
+Hôte ou utilisateur avec des caractères interdits dans la commande proxy
+Host oder Benutzer mit Zeichen, die im Proxy-Befehl nicht stehen dürfen
+Host ou usuário com caracteres que não podem ir no comando de proxy
+
+iOS non lascia avviare altri programmi
+iOS does not allow starting other programs
+iOS no deja iniciar otros programas
+iOS ne permet pas de lancer d'autres programmes
+iOS erlaubt es nicht, andere Programme zu starten
+O iOS não deixa iniciar outros programas
+
+Comando proxy non avviato: {}
+Proxy command not started: {}
+Comando proxy no iniciado: {}
+Commande proxy non lancée : {}
+Proxy-Befehl nicht gestartet: {}
+Comando de proxy não iniciado: {}
+
+utente o password troppo lunghi
+user or password too long
+usuario o contraseña demasiado largos
+utilisateur ou mot de passe trop long
+Benutzer oder Passwort zu lang
+usuário ou senha longos demais
+
+utente o password non accettati
+user or password not accepted
+usuario o contraseña no aceptados
+utilisateur ou mot de passe refusé
+Benutzer oder Passwort nicht akzeptiert
+usuário ou senha não aceitos
+
+vuole un utente e una password
+wants a user and a password
+pide un usuario y una contraseña
+demande un utilisateur et un mot de passe
+verlangt Benutzer und Passwort
+pede um usuário e uma senha
+
+non è un proxy SOCKS5
+not a SOCKS5 proxy
+no es un proxy SOCKS5
+ce n'est pas un proxy SOCKS5
+kein SOCKS5-Proxy
+não é um proxy SOCKS5
+
+nome dell'host troppo lungo
+host name too long
+nombre del host demasiado largo
+nom d'hôte trop long
+Hostname zu lang
+nome do host longo demais
+
+la sua regola non permette questo indirizzo
+its rules do not allow this address
+sus reglas no permiten esta dirección
+ses règles interdisent cette adresse
+seine Regeln erlauben diese Adresse nicht
+as suas regras não permitem este endereço
+
+non raggiunge il server
+cannot reach the server
+no llega al servidor
+n'atteint pas le serveur
+erreicht den Server nicht
+não chega ao servidor
+
+il server rifiuta la connessione
+the server refuses the connection
+el servidor rechaza la conexión
+le serveur refuse la connexion
+der Server lehnt die Verbindung ab
+o servidor recusa a conexão
+
+rifiuta (codice {})
+refuses (code {})
+rechaza (código {})
+refuse (code {})
+lehnt ab (Code {})
+recusa (código {})
+
+nome dell'host non valido
+invalid host name
+nombre del host no válido
+nom d'hôte non valide
+ungültiger Hostname
+nome do host inválido
+
+risposta non valida
+invalid answer
+respuesta no válida
+réponse non valide
+ungültige Antwort
+resposta inválida
+
+rifiuta: {}
+refuses: {}
+rechaza: {}
+refuse : {}
+lehnt ab: {}
+recusa: {}
+
+la usa già un altro programma
+another program is already using it
+ya la usa otro programa
+un autre programme l'utilise déjà
+ein anderes Programm nutzt ihn schon
+já é usada por outro programa
+
+sotto la 1024 serve l'amministratore
+below 1024 it takes an administrator
+por debajo del 1024 hace falta el administrador
+en dessous de 1024 il faut l'administrateur
+unter 1024 braucht es den Administrator
+abaixo da 1024 é preciso o administrador
+
+l'indirizzo non è di questo computer
+the address does not belong to this computer
+la dirección no es de este ordenador
+l'adresse n'est pas celle de cet ordinateur
+die Adresse gehört nicht zu diesem Computer
+o endereço não é deste computador
+
+Collegare {} a DuckTerm?
+Connect {} to DuckTerm?
+¿Conectar {} a DuckTerm?
+Connecter {} à DuckTerm ?
+{} mit DuckTerm verbinden?
+Conectar {} ao DuckTerm?
+
+DuckTerm si aggiunge ai suoi server MCP, nella sua configurazione. Si fa una volta sola: poi trova da solo le schede del gruppo.\n\nCon Annulla si avvia lo stesso, senza collegamento.
+DuckTerm adds itself to its MCP servers, in its own configuration. It is done only once: from then on it finds the tabs of the group by itself.\n\nWith Cancel it starts anyway, not connected.
+DuckTerm se añade a sus servidores MCP, en su configuración. Se hace una sola vez: después encuentra solo las pestañas del grupo.\n\nCon Cancelar se inicia igualmente, sin conexión.
+DuckTerm s'ajoute à ses serveurs MCP, dans sa configuration. Une seule fois suffit : ensuite il trouve seul les onglets du groupe.\n\nAvec Annuler il démarre quand même, sans connexion.
+DuckTerm trägt sich in seinen MCP-Servern ein, in seiner Konfiguration. Das geschieht nur einmal: danach findet er die Tabs der Gruppe von selbst.\n\nMit Abbrechen startet er trotzdem, ohne Verbindung.
+O DuckTerm se adiciona aos servidores MCP dele, na configuração dele. É feito uma só vez: depois ele encontra sozinho as abas do grupo.\n\nCom Cancelar ele inicia mesmo assim, sem conexão.
+
+{} non si è collegato: {}
+{} could not be connected: {}
+{} no se ha conectado: {}
+{} ne s'est pas connecté : {}
+{} wurde nicht verbunden: {}
+{} não foi conectado: {}
+
+Collega
+Connect
+Conectar
+Connecter
+Verbinden
+Conectar

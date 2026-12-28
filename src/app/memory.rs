@@ -338,6 +338,7 @@ impl App {
 
     /// Prima di uscire. Dopo, un'altra finestra può prendere il posto di questa.
     pub(super) fn settle_memory(&mut self) {
+        self.remember_folders();
         for t in &self.tabs {
             if let Page::Term(t) = &t.page {
                 self.retire(t);

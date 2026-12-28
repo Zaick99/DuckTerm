@@ -4,6 +4,7 @@
 use eframe::egui::{self, Align, FontId, Id, Key, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, vec2};
 
 use super::panes::{self, Thing};
+use super::teams::count;
 use super::{App, Deed, Safe};
 use crate::duck::{self, Palette};
 use crate::glyphs;
@@ -93,10 +94,6 @@ fn whole(needle: &str) -> bool {
 /// Il margine ai due lati della pagina.
 fn side(room: f32) -> f32 {
     ((room - 700.0) / 2.0).max(18.0)
-}
-
-fn members(n: usize) -> String {
-    if n == 1 { tr("1 connessione").into() } else { tf!("{} connessioni", n) }
 }
 
 fn place(q: &Profile) -> String {
@@ -212,6 +209,7 @@ impl App {
                     return;
                 }
                 if !duck::PHONE {
+                    self.agent_tiles(ui, p, &mut deed);
                     self.saved_tiles(ui, p, &goal, &mut deed);
                 }
                 ui.add_space(16.0);
@@ -350,7 +348,7 @@ impl App {
             for (group, q) in list {
                 if let Some(g) = group {
                     let n = all.iter().filter(|q| q.group == g).count();
-                    if (Tile { icon: &self.group_icon(&g), sign: '\u{f009}', name: &g, note: &members(n), first: false }).show(ui, p, wide).clicked() {
+                    if (Tile { icon: &self.group_icon(&g), sign: '\u{f009}', name: &g, note: &count(n), first: false }).show(ui, p, wide).clicked() {
                         *deed = Some(Deed::Gather(g));
                     }
                 } else if (Tile { icon: &q.icon, sign: '\u{f0c1}', name: &q.title(), note: &place(&q), first: false }).show(ui, p, wide).clicked() {
@@ -388,6 +386,24 @@ impl App {
         });
     }
 
+    /// Gli agenti installati qui: si aprono già in grado di usare le altre schede del loro gruppo.
+    fn agent_tiles(&self, ui: &mut Ui, p: &Palette, deed: &mut Option<Deed>) {
+        let needle = self.quick.trim().to_lowercase();
+        let all: Vec<_> = if cfg!(handheld) { vec![] } else { crate::agents::found().iter().filter(|a| a.1.to_lowercase().contains(&needle)).collect() };
+        if all.is_empty() {
+            return;
+        }
+        shelf(ui, p, tr("Agenti AI"), |ui, wide| {
+            for (program, name, icon) in all {
+                let r = Tile { icon, sign: '\u{f120}', name, note: tr("Usa le schede del suo gruppo"), first: false }.show(ui, p, wide);
+                if r.on_hover_text(tr("Trascina poi la sua scheda in un gruppo: potrà usare quelle connessioni, finché resta lì.")).clicked() {
+                    let q = Profile { name: name.to_string(), icon: icon.to_string(), command: format!("{}{program}", crate::agents::SCHEME), ..Profile::of(Kind::Local) };
+                    *deed = Some(Deed::Open(q));
+                }
+            }
+        });
+    }
+
     fn saved_tiles(&mut self, ui: &mut Ui, p: &Palette, goal: &Option<Goal>, deed: &mut Option<Deed>) {
         let mut all: Vec<Profile> = self.profiles().into_iter().filter(|q| !q.off).collect();
         let needle = self.quick.trim().to_lowercase();
@@ -401,7 +417,7 @@ impl App {
             shelf(ui, p, tr("Gruppi"), |ui, wide| {
                 for (g, n) in &groups {
                     let first = matches!(goal, Some(Goal::Group(x)) if x == g);
-                    let r = Tile { icon: &self.group_icon(g), sign: '\u{f009}', name: g, note: &members(*n), first }.show(ui, p, wide);
+                    let r = Tile { icon: &self.group_icon(g), sign: '\u{f009}', name: g, note: &count(*n), first }.show(ui, p, wide);
                     if r.clicked() {
                         *deed = Some(Deed::Gather(g.clone()));
                     }

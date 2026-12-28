@@ -37,7 +37,7 @@ use sha2::{Digest, Sha512};
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroizing;
 
-use crate::model::Profile;
+use crate::model::{Profile, Team};
 
 /// Con una `KEY_OLD` si accettano ancora i formati di prima: succede una volta sola.
 const KEY_OLD: &[u8; 8] = b"DUCKKEY1";
@@ -77,6 +77,12 @@ pub struct Contents {
     /// I gruppi chiusi nell'elenco delle connessioni.
     #[serde(default)]
     pub folded: std::collections::BTreeSet<String>,
+    /// Le impostazioni dei gruppi. Un gruppo vuoto esiste perché sta qui.
+    pub teams: std::collections::BTreeMap<String, Team>,
+    /// L'ultima cartella di ogni macchina che la ricorda.
+    pub folders: std::collections::BTreeMap<String, String>,
+    /// Le variabili che riceve solo chi gira come agente: di solito la chiave della sua API.
+    pub keys: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -221,6 +227,16 @@ fn mark(raw: &[u8]) -> u64 {
     S.get_or_init(RandomState::new).hash_one(raw)
 }
 
+fn blend<T: Clone + PartialEq>(base: &std::collections::BTreeMap<String, T>, mine: &std::collections::BTreeMap<String, T>, out: &mut std::collections::BTreeMap<String, T>) {
+    for k in base.keys().chain(mine.keys()) {
+        match mine.get(k) {
+            v if v == base.get(k) => {}
+            Some(v) => drop(out.insert(k.clone(), v.clone())),
+            None => drop(out.remove(k)),
+        }
+    }
+}
+
 /// Le modifiche fatte qui, sopra a quelle fatte altrove dopo `base`.
 fn merge(base: &Contents, mine: &Contents, other: Contents) -> Contents {
     let named = |c: &Contents, n: &str| c.profiles.iter().find(|p| p.name == n).cloned();
@@ -233,13 +249,10 @@ fn merge(base: &Contents, mine: &Contents, other: Contents) -> Contents {
     }
     out.profiles.retain(|x| named(base, &x.name).is_none() || named(mine, &x.name).is_some());
     out.profiles.sort_by_key(|p| p.name.to_lowercase());
-    for k in base.groups.keys().chain(mine.groups.keys()) {
-        match mine.groups.get(k) {
-            v if v == base.groups.get(k) => {}
-            Some(v) => drop(out.groups.insert(k.clone(), v.clone())),
-            None => drop(out.groups.remove(k)),
-        }
-    }
+    blend(&base.groups, &mine.groups, &mut out.groups);
+    blend(&base.teams, &mine.teams, &mut out.teams);
+    blend(&base.folders, &mine.folders, &mut out.folders);
+    blend(&base.keys, &mine.keys, &mut out.keys);
     out.folded.clone_from(&mine.folded);
     out
 }
@@ -309,7 +322,46 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+const PACK: &[u8; 8] = b"DUCKPAK1";
+
+/// Dati che si aprono solo con la password: sale, nonce e testo cifrato, con i parametri scritti
+/// davanti e autenticati. La chiave è simmetrica, quindi anche un computer quantistico la deve indovinare.
+pub fn pack(password: &str, plain: &[u8]) -> Result<Vec<u8>, Error> {
+    let (salt, nonce) = (random::<16>()?, random::<24>()?);
+    let mut out = PACK.to_vec();
+    for n in [KDF.0, KDF.1, KDF.2] {
+        out.extend(n.to_le_bytes());
+    }
+    out.extend(salt);
+    out.extend(nonce);
+    let key = derive(password, &salt, KDF)?;
+    let body = seal(&key, &nonce, &out, plain);
+    out.extend(body);
+    Ok(out)
+}
+
+pub fn unpack(password: &str, raw: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+    const HEAD: usize = 8 + 12 + 16 + 24;
+    let bad = || Error::Damaged("DuckTerm");
+    if raw.len() < HEAD + TAG || &raw[..8] != PACK {
+        return Err(bad());
+    }
+    let n = |i: usize| u32::from_le_bytes(raw[8 + 4 * i..12 + 4 * i].try_into().expect("quattro byte"));
+    let kdf = (n(0), n(1), n(2));
+    if kdf.0 > MAX_MEM_KIB || kdf.1 > MAX_PASSES || kdf.2 > MAX_LANES {
+        return Err(bad());
+    }
+    let (salt, nonce) = (&raw[20..36], raw[36..60].try_into().expect("ventiquattro byte"));
+    open(&*derive(password, salt, kdf)?, nonce, &raw[..HEAD], &raw[HEAD..]).ok_or(Error::WrongPassword)
+}
+
 impl Vault {
+    /// Se è la password di questa cassaforte.
+    pub fn check(dir: &Path, password: &str) -> Result<(), Error> {
+        let raw = std::fs::read(key_path(dir)).map_err(|e| Error::Io(format!("key.duck: {e}")))?;
+        Lock::open(&raw, password).map(drop)
+    }
+
     pub fn exists(dir: &Path) -> bool {
         key_path(dir).exists() || vault_path(dir).exists()
     }

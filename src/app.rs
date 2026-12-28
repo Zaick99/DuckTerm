@@ -42,13 +42,16 @@ pub enum Safe {
 mod done;
 mod files;
 pub(crate) mod frame;
+mod links;
 mod memory;
+mod pack;
 mod panes;
 #[cfg(windows)]
 pub(crate) use panes::cross;
 mod pics;
 mod settings;
 mod start;
+mod teams;
 use panes::{Drag, Thing, Win, Zones};
 
 enum Page {
@@ -68,6 +71,7 @@ struct Term {
     /// Scollegata di proposito: la scheda resta, pronta per essere ricollegata.
     parked: bool,
     files: files::Drawer,
+    links: links::Links,
     back: Back,
     /// Dove si ricorda il suo testo, e da quando è scritto.
     log: Option<keep::Log>,
@@ -118,6 +122,12 @@ enum Dialog {
     Disconnect(String),
     Icon { of: Whose, filter: String, focus: bool },
     NewGroup { tab: u64, name: String, focus: bool },
+    /// Sciogliere un gruppo: le sue connessioni restano.
+    DropGroup(String),
+    Export(pack::Export),
+    Import(pack::Import),
+    /// Le chiavi degli agenti: le variabili note, poi le altre, una per riga.
+    Keys { known: Vec<(&'static str, String)>, more: String },
     Info(String, String),
     Update { version: String, admin: bool },
     /// Chiudere una scheda (il suo numero), o tutto: quante sessioni e quante copie si fermano.
@@ -136,6 +146,9 @@ pub struct App {
     prefs: settings::Prefs,
     /// La connessione mostrata nelle impostazioni.
     form: Form,
+    teams: teams::Teams,
+    /// Importato quando non c'era ancora una cassaforte: entra appena è pronta.
+    unpacked: Option<(crate::bundle::Open, bool, Option<Settings>)>,
     /// Le prove in corso e finite, e quelle che aspettano il loro turno.
     probes: std::collections::HashMap<String, Probe>,
     queue: std::collections::VecDeque<Profile>,
@@ -162,6 +175,8 @@ pub struct App {
     drag: Option<Drag>,
     /// I file di una macchina che si stanno portando altrove.
     cargo: Option<files::Load>,
+    /// Ciò che è successo dopo una presa, da vedere al prossimo fotogramma.
+    late: Vec<Event>,
     /// L'ultima volta che si è mosso il mouse o premuto un tasto.
     awake: Instant,
     /// Lasciato su un'altra macchina: dove, cosa, e per dove; si sceglie se spostarlo o copiarlo.
@@ -273,6 +288,10 @@ enum Deed {
     Edit(u64, Edit),
     /// Apre o chiude il cassetto dei file.
     Files(u64),
+    /// Apre o chiude il pannello dei tunnel.
+    Tunnels(u64),
+    /// Toglie all'agente di quella scheda ciò che gli si era permesso.
+    Revoke(u64),
     /// Comincia o smette di scrivere la sessione in un file.
     Record(u64),
     /// Mette nel modulo una connessione aperta e mai salvata.
@@ -320,6 +339,8 @@ impl App {
             preferring: false,
             prefs: settings::Prefs::default(),
             form: Form::new(Profile::default()),
+            teams: Default::default(),
+            unpacked: None,
             probes: Default::default(),
             queue: Default::default(),
             quick: String::new(),
@@ -335,6 +356,7 @@ impl App {
             wins: vec![],
             drag: None,
             cargo: None,
+            late: vec![],
             awake: Instant::now(),
             choice: None,
             zones: Zones::default(),
@@ -441,6 +463,10 @@ impl App {
             Some(Page::Term(t)) if !matches!(self.safe, Safe::Open(_)) && t.s.profile.jump == p.jump => Some(t.chain.clone()),
             _ => None,
         };
+        // Ciò che la connessione non dice lo dice il suo gruppo. La scheda tiene i dati della
+        // connessione com'è: salvandoli non ci devono finire quelli del gruppo.
+        let own = p.clone();
+        let p = self.dressed(p);
         let chain = match known.map_or_else(|| self.chain(&p), Ok) {
             Ok(c) => c,
             Err(e) => return self.info(tr("Salto SSH"), e),
@@ -449,6 +475,7 @@ impl App {
         if let Some(Page::Term(t)) = at.and_then(|i| self.tabs.get_mut(i)).map(|t| &mut t.page)
             && t.s.reopen(p.clone(), chain.clone())
         {
+            t.s.profile = own;
             (t.ask, t.parked, t.back.next, t.chain) = (None, false, None, chain);
             self.grab = true;
             return;
@@ -464,10 +491,11 @@ impl App {
         });
         let (group, same) = was.unzip();
         let parked = old.as_ref().is_some_and(|o| o.1);
-        let (log, text) = self.recall(&p, old.map(|o| o.0).or(same.flatten()).as_deref());
-        let group = group.unwrap_or_else(|| p.group.clone());
-        let s = Session::resume(ctx, p, chain.clone(), self.set.scrollback, scheme, &text, parked);
-        let page = Page::Term(Box::new(Term { s, v: View::default(), ask: None, group, chain, parked, files: Default::default(), back: Back::default(), log, kept: Instant::now(), wipe: None }));
+        let (log, text) = self.recall(&own, old.map(|o| o.0).or(same.flatten()).as_deref());
+        let group = group.unwrap_or_else(|| own.group.clone());
+        let mut s = Session::resume(ctx, p, chain.clone(), self.set.scrollback, scheme, &text, parked);
+        s.profile = own;
+        let page = Page::Term(Box::new(Term { s, v: View::default(), ask: None, group, chain, parked, files: Default::default(), links: Default::default(), back: Back::default(), log, kept: Instant::now(), wipe: None }));
         match at {
             Some(i) => {
                 self.tabs[i].page = page;
@@ -475,6 +503,73 @@ impl App {
             }
             None => self.push(page),
         }
+    }
+
+    /// La connessione con ciò che prende dal suo gruppo e dalle preferenze.
+    fn dressed(&self, p: Profile) -> Profile {
+        let Safe::Open(v) = &self.safe else { return Profile { clear: p.clear || self.set.clear, ..p } };
+        let mut p = match v.data.teams.get(&p.group) {
+            Some(t) => p.under(&t.base),
+            None => p,
+        };
+        p.clear |= self.set.clear;
+        if p.kind == Kind::Local && crate::agents::argv(&p.command).is_some() {
+            for (k, x) in &v.data.keys {
+                p.env += &format!("\n{k}={x}");
+            }
+        }
+        if p.stay
+            && p.cwd.trim().is_empty()
+            && let Some(d) = v.data.folders.get(&p.door_name())
+        {
+            p.cwd.clone_from(d);
+        }
+        p
+    }
+
+    /// Le cartelle in cui si trovano le shell che la volta dopo devono ripartire da lì.
+    fn remember_folders(&mut self) {
+        let Safe::Open(v) = &self.safe else { return };
+        let new: Vec<(String, String)> = self
+            .tabs
+            .iter()
+            .filter_map(|t| {
+                let Page::Term(t) = &t.page else { return None };
+                let (far, key) = (t.s.shared.far()?, t.s.profile.door_name());
+                (v.data.folders.get(&key) != Some(&far)).then_some((key, far))
+            })
+            .collect();
+        if !new.is_empty() {
+            self.amend(|v| v.folders.extend(new));
+        }
+    }
+
+    /// Cosa possono fare gli agenti in un gruppo.
+    fn reach(&self, group: &str) -> crate::model::Reach {
+        match &self.safe {
+            Safe::Open(v) => v.data.teams.get(group).map(|t| t.agents).unwrap_or_default(),
+            _ => Default::default(),
+        }
+    }
+
+    /// Per ogni shell locale, le altre console del suo gruppo: SSH, Telnet, seriali, locali.
+    /// La shell comune no: è di chi usa l'app, e da lì un agente parlerebbe a tutte senza chiederlo.
+    fn seats(tabs: &[Tab], reach: impl Fn(&str) -> crate::model::Reach) -> Vec<crate::agents::Seat> {
+        use crate::agents::{Peer, Seat};
+        let mine = tabs.iter().filter_map(|t| match &t.page {
+            Page::Term(x) if x.s.shared.token().is_some() => Some((t.id, x)),
+            _ => None,
+        });
+        mine.map(|(id, x)| {
+            let list = if x.group.is_empty() { vec![] } else { Self::members(tabs, &x.group) };
+            let peers = list
+                .into_iter()
+                .filter(|m| m.tab != id)
+                .map(|m| Peer { name: m.name, kind: m.s.profile.kind.label(), shared: m.s.shared.clone(), screen: m.s.screen.clone() })
+                .collect();
+            Seat { me: x.s.shared.clone(), group: x.group.clone(), reach: reach(&x.group), peers }
+        })
+        .collect()
     }
 
     /// Le connessioni cadute si riprovano da sole, sempre più di rado. Mai dopo un accesso rifiutato:
@@ -548,7 +643,9 @@ impl App {
             Page::Term(t) => Some(t.group.clone()),
             _ => None,
         });
-        self.profiles().into_iter().map(|p| p.group).chain(open).filter(|g| !g.is_empty()).collect()
+        // Anche quelli ancora vuoti.
+        let teams = if let Safe::Open(v) = &self.safe { v.data.teams.keys().cloned().collect() } else { vec![] };
+        self.profiles().into_iter().map(|p| p.group).chain(open).chain(teams).filter(|g| !g.is_empty()).collect()
     }
 
     /// Porta alla shell comune del gruppo, creandola se non c'è. Vuoto: tutte le sessioni.
@@ -788,6 +885,7 @@ impl App {
 
     fn close(&mut self, i: usize) {
         let Some(id) = self.tabs.get(i).map(|t| t.id) else { return };
+        self.remember_folders();
         let was = self.active == i;
         let w = self.wins.iter().position(|w| w.root.has(id)).unwrap_or(0);
         self.detach(id);
@@ -880,6 +978,9 @@ impl App {
                 if let Some(p) = self.pending_save.take() {
                     self.save_profile(p, None);
                 }
+                if let Some((o, over, prefs)) = self.unpacked.take() {
+                    self.unpack(ctx, o, over, prefs);
+                }
             }
             Ok(Err(e)) => {
                 self.safe = if Vault::exists(store::dir()) { Safe::Locked } else { Safe::None };
@@ -908,6 +1009,10 @@ impl App {
         // Portano con sé le password.
         self.closed.clear();
         self.form = Form::new(Profile::default());
+        self.teams = Default::default();
+        if matches!(self.dialog, Some(Dialog::Keys { .. })) {
+            self.dialog = None;
+        }
         self.probes.clear();
         self.queue.clear();
         self.safe = Safe::Locked;
@@ -1027,6 +1132,7 @@ impl App {
     // ---- prove ----
 
     fn test(&mut self, ctx: &Context, p: &Profile, key: String, seen: bool) {
+        let p = &self.dressed(p.clone());
         let x = match self.chain(p) {
             Ok(chain) => Probe::start(ctx, p, chain, schemes::pick(&self.set.scheme, true), seen),
             Err(e) => Probe::failed(e),
@@ -1117,6 +1223,21 @@ impl App {
                     self.toggle_files(i);
                 }
             }
+            Deed::Tunnels(tab) => {
+                if let Some(Page::Term(t)) = self.tabs.iter_mut().find(|t| t.id == tab).map(|t| &mut t.page) {
+                    t.links.open = !t.links.open;
+                    // I due pannelli stanno nello stesso posto.
+                    t.files.open &= !t.links.open;
+                }
+                if let Some(i) = self.index(tab) {
+                    self.go(i);
+                }
+            }
+            Deed::Revoke(tab) => {
+                if let Some(Page::Term(t)) = self.tabs.iter().find(|t| t.id == tab).map(|t| &t.page) {
+                    crate::agents::revoke(&t.s.shared);
+                }
+            }
             Deed::Keep(q) => self.keep_connection(q),
             Deed::Record(tab) => {
                 let Some(Page::Term(t)) = self.tabs.iter().find(|t| t.id == tab).map(|t| &t.page) else { return };
@@ -1205,6 +1326,14 @@ impl App {
         }
         if !duck::PHONE && (t.s.profile.kind == Kind::Local || t.s.shared.remote().is_some() || t.files.open) && ui.button(if t.files.open { tr("Chiudi i file") } else { tr("File") }).clicked() {
             out = Some(Deed::Files(tab.id));
+            ui.close();
+        }
+        if (t.s.shared.tunnels().is_some() || t.links.open) && ui.button(if t.links.open { tr("Chiudi i tunnel") } else { tr("Tunnel") }).clicked() {
+            out = Some(Deed::Tunnels(tab.id));
+            ui.close();
+        }
+        if crate::agents::active(&t.s.shared).is_some() && ui.button(tr("Togli il permesso all'agente")).clicked() {
+            out = Some(Deed::Revoke(tab.id));
             ui.close();
         }
         if !cfg!(handheld) && ui.button(if t.s.shared.recording().is_some() { tr("Smetti di registrare") } else { tr("Registra in un file") }).clicked() {
@@ -1501,6 +1630,9 @@ impl App {
             let how = if k.post_quantum { tr("post-quantum") } else { tr("classico") };
             out += &tf!("\nScambio {}: {}\nCifrario: {}", how, k.name, k.cipher);
         }
+        if let Some((_, last)) = crate::agents::active(&t.s.shared) {
+            out += &tf!("\nAgente: {}", last.unwrap_or_else(|| tr("ha il permesso").into()));
+        }
         if let Some(f) = t.s.shared.recording() {
             out += &tf!("\nRegistro: {}", f.display());
         }
@@ -1557,6 +1689,7 @@ impl App {
         let set = Settings { font_size: self.font_for(id, ui.available_width()), ..self.set.clone() };
         let whole = ui.available_rect_before_wrap();
         let room = self.drawer(ui, p, i);
+        let room = self.links(ui, p, i, room);
         let told = matches!(&self.tabs[i].page, Page::Term(t) if self.wins[self.win()].root.panes().into_iter().filter_map(|x| self.index(x)).any(|x| matches!(&self.tabs[x].page, Page::Group(g) if g.name == t.group)));
         let mut ui = ui.new_child(egui::UiBuilder::new().id_salt(("schermo", id)).max_rect(room));
         ui.set_clip_rect(room.intersect(ui.clip_rect()));
@@ -1697,7 +1830,7 @@ impl App {
             if let Some(why) = a.wrong {
                 ui.label(RichText::new(why).color(p.red));
             }
-            let mut enter = false;
+            let mut enter = a.easy && ui.input(|i| i.key_pressed(Key::Enter));
             for (i, (label, echo)) in a.fields.iter().enumerate() {
                 duck::caption(ui, p, label);
                 ui.add_space(-6.0);
@@ -1789,6 +1922,45 @@ impl App {
                             keep = false;
                             self.delete_profile(name);
                             self.form.open = false;
+                        }
+                        if duck::soft(ui, tr("Annulla")).clicked() {
+                            keep = false;
+                        }
+                    });
+                }
+                Dialog::DropGroup(g) => {
+                    ui.heading(tf!("Eliminare il gruppo «{}»?", g));
+                    ui.label(tr("Le sue connessioni restano salvate, senza gruppo. Spariscono le impostazioni del gruppo."));
+                    ui.horizontal(|ui| {
+                        if duck::danger(ui, p, tr("Elimina")).clicked() {
+                            keep = false;
+                            self.delete_group(g);
+                        }
+                        if duck::soft(ui, tr("Annulla")).clicked() {
+                            keep = false;
+                        }
+                    });
+                }
+                Dialog::Export(d) => keep = self.export_dialog(ui, p, d),
+                Dialog::Import(d) => keep = self.import_dialog(ui, p, d),
+                Dialog::Keys { known, more } => {
+                    ui.heading(tr("Chiavi degli agenti"));
+                    ui.label(tr("Stanno nella cassaforte, e arrivano solo agli agenti aperti dalla pagina del +. Vuote: l'agente usa l'accesso che ha già."));
+                    for (name, value) in known.iter_mut() {
+                        duck::caption(ui, p, name);
+                        ui.add_space(-6.0);
+                        duck::secret(ui, duck::field(value).desired_width(f32::INFINITY));
+                    }
+                    duck::caption(ui, p, tr("Altre variabili, una per riga: NOME=valore"));
+                    ui.add_space(-6.0);
+                    ui.add(egui::TextEdit::multiline(more).hint_text("OLLAMA_HOST=127.0.0.1:11434").desired_rows(2).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
+                    ui.horizontal(|ui| {
+                        if duck::primary(ui, p, tr("Salva")).clicked() {
+                            keep = false;
+                            let typed = known.iter().map(|(k, v)| (k.to_string(), v.trim().to_string()));
+                            let rest = more.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string()));
+                            let all = typed.chain(rest).filter(|(k, v)| !k.is_empty() && !v.is_empty()).collect();
+                            self.amend(|v| v.keys = all);
                         }
                         if duck::soft(ui, tr("Annulla")).clicked() {
                             keep = false;
@@ -2227,6 +2399,9 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut egui::RawInput) {
         #[cfg(target_os = "ios")]
         raw.events.extend(crate::handset::typed());
+        if frame::one_grab(&mut self.late, &mut raw.events) {
+            ctx.request_repaint();
+        }
         frame::grab_edges(ctx, raw);
         let in_term = matches!(self.tabs.get(self.active), Some(Tab { id, page: Page::Term(_), .. }) if ctx.memory(|m| m.has_focus(view::focus_id(*id))));
         let asked = self.tabs.len() > 1 && matches!(self.tabs.get(self.active), Some(Tab { page: Page::Start, .. }));
@@ -2317,6 +2492,7 @@ impl eframe::App for App {
             }
         }
 
+        crate::agents::publish(Self::seats(&self.tabs, |g| self.reach(g)));
         self.watch_jobs(&ctx);
 
         #[cfg(target_os = "ios")]
@@ -2432,5 +2608,50 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Reach;
+
+    fn tab(id: u64, group: &str, kind: Kind, host: &str) -> Tab {
+        let p = Profile { host: host.into(), command: "sh".into(), group: group.into(), ..Profile::of(kind) };
+        let mut s = Session::resume(&Context::default(), p.clone(), vec![], 10, schemes::pick("", true), b"", true);
+        s.profile = p;
+        if kind == Kind::Local {
+            s.shared.set_token(format!("gettone {id}"));
+        }
+        let page = Page::Term(Box::new(Term { s, v: View::default(), ask: None, group: group.into(), chain: vec![], parked: true, files: Default::default(), links: Default::default(), back: Back::default(), log: None, kept: Instant::now(), wipe: None }));
+        Tab { id, page, done: None }
+    }
+
+    #[test]
+    fn an_agent_sees_every_console_of_its_group_but_never_the_common_shell() {
+        let mut tabs = vec![
+            tab(1, "web", Kind::Local, ""),
+            tab(2, "web", Kind::Ssh, "srv"),
+            tab(3, "web", Kind::Serial, ""),
+            tab(4, "web", Kind::Local, ""),
+            tab(5, "web", Kind::Telnet, "sw"),
+            tab(6, "db", Kind::Ssh, "altro"),
+            Tab { id: 7, page: Page::Group(Box::new(Group::new("web".into()))), done: None },
+            Tab { id: 8, page: Page::Group(Box::new(Group::new(String::new()))), done: None },
+        ];
+        let kinds = |tabs: &[Tab], id: u64| -> Vec<&str> {
+            let me = format!("gettone {id}");
+            let all = App::seats(tabs, |_| Reach::Ask);
+            assert_eq!(all.len(), 2, "solo le shell di questo computer hanno un agente");
+            all.iter().find(|s| s.me.token().as_ref() == Some(&me)).unwrap().peers.iter().map(|p| p.kind).collect()
+        };
+        assert_eq!(kinds(&tabs, 1), [Kind::Ssh, Kind::Serial, Kind::Local, Kind::Telnet].map(Kind::label));
+        // Portata fuori dal gruppo non vede più niente; in un altro vede quello.
+        for (group, sees) in [("", vec![]), ("db", vec!["SSH"])] {
+            let Page::Term(t) = &mut tabs[0].page else { unreachable!() };
+            t.group = group.into();
+            assert_eq!(kinds(&tabs, 1), sees);
+        }
+        assert_eq!(kinds(&tabs, 4).len(), 3);
     }
 }

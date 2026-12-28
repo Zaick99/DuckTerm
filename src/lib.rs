@@ -1,5 +1,6 @@
 //! DuckTerm: terminale, SSH, Telnet e seriale con le connessioni in una cassaforte post-quantum.
 
+pub mod agents;
 #[cfg(target_os = "android")]
 #[path = "android.rs"]
 mod handset;
@@ -7,6 +8,7 @@ mod handset;
 #[path = "ios.rs"]
 mod handset;
 pub mod app;
+pub mod bundle;
 pub mod capture;
 mod compare;
 mod digest;

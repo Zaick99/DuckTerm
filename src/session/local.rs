@@ -38,7 +38,7 @@ fn spawn(
     size: WindowSize,
     proxy: Proxy,
 ) -> Result<alacritty_terminal::event_loop::EventLoopSender, String> {
-    let mut parts = split(&p.command);
+    let mut parts = crate::agents::argv(&p.command).unwrap_or_else(|| split(&p.command));
     if parts.is_empty() {
         parts = shells().first().map(|s| split(&s.1)).unwrap_or_default();
     }
@@ -63,6 +63,14 @@ fn spawn(
     };
     for (k, v) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor"), ("TERM_PROGRAM", "DuckTerm")] {
         opt.env.insert(k.into(), v.into());
+    }
+    for (k, v) in p.env.lines().filter_map(|l| l.split_once('=')) {
+        opt.env.insert(k.trim().into(), v.trim().into());
+    }
+    if let Some((at, token)) = crate::agents::seat() {
+        opt.env.insert(crate::agents::VAR.into(), at);
+        crate::agents::wire(&mut opt.env);
+        proxy.0.set_token(token);
     }
     // Aperto da un'icona, macOS non dice in che lingua si scrive: senza, i caratteri non ASCII si rompono.
     if cfg!(target_os = "macos") && ["LC_ALL", "LC_CTYPE", "LANG"].iter().all(|k| std::env::var_os(k).is_none()) {

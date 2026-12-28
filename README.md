@@ -7,7 +7,7 @@
 **A free, open source SSH, Telnet, SFTP and serial terminal written in Rust.**<br>
 As simple as PuTTY, with tabs, split panes, one command on many servers and a post-quantum vault.
 
-<a href="https://github.com/Zaick99/DuckTerm/releases/latest"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.3.12"></a>
+<a href="https://github.com/Zaick99/DuckTerm/releases/latest"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.3.13"></a>
 <a href="LICENSE"><img src="assets/readme/badge-license.svg" height="28" alt="MIT license"></a>
 
 <a href="#download"><img src="assets/readme/badge-download.svg" height="28" alt="Download"></a>
@@ -63,19 +63,20 @@ It updates itself, except on phones. On Android, for now, a new version installs
 
 ## What it does
 
-- **SSH** with passwords, keys, agent, jump hosts and port forwarding, and post-quantum key exchange where the server has it.
+- **SSH** with passwords, keys, agent, jump hosts, proxies and X11, and post-quantum key exchange where the server has it. **Tunnels** open and close while you work.
 - **Telnet, raw TCP and serial** consoles for switches, routers and everything older than you.
 - **Cluster commands**: run `apt update` or `show mac address-table` on a whole group and read who answered what, or only where the answers differ.
+- **AI agents in a group**: drop Claude Code or Codex on it and they work on its consoles, with your permission and in plain sight.
 - **Files** beside every shell, local ones included: drag them in, out, or from one server to another over SFTP.
 - **Readable output**: IP addresses, interfaces and errors coloured on any device, with nothing to install there.
-- **Import** from OpenSSH, PuTTY and Tabby. **Six languages**, light and dark.
+- **Import** from OpenSSH, PuTTY and Tabby, and the whole configuration in **one encrypted file**. **Six languages**, light and dark.
 
 The details of each are in the [guide](docs/guide.md).
 
 ## Questions
 
-**Is it an alternative to PuTTY, MobaXterm, Termius or Tabby?** Yes, for SSH, Telnet, serial and SFTP. It has no X11
-forwarding, Zmodem or plugins.
+**Is it an alternative to PuTTY, MobaXterm, Termius or Tabby?** Yes, for SSH, Telnet, serial and SFTP. It has no Zmodem
+and no plugins.
 
 **Is it free?** Yes, under the MIT license, with no account and no telemetry. Once a day it asks GitHub for a newer version, and
 you can turn that off.

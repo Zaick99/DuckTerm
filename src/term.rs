@@ -6,7 +6,7 @@
 use crate::lang::tr;
 use crate::tf;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ use crate::capture::{Capture, cursor_line, full_above};
 use crate::files::{Move, Remote};
 use crate::journal::Journal;
 use crate::schemes::Scheme;
+use crate::session::tunnel::Tunnels;
 
 /// Mai più di ~250 fotogrammi al secondo: sotto i 4 ms si scalda la CPU senza che si veda.
 const FRAME: Duration = Duration::from_millis(4);
@@ -44,6 +45,8 @@ pub struct Ask {
     pub title: String,
     pub text: String,
     pub danger: bool,
+    /// Invio vale come il pulsante.
+    pub easy: bool,
     /// Etichetta e se il testo si può mostrare mentre si scrive.
     pub fields: Vec<(String, bool)>,
     pub ok: &'static str,
@@ -77,6 +80,18 @@ pub struct Shared {
     capture: Mutex<Option<Capture>>,
     /// I file della macchina, finché è collegata in SSH.
     remote: Mutex<Option<Arc<Remote>>>,
+    /// I tunnel del collegamento, finché è aperto.
+    tunnels: Mutex<Option<Arc<Tunnels>>>,
+    /// La cartella della shell dall'altra parte, l'ultima volta che la si è saputa.
+    far: Mutex<Option<String>>,
+    /// Il gettone di chi ci gira dentro, se è una shell di questo computer.
+    token: Mutex<Option<String>>,
+    /// L'ultima volta che ci ha scritto un agente.
+    guest: Mutex<Option<Instant>>,
+    /// Quante volte ci si è scritto.
+    typed: AtomicU64,
+    /// Quante domande aspettano una risposta.
+    asked: AtomicUsize,
     moves: Mutex<Vec<Arc<Move>>>,
     /// Il processo della shell locale.
     pub pid: Mutex<Option<u32>>,
@@ -144,6 +159,7 @@ impl Shared {
     }
     pub fn input(&self, bytes: impl Into<Vec<u8>>) {
         self.touched.store(true, Ordering::Relaxed);
+        self.typed.fetch_add(1, Ordering::Relaxed);
         self.send(Cmd::Input(bytes.into()));
     }
     pub fn set_writer(&self, w: impl Fn(Cmd) + Send + Sync + 'static) {
@@ -181,6 +197,47 @@ impl Shared {
     pub fn set_remote(&self, r: Option<Arc<Remote>>) {
         *lock(&self.remote) = r;
         self.notify();
+    }
+    pub fn tunnels(&self) -> Option<Arc<Tunnels>> {
+        lock(&self.tunnels).clone()
+    }
+    pub(crate) fn set_tunnels(&self, t: Option<Arc<Tunnels>>) {
+        *lock(&self.tunnels) = t;
+        self.notify();
+    }
+    pub(crate) fn context(&self) -> egui::Context {
+        self.ctx.clone()
+    }
+    pub fn token(&self) -> Option<String> {
+        lock(&self.token).clone()
+    }
+    pub(crate) fn set_token(&self, t: String) {
+        *lock(&self.token) = Some(t);
+    }
+    /// Prende la sessione per un comando; falso se ce n'è già uno.
+    pub fn claim(&self) -> bool {
+        !self.capturing.swap(true, Ordering::AcqRel)
+    }
+    pub fn typed(&self) -> u64 {
+        self.typed.load(Ordering::Relaxed)
+    }
+    pub(crate) fn set_far(&self, d: String) {
+        *lock(&self.far) = Some(d);
+        self.notify();
+    }
+    pub fn far(&self) -> Option<String> {
+        lock(&self.far).clone()
+    }
+    /// Finisce dopo `t` in cui non si stava aspettando chi usa l'app.
+    pub(crate) async fn idle_for(&self, t: Duration) {
+        const STEP: Duration = Duration::from_millis(100);
+        let mut left = t;
+        while !left.is_zero() {
+            tokio::time::sleep(STEP).await;
+            if self.asked.load(Ordering::Relaxed) == 0 {
+                left = left.saturating_sub(STEP);
+            }
+        }
     }
     /// La cartella in cui sta la shell locale.
     pub fn folder(&self) -> Option<std::path::PathBuf> {
@@ -287,6 +344,25 @@ impl Shared {
         self.capturing.store(true, Ordering::Release);
         self.input(format!("{command}\r"));
     }
+    /// Segna che adesso scrive un agente.
+    pub(crate) fn hosted(&self) {
+        *lock(&self.guest) = Some(Instant::now());
+    }
+    fn hosting(&self) -> bool {
+        lock(&self.guest).is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+    }
+    /// Una riga sopra al prompt, che resta nel testo della console con ciò che segue.
+    pub(crate) fn sign(&self, screen: &Screen, who: &str) {
+        // ConPTY ridisegna da sé il suo schermo: una riga in più lo sfaserebbe.
+        if cfg!(windows) && self.token().is_some() {
+            return;
+        }
+        let who: String = who.chars().filter(|c| !c.is_control()).take(60).collect();
+        // Scende e risale, così in fondo allo schermo c'è posto; poi apre una riga sopra al prompt.
+        let line = format!("\x1bD\x1b[A\x1b7\x1b[L\r\x1b[0;38;5;208m● {who}\x1b[0m\x1b8\x1b[B");
+        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut *screen.lock(), line.as_bytes());
+        self.notify();
+    }
     pub fn with_capture<R>(&self, f: impl FnOnce(&mut Capture) -> R) -> Option<R> {
         lock(&self.capture).as_mut().map(f)
     }
@@ -303,10 +379,27 @@ impl Shared {
         ok: &'static str,
         danger: bool,
     ) -> Option<Vec<String>> {
+        self.pose(title.into(), text.into(), fields, ok, danger, false).await
+    }
+
+    /// Una domanda senza rischi: basta Invio.
+    pub async fn agree(&self, title: String, text: &str, ok: &'static str) -> bool {
+        self.pose(title, text.into(), vec![], ok, false, true).await.is_some()
+    }
+
+    async fn pose(&self, title: String, text: String, fields: Vec<(String, bool)>, ok: &'static str, danger: bool, easy: bool) -> Option<Vec<String>> {
         let (reply, answer) = oneshot::channel();
         let wrong = lock(&self.wrong).take();
-        lock(&self.asks).push_back(Ask { title: title.into(), text: text.into(), danger, fields, ok, wrong, reply });
+        lock(&self.asks).push_back(Ask { title, text, danger, easy, fields, ok, wrong, reply });
         self.notify();
+        struct Out<'a>(&'a AtomicUsize);
+        impl Drop for Out<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::Relaxed);
+            }
+        }
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        let _out = Out(&self.asked);
         answer.await.ok().flatten()
     }
 }
@@ -404,6 +497,12 @@ pub fn new(ctx: &egui::Context, scrollback: usize, scheme: Arc<Scheme>) -> (Scre
         capturing: AtomicBool::new(false),
         capture: Mutex::new(None),
         remote: Mutex::new(None),
+        tunnels: Mutex::new(None),
+        far: Mutex::new(None),
+        token: Mutex::new(None),
+        guest: Mutex::new(None),
+        typed: AtomicU64::new(0),
+        asked: AtomicUsize::new(0),
         moves: Mutex::default(),
         pid: Mutex::default(),
         said: Mutex::default(),
@@ -480,16 +579,41 @@ pub struct Sink {
     pub shared: Arc<Shared>,
     parser: Processor<StdSyncHandler>,
     guard: Guard,
+    last: Instant,
 }
 
 impl Sink {
     pub fn new(screen: Screen, shared: Arc<Shared>) -> Self {
-        Self { screen, shared, parser: Processor::new(), guard: Guard::default() }
+        Self { screen, shared, parser: Processor::new(), guard: Guard::default(), last: Instant::now() }
+    }
+    /// Da quanto non arriva niente.
+    pub(crate) fn quiet(&self) -> Duration {
+        self.last.elapsed()
+    }
+    /// La riga su cui sta il cursore.
+    pub(crate) fn line(&self) -> String {
+        cursor_line(&*self.screen.lock())
+    }
+    /// Porta in cima la riga del cursore: ciò che c'era sopra scorre, e lì si ritrova.
+    pub(crate) fn lift(&mut self) {
+        let at = self.screen.lock().grid().cursor.point;
+        if at.line.0 > 0 {
+            self.feed(format!("\x1b[{}S\x1b[1;{}H", at.line.0, at.column.0 + 1).as_bytes());
+        }
     }
     pub fn feed(&mut self, bytes: &[u8]) {
+        self.last = Instant::now();
         let mut own = bytes.to_vec();
         let n = self.guard.pass(&mut own);
-        let bytes = &own[..n];
+        own.truncate(n);
+        // Ciò che ha fatto un agente deve restare: il suo `clear` non cancella lo storico.
+        const WIPE: &[u8] = b"\x1b[3J";
+        if self.shared.hosting() {
+            while let Some(i) = own.windows(WIPE.len()).position(|w| w == WIPE) {
+                own.drain(i..i + WIPE.len());
+            }
+        }
+        let bytes = &own[..];
         // A pezzi, per restituire il blocco all'interfaccia anche sotto un `cat` enorme.
         for part in bytes.chunks(16 * 1024) {
             self.parser.advance(&mut *self.screen.lock(), part);

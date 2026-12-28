@@ -10,7 +10,6 @@ use super::panes::Thing;
 use super::pics::{self, Art, Pic};
 use super::{App, Deed, Dialog, Edit, Page, Safe, Tab, Want, Whose};
 use crate::form;
-use crate::glyphs;
 use crate::duck::{self, Palette};
 use crate::motion::{self, Style};
 use crate::model::{Kind, ThemeChoice};
@@ -20,7 +19,7 @@ use crate::store;
 use crate::update::State;
 
 /// Cosa chiede la pagina che non sia una semplice preferenza.
-enum Do {
+pub(super) enum Do {
     /// Dimentica il testo delle console.
     Blank,
     Forget,
@@ -34,6 +33,9 @@ enum Do {
     Tab(Deed),
     /// Installa la versione nuova, o porta dove la si scarica.
     Update,
+    Export,
+    Unpack,
+    Keys,
     Icon(Whose),
     Gather(u64),
     #[cfg(not(handheld))]
@@ -169,7 +171,6 @@ struct Sheet<'a> {
 }
 
 enum Lead {
-    Icon(String),
     /// Il segno di un passo: a destra non c'è nulla, e il testo prende tutta la riga.
     Step(char),
 }
@@ -230,7 +231,6 @@ impl Sheet<'_> {
                     if let Some(l) = lead {
                         let (r, _) = ui.allocate_exact_size(Vec2::splat(if step { 32.0 } else { 26.0 }), Sense::hover());
                         let (glyph, size) = match l {
-                            Lead::Icon(id) => ((!glyphs::paint(ui, &id, r)).then_some('\u{f009}'), 18.0),
                             Lead::Step(g) => {
                                 ui.painter().rect_filled(r, duck::CONTROL, p.accent_soft);
                                 (Some(g), 15.0)
@@ -486,6 +486,8 @@ impl App {
         // Esc chiude prima una tendina, un dialogo o la ricerca.
         let busy = self.dialog.is_some() || egui::Popup::is_any_open(ui.ctx()) || self.prefs.wide || !self.prefs.find.is_empty();
         let mut quit = !busy && ui.input(|i| i.key_pressed(Key::Escape));
+        // Mentre si dà un nome nuovo a un gruppo, Esc annulla solo quello.
+        quit &= !(quit && self.teams.calm());
         let from = motion::mark(ui);
         if duck::PHONE && small {
             self.phone_settings(ui, p, &mut act, &mut quit);
@@ -531,6 +533,16 @@ impl App {
                 State::Ready(v, how, _) => self.dialog = Some(Dialog::Update { version: v.to_string(), admin: matches!(how, crate::update::How::Deb(_)) }),
                 _ => ctx.open_url(egui::OpenUrl::new_tab(crate::update::PAGE)),
             },
+            Some(Do::Export) => self.dialog = Some(Dialog::Export(super::pack::Export::new())),
+            Some(Do::Unpack) => self.dialog = Some(Dialog::Import(super::pack::Import::new(None))),
+            Some(Do::Keys) => {
+                if let Safe::Open(v) = &self.safe {
+                    let names = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"];
+                    let known = names.map(|n| (n, v.data.keys.get(n).cloned().unwrap_or_default())).into();
+                    let more = v.data.keys.iter().filter(|k| !names.contains(&k.0.as_str())).map(|(k, v)| format!("{k}={v}\n")).collect();
+                    self.dialog = Some(Dialog::Keys { known, more });
+                }
+            }
             Some(Do::Lock) => self.lock(),
             Some(Do::Unlock) => self.unlock(&ctx),
             #[cfg(not(handheld))]
@@ -779,6 +791,19 @@ impl App {
             self.motion.track(ui, Id::unique(("sezione", k)), from, Style::Rise(self.prefs.from), false);
             return quit;
         }
+        if k == GROUPS {
+            // Una riga trovata cercando sta fra quelle che valgono per tutti.
+            if self.prefs.show.is_some() {
+                self.teams = Default::default();
+            }
+            self.teams_page(ui, p, act, &mut |app, ui, act| {
+                let mut sheet = Sheet { p, section: k, hits: None, show: app.prefs.show.take(), first: true, lead: None, tall: 32.0 };
+                app.rows(ui, &mut sheet, act);
+                app.prefs.show = sheet.show;
+            });
+            self.motion.track(ui, Id::unique(("sezione", k)), from, Style::Rise(self.prefs.from), false);
+            return quit;
+        }
         let area = ScrollArea::vertical().id_salt(("sezione", k)).auto_shrink(false);
         area.show(ui, |ui| {
             column(ui, &mut |ui| {
@@ -838,6 +863,7 @@ impl App {
                 s.card(ui, tr("Come si aprono"), |ui, s| {
                     s.show(ui, &mut self.set.grid, tr("Apri i gruppi a griglia"), tr("Tutte le console in una finestra, con la shell comune sotto"), Pic::Grid);
                     s.show(ui, &mut self.set.revive, tr("Ricollega ciò che cade"), tr("Da solo, sempre più di rado. Mai dopo un accesso rifiutato"), Pic::Revive);
+                    s.check(ui, &mut self.set.clear, tr("Pulisci lo schermo dopo l'accesso"), tr("Su ogni connessione. Si può scegliere anche solo per una, o per un gruppo"));
                     s.show(ui, &mut self.set.reopen, tr("Riapri le schede di prima"), tr("All'avvio, ricollegate e disposte com'erano"), Pic::Tabs);
                     let had = self.set.recall;
                     s.show(ui, &mut self.set.recall, tr("Ricorda il testo delle console"), tr("Riaprendo una connessione si rilegge ciò che c'era, fino a clear"), Pic::Recall);
@@ -1088,6 +1114,7 @@ impl App {
             p,
             profiles: &all,
             icons: self.group_icons().clone(),
+            teams: if let Safe::Open(v) = &self.safe { v.data.teams.clone() } else { Default::default() },
             safe: &self.safe,
             unlock_error: &self.unlock_error,
             folded: if let Safe::Open(v) = &self.safe { v.data.folded.clone() } else { Default::default() },
@@ -1152,30 +1179,6 @@ impl App {
     }
 
     fn group_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
-        let groups = self.groups();
-        if !groups.is_empty() {
-            sheet.card(ui, tr("Gruppi"), |ui, sheet| {
-                for g in groups {
-                    let (live, off) = self.group_state(&g);
-                    let new = self.unopened(&g).len();
-                    sheet.lead = Some(Lead::Icon(self.group_icon(&g)));
-                    sheet.put(ui, &g, &tf!("Aperte {} · chiuse {}", live, off + new), false, |ui| {
-                        if ui.button(tr("Icona…")).clicked() {
-                            *act = Some(Do::Icon(Whose::Group(g.clone())));
-                        }
-                        if ui.button(tr("Shell comune")).clicked() {
-                            *act = Some(Do::Tab(Deed::Common(g.clone())));
-                        }
-                        if live > 0 && ui.button(tr("Disconnetti")).clicked() {
-                            *act = Some(Do::Tab(Deed::Disconnect(g.clone())));
-                        }
-                        if off + new > 0 && ui.button(if off > 0 { tr("Ricollega") } else { tr("Apri") }).clicked() {
-                            *act = Some(Do::Tab(Deed::Gather(g.clone())));
-                        }
-                    });
-                }
-            });
-        }
         sheet.card(ui, tr("Sessioni aperte"), |ui, sheet| {
             sheet.row(ui, tr("Shell comune su tutte le sessioni aperte"), "", |ui| {
                 if ui.button(tr("Apri")).clicked() {
@@ -1273,6 +1276,32 @@ impl App {
                     sheet.row(ui, tr("Importa da altri programmi"), tr("Le connessioni di OpenSSH, PuTTY e Tabby che non ci sono già"), |ui| {
                         if ui.button(tr("Importa")).clicked() {
                             *act = Some(Do::Import);
+                        }
+                    });
+                });
+            }
+        }
+        if !matches!(self.safe, Safe::Locked | Safe::Working(_)) {
+            let open = matches!(self.safe, Safe::Open(_));
+            sheet.card(ui, tr("Tutta la configurazione, in un file"), |ui, sheet| {
+                if open {
+                    sheet.row(ui, tr("Esporta"), tr("Connessioni, gruppi, password, chiavi e preferenze, cifrate con la password della cassaforte"), |ui| {
+                        if ui.button(tr("Esporta…")).clicked() {
+                            *act = Some(Do::Export);
+                        }
+                    });
+                }
+                sheet.row(ui, tr("Importa"), tr("Da un file .duckterm, con la password della cassaforte da cui viene"), |ui| {
+                    if ui.button(tr("Importa…")).clicked() {
+                        *act = Some(Do::Unpack);
+                    }
+                });
+            });
+            if open && !cfg!(handheld) {
+                sheet.card(ui, tr("Agenti AI"), |ui, sheet| {
+                    sheet.row(ui, tr("Chiavi degli agenti"), tr("ANTHROPIC_API_KEY, OPENAI_API_KEY e le altre, solo per gli agenti aperti da DuckTerm"), |ui| {
+                        if ui.button(tr("Modifica…")).clicked() {
+                            *act = Some(Do::Keys);
                         }
                     });
                 });

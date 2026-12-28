@@ -45,6 +45,13 @@ pub enum Thing {
     Saved(String),
 }
 
+/// Un confine preso, e com'erano i riquadri in quel momento.
+pub struct Grip {
+    win: u64,
+    root: Node,
+    lines: Vec<Divider>,
+}
+
 pub struct Drag {
     pub thing: Thing,
     face: Face,
@@ -85,6 +92,8 @@ pub struct Face {
     pub group: Option<String>,
     /// Il colore principale della sua icona.
     pub tone: Color32,
+    /// Dentro c'è un agente che può usare le altre schede.
+    pub agent: bool,
 }
 
 impl Face {
@@ -92,12 +101,23 @@ impl Face {
         if !self.icon.is_empty() { 26.0 } else if self.done.is_some() { 18.0 } else if self.dot.is_some() { 14.0 } else { 0.0 }
     }
 
+    /// Il nome, e accanto se c'è un agente.
+    fn job(&self, fg: Color32, accent: Color32) -> egui::text::LayoutJob {
+        let mut j = egui::text::LayoutJob::default();
+        j.append(&self.name, 0.0, egui::TextFormat::simple(FontId::proportional(13.0), fg));
+        if self.agent {
+            j.append(&format!("● {}", tr("agente")), 8.0, egui::TextFormat::simple(FontId::proportional(11.0), accent));
+        }
+        j
+    }
+
     fn text(&self, ui: &Ui, fg: Color32) -> std::sync::Arc<egui::Galley> {
-        ui.painter().layout_no_wrap(self.name.clone(), FontId::proportional(13.0), fg)
+        let accent = duck::palette(ui.visuals().dark_mode).accent_text;
+        ui.fonts_mut(|f| f.layout_job(self.job(fg, accent)))
     }
 
     fn width_in(&self, ctx: &Context) -> f32 {
-        let text = ctx.fonts_mut(|f| f.layout_no_wrap(self.name.clone(), FontId::proportional(13.0), Color32::WHITE).size().x);
+        let text = ctx.fonts_mut(|f| f.layout_job(self.job(Color32::WHITE, Color32::WHITE)).size().x);
         (text + self.lead() + 54.0).max(84.0)
     }
 
@@ -141,12 +161,13 @@ impl Face {
         if self.icon.is_empty() && name < 1.0 {
             paint.text(icon.center(), egui::Align2::CENTER_CENTER, self.sign, FontId::proportional(14.0), fg.gamma_multiply(1.0 - name));
         }
-        let mut job = egui::text::LayoutJob::simple_singleline(self.name.clone(), FontId::proportional(13.0), fg);
+        let k = name * name;
+        let mut job = self.job(fg.gamma_multiply(k), p.accent_text.gamma_multiply(k));
         // La croce si vede solo su quella attiva o sotto il mouse, che sono larghe.
         let end = if r.width() < self.width(ui) - 1.0 { 10.0 } else { 0.0 };
         job.wrap = egui::text::TextWrapping::truncate_at_width((r.width() - 16.0 - self.lead() - end).max(1.0));
         let g = ui.painter().layout_job(job);
-        paint.galley_with_override_text_color(r.left_center() + vec2(16.0 + self.lead(), -g.size().y / 2.0), g, fg.gamma_multiply(name * name));
+        paint.galley(r.left_center() + vec2(16.0 + self.lead(), -g.size().y / 2.0), g, fg);
     }
 }
 
@@ -182,6 +203,7 @@ pub struct Zones {
     win: Option<(u64, usize)>,
     /// Trascinamento annullato: finché non si alza il dito non ne comincia un altro.
     stuck: bool,
+    grip: Option<Grip>,
     /// La scheda appena lasciata, da dove e da quando: raggiunge il suo posto.
     pub landing: Option<(u64, Pos2, f64)>,
     /// La scheda sotto il mouse.
@@ -369,12 +391,13 @@ impl App {
             _ if whole.is_some() => '\u{f009}',
             _ => '\u{f120}',
         };
-        Some((Face { name: cut(&name, 28), icon, sign, dot, done: self.ended(w).map(|d| (d.bad, d.at)), group: group.filter(|g| !g.is_empty()), tone }, i))
+        let agent = inside.iter().any(|t| matches!(&t.page, Page::Term(x) if crate::agents::active(&x.s.shared).is_some()));
+        Some((Face { agent, name: cut(&name, 28), icon, sign, dot, done: self.ended(w).map(|d| (d.bad, d.at)), group: group.filter(|g| !g.is_empty()), tone }, i))
     }
 
     /// `was`: la scheda da staccare, dove si vede.
     pub(super) fn start_drag(&mut self, thing: Thing, was: Option<Rect>, p: &Palette, ctx: &Context) {
-        let plain = |name: &str, dot, icon: String| Face { name: cut(name, 28), sign: '\u{f120}', dot, done: None, group: None, tone: glyphs::tone(ctx, &icon).unwrap_or(p.accent), icon };
+        let plain = |name: &str, dot, icon: String| Face { agent: false, name: cut(name, 28), sign: '\u{f120}', dot, done: None, group: None, tone: glyphs::tone(ctx, &icon).unwrap_or(p.accent), icon };
         let face = match &thing {
             Thing::Win(w) => self.wins.iter().find(|x| x.id == *w).and_then(|w| self.face(w, p, ctx)).map(|f| f.0),
             Thing::Pane(id) => self.tabs.iter().find(|t| t.id == *id).map(|t| self.look(t, p)).map(|(name, dot, icon)| plain(&name, dot, icon)),
@@ -548,6 +571,17 @@ impl App {
     pub(super) fn panes(&mut self, ui: &mut Ui, p: &Palette) {
         let area = ui.available_rect_before_wrap();
         let w = self.win();
+        // Prima dei terminali, che altrimenti se lo prenderebbero.
+        if self.zones.grip.is_some()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+            && let Some(g) = self.zones.grip.take()
+        {
+            ui.ctx().stop_dragging();
+            self.zones.stuck = true;
+            if let Some(w) = self.wins.iter_mut().find(|w| w.id == g.win) {
+                w.root = g.root;
+            }
+        }
         let mut panes = vec![];
         let mut dividers = vec![];
         let seat = |many: bool| if many { area.shrink(EDGE) } else { area };
@@ -653,29 +687,50 @@ impl App {
         if still {
             return;
         }
-        for d in &dividers {
-            let reach = if duck::PHONE { 10.0 } else { 2.0 };
+        let win = self.wins[w].id;
+        let reach = if duck::PHONE { 10.0 } else { 2.0 };
+        let lines = dividers.iter().enumerate().map(|(k, d)| {
             let zone = d.rect.expand2(if d.stacked { vec2(0.0, reach) } else { vec2(reach, 0.0) });
-            let id = ui.scope_id().with(("confine", self.wins[w].id, &d.path, d.at));
-            let r = ui.interact(zone, id, Sense::click_and_drag()).on_hover_and_drag_cursor(if d.stacked { CursorIcon::ResizeVertical } else { CursorIcon::ResizeHorizontal });
+            (zone, vec![k], if d.stacked { CursorIcon::ResizeVertical } else { CursorIcon::ResizeHorizontal })
+        });
+        // Gli incroci stanno sopra alle linee.
+        let crossings = Node::crossings(&dividers).into_iter().map(|(at, all)| (Rect::from_center_size(at, Vec2::splat(12.0 + reach * 2.0)), all, CursorIcon::AllScroll));
+        let mut held = false;
+        for (zone, all, cursor) in lines.chain(crossings).collect::<Vec<_>>() {
+            let name: Vec<_> = all.iter().map(|k| (&dividers[*k].path, dividers[*k].at)).collect();
+            let r = ui.interact(zone, ui.scope_id().with(("confine", win, name)), Sense::click_and_drag()).on_hover_and_drag_cursor(cursor);
             if r.hovered() || r.dragged() {
-                let line = d.rect.shrink2(if d.stacked { vec2(ROUND, 1.5) } else { vec2(1.5, ROUND) });
-                ui.painter().rect_filled(line, 2, p.accent);
+                for d in all.iter().map(|k| &dividers[*k]) {
+                    let line = d.rect.shrink2(if d.stacked { vec2(ROUND, 1.5) } else { vec2(1.5, ROUND) });
+                    ui.painter().rect_filled(line, 2, p.accent);
+                }
             }
             if r.double_clicked() {
-                self.wins[w].root.shift(d, None);
+                for k in &all {
+                    self.wins[w].root.shift(&dividers[*k], None);
+                }
             } else if r.dragged()
+                && !self.zones.stuck
                 && let Some(at) = r.interact_pointer_pos()
             {
-                // Sulla posizione e non sullo spostamento: arrivati al minimo, il confine aspetta il puntatore.
-                let (here, now) = if d.stacked { (at.y, d.rect.center().y) } else { (at.x, d.rect.center().x) };
-                let (to, snap) = d.snap(here, &dividers);
-                self.wins[w].root.shift(d, Some(to - now));
-                if let Some(s) = snap {
-                    guide(ui, p, area, d, to, s);
+                held = true;
+                // Sempre da com'era alla presa: tornando indietro chi era stato spinto torna al suo posto.
+                let g = self.zones.grip.get_or_insert_with(|| Grip { win, root: self.wins[w].root.clone(), lines: dividers.clone() });
+                let mut root = g.root.clone();
+                for d in all.iter().filter_map(|k| g.lines.get(*k)) {
+                    let (here, now) = if d.stacked { (at.y, d.rect.center().y) } else { (at.x, d.rect.center().x) };
+                    let (to, snap) = d.snap(here, &g.lines);
+                    root.shift(d, Some(to - now));
+                    if let Some(s) = snap {
+                        guide(ui, p, area, d, to, s);
+                    }
                 }
+                self.wins[w].root = root;
                 ui.ctx().request_repaint();
             }
+        }
+        if !held {
+            self.zones.grip = None;
         }
     }
 

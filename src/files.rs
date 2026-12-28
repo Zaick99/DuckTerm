@@ -105,7 +105,7 @@ impl Sftp {
     }
 }
 
-type Res<T> = Result<T, String>;
+pub type Res<T> = Result<T, String>;
 
 fn explain(e: Error) -> String {
     match e {
@@ -140,9 +140,9 @@ pub struct Entry {
     pub link: bool,
     pub size: u64,
     /// Né file, né cartella: aprire una FIFO o un dispositivo può non finire mai.
-    odd: bool,
-    mode: Option<u32>,
-    mtime: Option<u32>,
+    pub odd: bool,
+    pub mode: Option<u32>,
+    pub mtime: Option<u32>,
 }
 
 /// I file della macchina all'altro capo di una sessione. Il canale si apre al primo uso.
@@ -354,6 +354,8 @@ pub struct Shelf {
     pub busy: bool,
     /// Quante volte l'elenco è cambiato: chi lo mostra sa quando rifare i suoi conti.
     pub turn: u64,
+    /// A quale punto di `changes` risale l'elenco: se sul disco è cambiato altro, va riletto.
+    pub fresh: u64,
     /// La richiesta più recente: una risposta in ritardo non sostituisce quella dopo.
     last: u64,
 }
@@ -367,6 +369,11 @@ pub enum Machine {
 }
 
 impl Machine {
+    /// Gli stessi file: tutte le shell di questo computer vedono lo stesso disco.
+    pub fn alike(&self, o: &Self) -> bool {
+        matches!((self, o), (Self::Here(_), Self::Here(_))) || self.same(o)
+    }
+
     pub fn same(&self, o: &Self) -> bool {
         match (self, o) {
             (Self::There(a), Self::There(b)) => Arc::ptr_eq(a, b),
@@ -382,11 +389,48 @@ pub struct Browser {
     pub end: Machine,
     shared: Arc<Shared>,
     shelf: Arc<Mutex<Shelf>>,
+    done: Done,
+}
+
+/// Una rinomina o uno spostamento riuscito: su quale macchina, e da dove a dove.
+type Deed = (Machine, Vec<(String, String)>);
+
+/// Ciò che si può annullare, dal più vecchio. Le cartelle aperte nello stesso pannello lo condividono.
+pub type Done = Arc<Mutex<Vec<Deed>>>;
+
+/// Quante volte DuckTerm ha cambiato dei file, qui o altrove.
+static CHANGES: AtomicU64 = AtomicU64::new(0);
+
+pub fn changes() -> u64 {
+    CHANGES.load(Ordering::Relaxed)
+}
+
+fn changed() -> u64 {
+    CHANGES.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 impl Browser {
     pub fn new(end: Machine, shared: Arc<Shared>) -> Self {
-        Self { end, shared, shelf: Arc::default() }
+        Self::sharing(end, shared, Done::default())
+    }
+
+    /// Con altre cartelle, di cui annulla anche gli spostamenti.
+    pub fn sharing(end: Machine, shared: Arc<Shared>, done: Done) -> Self {
+        Self { end, shared, shelf: Arc::default(), done }
+    }
+
+    /// C'è uno spostamento da annullare su questa macchina.
+    pub fn can_undo(&self) -> bool {
+        lock(&self.done).last().is_some_and(|d| d.0.alike(&self.end))
+    }
+
+    /// Rimette al suo posto l'ultima cosa spostata o rinominata. Un posto intanto preso non si tocca.
+    pub fn undo(&self) {
+        if self.can_undo()
+            && let Some((_, pairs)) = lock(&self.done).pop()
+        {
+            self.act(self.here(), Job::Rename(pairs.into_iter().rev().map(|(a, b)| (b, a)).collect(), false));
+        }
     }
 
     pub fn shelf<R>(&self, f: impl FnOnce(&Shelf) -> R) -> R {
@@ -401,6 +445,9 @@ impl Browser {
     /// Fa qualcosa e poi rilegge la cartella. `None`: quella della shell.
     fn act(&self, to: Option<String>, job: Job) {
         let me = self.clone();
+        let look = matches!(job, Job::Look);
+        let noted = !matches!(job, Job::Rename(_, false));
+        let mut fresh = changes();
         let turn = {
             let mut s = lock(&self.shelf);
             s.last += 1;
@@ -408,19 +455,37 @@ impl Browser {
             s.last
         };
         runtime().spawn(async move {
+            let mut done = vec![];
             let r = match &me.end {
-                Machine::There(r) => r.browse(to, job).await,
+                Machine::There(r) => r.browse(to, job, &mut done).await,
                 Machine::Here(s) => {
                     let cwd = s.folder();
-                    tokio::task::spawn_blocking(move || here::browse(cwd, to, job)).await.unwrap_or_else(|e| Err(e.to_string()))
+                    let (r, d) = tokio::task::spawn_blocking(move || {
+                        let mut done = vec![];
+                        (here::browse(cwd, to, job, &mut done), done)
+                    })
+                    .await
+                    .unwrap_or_else(|e| (Err(e.to_string()), vec![]));
+                    done = d;
+                    r
                 }
             };
+            if !look {
+                fresh = changed();
+            }
+            if noted && !done.is_empty() {
+                let mut all = lock(&me.done);
+                all.push((me.end.clone(), done));
+                let over = all.len().saturating_sub(50);
+                all.drain(..over);
+            }
             {
                 let mut s = lock(&me.shelf);
                 if s.last != turn {
                     return;
                 }
                 s.busy = false;
+                s.fresh = fresh;
                 match r {
                     Ok((path, l, e)) => {
                         (s.path, s.list, s.error) = (path, Arc::new(l), e);
@@ -452,7 +517,7 @@ impl Browser {
     /// Sposta o rinomina. Un nome già preso è un errore, non una sostituzione: non tutti i server
     /// lo rifiutano da soli.
     pub fn rename(&self, pairs: Vec<(String, String)>) {
-        self.act(self.here(), Job::Rename(pairs));
+        self.act(self.here(), Job::Rename(pairs, true));
     }
 
     /// Le cartelle con tutto il contenuto; i collegamenti si tolgono senza seguirli. `dir` è quella
@@ -462,19 +527,206 @@ impl Browser {
     }
 }
 
+/// Tutto ciò che c'è sotto una cartella, mentre lo si raccoglie. Il nome di ogni voce è il percorso
+/// da lì; lasciando cadere l'albero la ricerca si ferma.
+#[derive(Default)]
+pub struct Tree {
+    list: Mutex<Arc<Vec<Entry>>>,
+    /// Quante volte l'elenco è cresciuto.
+    turn: AtomicU64,
+    busy: AtomicBool,
+    /// Troppi: ci si è fermati prima della fine.
+    pub cut: AtomicBool,
+}
+
+impl Tree {
+    pub fn read(&self) -> (Arc<Vec<Entry>>, u64, bool) {
+        (lock(&self.list).clone(), self.turn.load(Ordering::Relaxed), self.busy.load(Ordering::Relaxed))
+    }
+
+    fn add(&self, some: &mut Vec<Entry>) {
+        if !some.is_empty() {
+            Arc::make_mut(&mut lock(&self.list)).append(some);
+            self.turn.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Oltre, un elenco non serve più a nessuno.
+const MANY: usize = 100_000;
+
+impl Browser {
+    /// Cerca anche sotto alla cartella `top`; quelle nascoste solo se si vedono.
+    pub fn tree(&self, top: String, hidden: bool) -> Arc<Tree> {
+        let t = Arc::new(Tree { busy: AtomicBool::new(true), ..Default::default() });
+        let (weak, shared) = (Arc::downgrade(&t), self.shared.clone());
+        // Le cartelle del sistema che non sono file veri non finiscono mai.
+        let skip = move |path: &str, e: &Entry| e.link || (!hidden && e.name.starts_with('.')) || matches!(path, "/proc" | "/sys" | "/dev" | "/run");
+        let under = |rel: &str, l: Vec<Entry>| -> Vec<Entry> { l.into_iter().map(|e| if rel.is_empty() { e } else { Entry { name: format!("{rel}/{}", e.name), ..e } }).collect() };
+        // Una cartella letta: le sue voci si aggiungono, le sue cartelle si mettono in coda.
+        let step = move |rel: String, l: Vec<Entry>, todo: &mut VecDeque<String>, some: &mut Vec<Entry>, top: &str| {
+            for e in l.iter().filter(|e| e.dir) {
+                let next = if rel.is_empty() { e.name.clone() } else { format!("{rel}/{}", e.name) };
+                if !skip(&join(top, &next), e) {
+                    todo.push_back(next);
+                }
+            }
+            some.extend(under(&rel, l));
+        };
+        const EACH: Duration = Duration::from_millis(120);
+        match self.end.clone() {
+            Machine::Here(_) => {
+                std::thread::spawn(move || {
+                    let (mut todo, mut some, mut n, mut last) = (VecDeque::from([String::new()]), vec![], 0, Instant::now());
+                    while let Some(rel) = todo.pop_front() {
+                        if let Ok(l) = here::list(&if rel.is_empty() { top.clone() } else { join(&top, &rel) }) {
+                            n += l.len();
+                            step(rel, l, &mut todo, &mut some, &top);
+                        }
+                        if last.elapsed() > EACH || n > MANY {
+                            let Some(t) = weak.upgrade() else { return };
+                            t.add(&mut some);
+                            shared.notify();
+                            last = Instant::now();
+                            if n > MANY {
+                                t.cut.store(true, Ordering::Relaxed);
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(t) = weak.upgrade() {
+                        t.add(&mut some);
+                        t.busy.store(false, Ordering::Relaxed);
+                        shared.notify();
+                    }
+                });
+            }
+            Machine::There(r) => {
+                runtime().spawn(async move {
+                    let (mut todo, mut some, mut n, mut last) = (VecDeque::from([String::new()]), vec![], 0, Instant::now());
+                    let mut asks = JoinSet::new();
+                    if let Ok(s) = r.sftp().await {
+                        loop {
+                            // Molte cartelle insieme: con una alla volta la durata la decide la distanza.
+                            while asks.len() < 16
+                                && let Some(rel) = todo.pop_front()
+                            {
+                                let (s, dir) = (s.clone(), if rel.is_empty() { top.clone() } else { join(&top, &rel) });
+                                asks.spawn(async move { (rel, list(&s, &dir).await) });
+                            }
+                            let Some(x) = asks.join_next().await else { break };
+                            if let Ok((rel, Ok(l))) = x {
+                                n += l.len();
+                                step(rel, l, &mut todo, &mut some, &top);
+                            }
+                            if last.elapsed() > EACH || n > MANY || s.lost() {
+                                let Some(t) = weak.upgrade() else { return };
+                                t.add(&mut some);
+                                shared.notify();
+                                last = Instant::now();
+                                if n > MANY || s.lost() {
+                                    t.cut.store(true, Ordering::Relaxed);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if let Some(t) = weak.upgrade() {
+                        t.add(&mut some);
+                        t.busy.store(false, Ordering::Relaxed);
+                        shared.notify();
+                    }
+                });
+            }
+        }
+        t
+    }
+
+    /// L'inizio di un file, o ciò che contiene una cartella; `job` ne fa quello che serve, fuori dalla finestra.
+    pub fn peek(&self, path: String, dir: bool, max: u64, job: impl FnOnce(Res<Inside>) + Send + 'static) {
+        let (end, shared) = (self.end.clone(), self.shared.clone());
+        runtime().spawn(async move {
+            let r = async {
+                match end {
+                    Machine::There(r) => {
+                        let s = r.sftp().await?;
+                        if dir {
+                            return Ok(Inside::Folder(list(&s, &path).await?));
+                        }
+                        let size = s.raw.stat(path.clone()).await.map_err(|e| format!("{path}: {}", s.why(e)))?.attrs.size.unwrap_or(0);
+                        let mut src = Source::open(&Spot::There(r.clone(), path), size.min(max)).await?;
+                        let mut out = vec![];
+                        while (out.len() as u64) < max
+                            && let Some(b) = src.chunk().await?
+                        {
+                            out.extend_from_slice(&b);
+                        }
+                        out.truncate(max as usize);
+                        Ok(Inside::File(out))
+                    }
+                    Machine::Here(_) => tokio::task::spawn_blocking(move || {
+                        if dir {
+                            return Ok(Inside::Folder(here::list(&path)?));
+                        }
+                        use std::io::Read;
+                        let mut out = vec![];
+                        std::fs::File::open(here::native(&path)).and_then(|f| f.take(max).read_to_end(&mut out)).map_err(|e| format!("{path}: {}", told(&e)))?;
+                        Ok(Inside::File(out))
+                    })
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string())),
+                }
+            };
+            let r = tokio::time::timeout(Duration::from_secs(20), r).await.unwrap_or_else(|_| Err(tr("il server non risponde").into()));
+            let _ = tokio::task::spawn_blocking(move || job(r)).await;
+            shared.notify();
+        });
+    }
+}
+
+pub enum Inside {
+    File(Vec<u8>),
+    Folder(Vec<Entry>),
+}
+
 /// Cosa fare prima di rileggere la cartella.
 enum Job {
     Look,
     Make(String),
-    Rename(Vec<(String, String)>),
+    /// Da dove a dove, e se si potrà annullare.
+    Rename(Vec<(String, String)>, bool),
     Remove(String, Vec<Entry>),
+}
+
+/// Se un nome nuovo è quello che un altro sta per lasciare (`1` → `2` e `2` → `3`), prima si mettono
+/// tutti da parte. Torna i passi, e quanti sono quelli che mettono da parte.
+fn steps(pairs: Vec<(String, String)>) -> (Vec<(String, String)>, usize) {
+    let pairs: Vec<_> = pairs.into_iter().filter(|(a, b)| a != b).collect();
+    let old: HashSet<&String> = pairs.iter().map(|x| &x.0).collect();
+    if !pairs.iter().any(|x| old.contains(&x.1)) {
+        return (pairs, 0);
+    }
+    let aside: Vec<String> = pairs.iter().map(|x| join(parent(&x.0), &aside())).collect();
+    let n = pairs.len();
+    (pairs.iter().zip(&aside).map(|(x, t)| (x.0.clone(), t.clone())).chain(pairs.iter().zip(&aside).map(|(x, t)| (t.clone(), x.1.clone()))).collect(), n)
+}
+
+/// Cosa è stato spostato davvero, dopo `ok` passi. `Err`: cosa rimettere com'era.
+fn outcome(steps: &[(String, String)], first: usize, ok: usize) -> Result<Vec<(String, String)>, Vec<(String, String)>> {
+    if first == 0 {
+        Ok(steps[..ok].to_vec())
+    } else if ok == steps.len() {
+        Ok(steps[..first].iter().zip(&steps[first..]).map(|(a, b)| (a.0.clone(), b.1.clone())).collect())
+    } else {
+        Err(steps[..ok].iter().rev().map(|(a, b)| (b.clone(), a.clone())).collect())
+    }
 }
 
 /// La cartella che si vede, ciò che contiene, e cosa non è riuscito.
 type Look = (String, Vec<Entry>, Option<String>);
 
 impl Remote {
-    async fn browse(&self, to: Option<String>, job: Job) -> Res<Look> {
+    async fn browse(&self, to: Option<String>, job: Job, moved: &mut Vec<(String, String)>) -> Res<Look> {
         let spot = async || match &to {
             Some(p) => {
                 let s = self.sftp().await?;
@@ -492,7 +744,7 @@ impl Remote {
             x => x,
         };
         let path = path.map_err(|e| e.0)?;
-        let done = work(&s, job).await;
+        let done = work(&s, job, moved).await;
         let l = match list(&s, &path).await {
             Err(_) if s.lost() => list(&self.sftp().await?, &path).await?,
             l => l?,
@@ -501,23 +753,42 @@ impl Remote {
     }
 }
 
-async fn work(s: &Arc<Sftp>, job: Job) -> Res<()> {
+async fn work(s: &Arc<Sftp>, job: Job, moved: &mut Vec<(String, String)>) -> Res<()> {
     match job {
         Job::Look => {}
         Job::Make(path) => {
             rooted(&path)?;
             s.raw.mkdir(path.clone(), FileAttributes::empty()).await.map_err(|e| format!("{path}: {}", s.why(e)))?;
         }
-        Job::Rename(pairs) => {
-            for (a, b) in pairs {
-                rooted(&a)?;
-                rooted(&b)?;
-                // Dove maiuscole e minuscole si equivalgono, `readme` c'è già: è lui.
-                if a.to_lowercase() != b.to_lowercase() && s.raw.lstat(b.clone()).await.is_ok() {
-                    return Err(tf!("{}: c'è già", b));
+        Job::Rename(pairs, _) => {
+            let (steps, first) = steps(pairs);
+            let mut ok = 0;
+            let mut r = Ok(());
+            for (a, b) in &steps {
+                r = async {
+                    rooted(a)?;
+                    rooted(b)?;
+                    // Dove maiuscole e minuscole si equivalgono, `readme` c'è già: è lui.
+                    if a.to_lowercase() != b.to_lowercase() && s.raw.lstat(b.clone()).await.is_ok() {
+                        return Err(tf!("{}: c'è già", b));
+                    }
+                    s.raw.rename(a.clone(), b.clone()).await.map(drop).map_err(|e| format!("{a}: {}", s.why(e)))
                 }
-                s.raw.rename(a.clone(), b).await.map_err(|e| format!("{a}: {}", s.why(e)))?;
+                .await;
+                if r.is_err() {
+                    break;
+                }
+                ok += 1;
             }
+            match outcome(&steps, first, ok) {
+                Ok(d) => *moved = d,
+                Err(back) => {
+                    for (a, b) in back {
+                        let _ = s.raw.rename(a, b).await;
+                    }
+                }
+            }
+            r?;
         }
         Job::Remove(dir, entries) => {
             rooted(&dir)?;
@@ -566,7 +837,21 @@ pub mod here {
         if cfg!(windows) { to_windows(p).into() } else { p.into() }
     }
 
-    fn common(p: &Path) -> String {
+    /// Stanno sullo stesso disco: spostare vuol dire solo cambiare nome.
+    pub fn same_disk(a: &Path, b: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let dev = |p: &Path| p.symlink_metadata().ok().map(|m| m.dev());
+            dev(a) == b.metadata().ok().map(|m| m.dev())
+        }
+        #[cfg(not(unix))]
+        {
+            a.components().next() == b.components().next()
+        }
+    }
+
+    pub fn common(p: &Path) -> String {
         let p = p.to_string_lossy();
         if cfg!(windows) { from_windows(&p) } else { p.into_owned() }
     }
@@ -575,7 +860,7 @@ pub mod here {
         std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map_or_else(|| "/".into(), PathBuf::from)
     }
 
-    fn list(dir: &str) -> Res<Vec<Entry>> {
+    pub(super) fn list(dir: &str) -> Res<Vec<Entry>> {
         #[cfg(windows)]
         if dir == "/" {
             #[link(name = "kernel32")]
@@ -593,13 +878,22 @@ pub mod here {
             let link = own.file_type().is_symlink();
             // Di un collegamento conta dove porta; se non porta da nessuna parte, è lui.
             let d = if link { std::fs::metadata(e.path()).unwrap_or(own) } else { own };
-            out.push(Entry { name: e.file_name().to_string_lossy().into_owned(), dir: d.is_dir(), link, size: d.len(), odd: !d.is_dir() && !d.is_file(), mode: None, mtime: None });
+            out.push(Entry { name: e.file_name().to_string_lossy().into_owned(), dir: d.is_dir(), link, size: d.len(), odd: !d.is_dir() && !d.is_file(), mode: mode(&d), mtime: d.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).and_then(|t| u32::try_from(t.as_secs()).ok()) });
         }
         out.sort_by_cached_key(|e| (!e.dir, e.name.to_lowercase()));
         Ok(out)
     }
 
-    fn work(job: Job) -> Res<()> {
+    #[cfg(unix)]
+    fn mode(d: &std::fs::Metadata) -> Option<u32> {
+        Some(std::os::unix::fs::PermissionsExt::mode(&d.permissions()))
+    }
+    #[cfg(not(unix))]
+    fn mode(_: &std::fs::Metadata) -> Option<u32> {
+        None
+    }
+
+    fn work(job: Job, moved: &mut Vec<(String, String)>) -> Res<()> {
         let bad = |p: &str, e: std::io::Error| format!("{p}: {}", told(&e));
         match job {
             Job::Look => {}
@@ -607,15 +901,28 @@ pub mod here {
                 rooted(&p)?;
                 std::fs::create_dir(native(&p)).map_err(|e| bad(&p, e))?;
             }
-            Job::Rename(pairs) => {
-                for (a, b) in pairs {
-                    rooted(&a)?;
-                    rooted(&b)?;
-                    if a.to_lowercase() != b.to_lowercase() && native(&b).symlink_metadata().is_ok() {
+            Job::Rename(pairs, _) => {
+                let (steps, first) = steps(pairs);
+                let mut ok = 0;
+                let r = steps.iter().try_for_each(|(a, b)| {
+                    rooted(a)?;
+                    rooted(b)?;
+                    if a.to_lowercase() != b.to_lowercase() && native(b).symlink_metadata().is_ok() {
                         return Err(tf!("{}: c'è già", b));
                     }
-                    std::fs::rename(native(&a), native(&b)).map_err(|e| bad(&a, e))?;
+                    std::fs::rename(native(a), native(b)).map_err(|e| bad(a, e))?;
+                    ok += 1;
+                    Ok(())
+                });
+                match outcome(&steps, first, ok) {
+                    Ok(d) => *moved = d,
+                    Err(back) => {
+                        for (a, b) in back {
+                            let _ = std::fs::rename(native(&a), native(&b));
+                        }
+                    }
                 }
+                r?;
             }
             Job::Remove(dir, entries) => {
                 rooted(&dir)?;
@@ -635,7 +942,7 @@ pub mod here {
         Ok(())
     }
 
-    pub(super) fn browse(cwd: Option<PathBuf>, to: Option<String>, job: Job) -> Res<Look> {
+    pub(super) fn browse(cwd: Option<PathBuf>, to: Option<String>, job: Job, moved: &mut Vec<(String, String)>) -> Res<Look> {
         let cwd = cwd.unwrap_or_else(home);
         let path = match to.as_deref() {
             Some("/") => "/".to_string(),
@@ -650,7 +957,7 @@ pub mod here {
             }
             None => common(&cwd),
         };
-        let done = work(job);
+        let done = work(job, moved);
         Ok((path.clone(), list(&path)?, done.err()))
     }
 
@@ -674,11 +981,11 @@ pub mod here {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join("sotto")).unwrap();
             std::fs::write(dir.join("a.txt"), "x").unwrap();
-            let go = |to: Option<String>, job| browse(Some(dir.clone()), to, job).unwrap();
+            let go = |to: Option<String>, job| browse(Some(dir.clone()), to, job, &mut vec![]).unwrap();
             let names = |l: &[Entry]| l.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
             let (path, l, _) = go(Some(common(&dir)), Job::Look);
             assert_eq!(names(&l), ["sotto", "a.txt"]);
-            let (_, l, e) = go(None, Job::Rename(vec![(join(&path, "a.txt"), join(&path, "sotto/b.txt"))]));
+            let (_, l, e) = go(None, Job::Rename(vec![(join(&path, "a.txt"), join(&path, "sotto/b.txt"))], true));
             assert_eq!((names(&l), e), (vec!["sotto".to_string()], None));
             let (_, _, e) = go(None, Job::Make(join(&path, "sotto")));
             assert!(e.is_some());
@@ -865,16 +1172,16 @@ async fn tidy(m: &Move) {
 
 /// Comincia a copiare. Le domande e lo stato vanno alla sessione di `shared`.
 pub fn copy(shared: &Arc<Shared>, batch: u64, from: Vec<Spot>, to: Dest, answer: Answer) -> Arc<Move> {
-    start(shared, batch, from, to, answer, None)
+    start(shared, batch, from, to, answer, false)
 }
 
 /// Come `copy`, e poi toglie gli originali: solo a copia riuscita per intero, e solo ciò che si è
-/// copiato davvero. `after`: finita, comunque sia andata.
-pub fn shift(shared: &Arc<Shared>, batch: u64, from: Vec<Spot>, to: Dest, after: impl FnOnce() + Send + 'static) -> Arc<Move> {
-    start(shared, batch, from, to, Answer::default(), Some(Box::new(after)))
+/// copiato davvero.
+pub fn shift(shared: &Arc<Shared>, batch: u64, from: Vec<Spot>, to: Dest) -> Arc<Move> {
+    start(shared, batch, from, to, Answer::default(), true)
 }
 
-fn start(shared: &Arc<Shared>, batch: u64, from: Vec<Spot>, to: Dest, answer: Answer, shift: Option<Box<dyn FnOnce() + Send>>) -> Arc<Move> {
+fn start(shared: &Arc<Shared>, batch: u64, from: Vec<Spot>, to: Dest, answer: Answer, shift: bool) -> Arc<Move> {
     let label = match from.as_slice() {
         [one] => one.name(),
         all => tf!("{} elementi", all.len()),
@@ -895,14 +1202,12 @@ fn start(shared: &Arc<Shared>, batch: u64, from: Vec<Spot>, to: Dest, answer: An
     let (m2, shared) = (m.clone(), shared.clone());
     runtime().spawn(async move {
         let end = tokio::select! {
-            r = run(&m2, &shared, from, to, answer, shift.is_some()) => r.unwrap_or_else(End::Failed),
+            r = run(&m2, &shared, from, to, answer, shift) => r.unwrap_or_else(End::Failed),
             _ = m2.stop.notified() => End::Stopped,
         };
         tidy(&m2).await;
         *lock(&m2.end) = Some((end, Instant::now()));
-        if let Some(f) = shift {
-            f();
-        }
+        changed();
         shared.notify();
     });
     m
@@ -957,8 +1262,16 @@ async fn run(m: &Move, shared: &Shared, from: Vec<Spot>, to: Dest, answer: Answe
         if !tops.insert(one) {
             continue;
         }
+        // Un doppione, accanto all'originale: si numera anche quello.
+        let mut first = 1;
+        if f.sits_in(&to) {
+            first = 2;
+            while look(&at(&to, &[numbered(&name, first)])?).await?.is_some() {
+                first += 1;
+            }
+        }
         // Due cose con lo stesso nome, prese in cartelle diverse: la seconda si numera.
-        let name = (1..).map(|n| numbered(&name, n)).find(|n| used.insert(same(&to, n))).expect("prima o poi è libero");
+        let name = (first..).map(|n| numbered(&name, n)).find(|n| used.insert(same(&to, n))).expect("prima o poi è libero");
         if let Err(e) = walk(f, name, &mut items, &mut bad).await {
             bad.push(e);
         }
@@ -1046,6 +1359,14 @@ async fn drop_originals(items: &[Item], to: &Spot) -> Res<()> {
 }
 
 impl Spot {
+    fn sits_in(&self, dir: &Spot) -> bool {
+        match (self, dir) {
+            (Spot::Here(p), Spot::Here(d)) => p.parent() == Some(d),
+            (Spot::There(a, p), Spot::There(b, d)) => Arc::ptr_eq(a, b) && parent(p) == d,
+            _ => false,
+        }
+    }
+
     fn beside(&self, name: &str) -> Spot {
         match self {
             Spot::Here(p) => Spot::Here(p.with_file_name(name)),
@@ -1593,6 +1914,18 @@ pub fn size(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_that_pass_from_one_to_the_next() {
+        let p = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (format!("/{a}"), format!("/{b}"))).collect::<Vec<_>>();
+        assert_eq!(steps(p(&[("a", "b"), ("c", "c")])), (p(&[("a", "b")]), 0));
+        let (s, first) = steps(p(&[("1", "2"), ("2", "3")]));
+        assert_eq!((s.len(), first), (4, 2));
+        assert_eq!(outcome(&s, first, 4), Ok(p(&[("1", "2"), ("2", "3")])));
+        // Fermandosi a metà si torna a com'era, partendo dall'ultimo.
+        let back = outcome(&s, first, 3).unwrap_err();
+        assert_eq!((back[0].0.as_str(), back[2].1.as_str()), ("/2", "/1"));
+    }
 
     #[test]
     fn a_tab_never_gets_the_folder_of_another() {

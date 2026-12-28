@@ -44,9 +44,8 @@ window and back. The empty part of the bar moves the window. On a phone, sliding
 | pull it onto another pane | from one machine to the other, or into the folder of a local shell |
 | drop files on a local shell | their paths are typed, quoted |
 
-- **The folder icon** next to the wheel opens the files of the machine beside the terminal. Click a folder to enter, double
-  click a file to download it, right click to rename or delete. Dragging a file onto a folder moves it; pulled out of the
-  window its name follows the pointer, and it lands on your desktop.
+- **The folder icon** next to the wheel opens the file explorer beside the terminal; the button in its corner gives it the whole
+  window. It is described [below](#the-file-explorer).
 - **The local shell has the same panel**: it follows the folder you `cd` into. Double click opens a file with its program,
   dragging it onto the shell types its path, onto an SSH session uploads it. On Windows the folder is read from DuckTerm's own
   prompt: with a prompt of yours the panel opens on your home folder and does not follow.
@@ -60,6 +59,29 @@ window and back. The empty part of the bar moves the window. On a phone, sliding
 - Files pulled out always go to the desktop, whichever folder is under the pointer; **Download** uses the downloads folder. With
   Wayland the system may not tell where files dropped from other programs land: they go to the active pane.
 - It needs SFTP on the other side. Not on Android.
+
+### The file explorer
+
+| Do this | What happens |
+|---|---|
+| click, or draw a rectangle from an empty spot | files are picked; Shift extends, Ctrl adds, the checkboxes do it one by one |
+| double click | a folder opens, a file of this computer opens with its program, a file of a server is downloaded |
+| drag a name | on a folder, a tab or a piece of the path it moves there, with Ctrl it is copied; between machines you are asked |
+| drag a tab to an edge | the panel splits in two; drag it back onto the other tabs to join them |
+| **+** beside the tabs | the same folder again, this computer, or any connected server |
+| type | the list is filtered at once; the button beside the filter searches the subfolders too |
+| space bar, or the eye | text, pictures and folders are shown there, without opening them |
+| right click | open beside, open a console here, copy, cut, paste, copy the path, move, rename, delete |
+| click a column | sorts by it, again to turn it around |
+| the star | favourite folders of that machine, and the recent ones |
+
+- **Rename together**: pick several files, right click, **Rename together…**. `{name}`, `{number}` and `{date}` become those of each
+  file, a part of the name can be replaced, the extension stays. The list shows the new names before anything happens.
+- **Undo** puts back the last move or rename. It does not bring back what was deleted, and never covers a file that took the
+  place in the meantime.
+- **From the keyboard**: arrows, Enter, Backspace to go up, Alt with the arrows for back and forward, F2, Del, F5,
+  Ctrl+A, C, X, V, Z, Esc to go back to the terminal.
+- The favourites of a server are kept in the vault, those of this computer in the settings.
 
 ## Groups
 
@@ -237,7 +259,17 @@ agents, known servers and preferences in one `.duckterm` file, encrypted like th
 vault has at that moment. **Import** on another computer, or drop the file on the window: if there is no vault yet, one is made
 with that password. What you already have stays, unless you ask to replace it.
 
-**Lock by itself**, in **Settings › Vault**, closes it after a while without touching DuckTerm. The open sessions stay connected.
+**Ask for the password**, in **Settings › Vault**, says when it closes: after some minutes without touching DuckTerm (the open
+sessions stay connected), every time DuckTerm starts, when the computer restarts, or never. With the last two the system keeps
+the key, so whoever uses your account on that computer opens the vault:
+
+| System | Until the computer restarts | Always |
+|---|---|---|
+| Windows | DPAPI, in a registry key that Windows drops at sign-out | DPAPI, in `open.duck` |
+| macOS | Keychain, tied to that start of the computer | Keychain |
+| Linux | in memory, in `XDG_RUNTIME_DIR` | Secret Service, if `secret-tool` is installed |
+
+Closing the vault by hand always takes the key away.
 
 On the network, SSH proposes `mlkem768x25519-sha256` first; **More options** can refuse
 servers without a post-quantum exchange. Telnet and raw TCP are not encrypted at all.

@@ -340,6 +340,35 @@ fn files_from_one_machine_to_another_and_a_folder_to_browse() {
     v.rename(vec![(db.join("x").display().to_string(), db.join("Zeta/y").display().to_string())]);
     ready(&v);
     assert!(db.join("Zeta/y").exists());
+    // Annullare lo rimette dov'era, e una volta sola.
+    v.undo();
+    ready(&v);
+    assert!(db.join("x").exists() && !v.can_undo());
+    let at = |n: &str| db.join(n).display().to_string();
+    v.rename(vec![(at("x"), at("Zeta/y"))]);
+    ready(&v);
+    // Due nomi che si scambiano il posto.
+    std::fs::write(db.join("Zeta/z"), "z").unwrap();
+    v.rename(vec![(at("Zeta/y"), at("Zeta/z")), (at("Zeta/z"), at("Zeta/y"))]);
+    ready(&v);
+    assert_eq!((v.shelf(|s| s.error.clone()), std::fs::read(db.join("Zeta/y")).unwrap()), (None, b"z".to_vec()));
+    // Uno dei due non c'è: si torna com'era.
+    v.rename(vec![(at("Zeta/y"), at("Zeta/z")), (at("Zeta/z"), at("Zeta/no/w"))]);
+    ready(&v);
+    assert!(v.shelf(|s| s.error.is_some()) && std::fs::read(db.join("Zeta/y")).unwrap() == b"z");
+    // Tutto ciò che c'è sotto, con il percorso nel nome.
+    let t = v.tree(at("").trim_end_matches('/').into(), false);
+    until(&sb, yes, |_| !t.read().2);
+    let mut under: Vec<String> = t.read().0.iter().map(|e| e.name.clone()).collect();
+    under.sort();
+    assert_eq!(under, ["Zeta", "Zeta/y", "Zeta/z"]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    v.peek(at("Zeta/z"), false, 1000, move |r| tx.send(matches!(r, Ok(duckterm::files::Inside::File(b)) if b.len() == 1000)).unwrap());
+    assert!(rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap());
+    // Una copia accanto all'originale prende un numero.
+    let m = copy(&sb.shared, 9, vec![Spot::There(sb.shared.remote().unwrap(), at("Zeta/y"))], Dest::There(sb.shared.remote().unwrap(), Some(at("Zeta"))), Default::default());
+    assert_eq!(finish(&sb, &m, yes).0, End::Done);
+    assert!(db.join("Zeta/y (2)").exists());
     // Il collegamento si toglie, ciò a cui porta resta.
     std::os::unix::fs::symlink(&da, db.join("Zeta/via")).unwrap();
     v.remove(db.display().to_string(), v.shelf(|s| s.list.to_vec()));
@@ -363,14 +392,14 @@ fn moving_from_one_machine_to_another() {
     std::fs::create_dir_all(da.join("dir/sotto")).unwrap();
     std::fs::write(da.join("dir/sotto/x"), "ciao").unwrap();
     std::os::unix::fs::symlink("sotto/x", da.join("dir/via")).unwrap();
-    let m = shift(&sb.shared, 1, from(&da.join("dir")), to(&db), || {});
+    let m = shift(&sb.shared, 1, from(&da.join("dir")), to(&db));
     assert_eq!(finish(&sb, &m, yes).0, End::Done);
     assert_eq!(std::fs::read(db.join("dir/sotto/x")).unwrap(), b"ciao");
     assert!(!da.join("dir").exists());
 
     // Lo stesso posto, visto da due sessioni.
     std::fs::write(da.join("y"), "resta").unwrap();
-    let m = shift(&sb.shared, 2, from(&da.join("y")), to(&da), || {});
+    let m = shift(&sb.shared, 2, from(&da.join("y")), to(&da));
     assert!(matches!(finish(&sb, &m, yes).0, End::Failed(_)));
     assert_eq!(std::fs::read(da.join("y")).unwrap(), b"resta");
     assert_eq!(std::fs::read_dir(&da).unwrap().count(), 1, "niente di provvisorio");
@@ -378,14 +407,14 @@ fn moving_from_one_machine_to_another() {
     // Un collegamento a una cartella non si copia: la sua cartella resta, e lo si dice.
     std::fs::create_dir(da.join("misto")).unwrap();
     std::os::unix::fs::symlink("/etc", da.join("misto/etc")).unwrap();
-    let m = shift(&sb.shared, 3, from(&da.join("misto")), to(&db), || {});
+    let m = shift(&sb.shared, 3, from(&da.join("misto")), to(&db));
     assert!(matches!(finish(&sb, &m, yes).0, End::Failed(_)));
     assert!(da.join("misto/etc").is_symlink());
 
     // Da questo computer.
     let near = a.dir.join("z");
     std::fs::write(&near, "via").unwrap();
-    let m = shift(&sb.shared, 4, vec![Spot::Here(near.clone())], to(&db), || {});
+    let m = shift(&sb.shared, 4, vec![Spot::Here(near.clone())], to(&db));
     assert_eq!(finish(&sb, &m, yes).0, End::Done);
     assert!(!near.exists() && db.join("z").exists());
 }

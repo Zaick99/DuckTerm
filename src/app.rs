@@ -23,6 +23,7 @@ use crate::probe::Probe;
 use crate::model::{Kind, Profile, Settings, ThemeChoice};
 use crate::session::{Session, local};
 use crate::sound::{self, Sound};
+use crate::stay::{self, Stay};
 use crate::term::{Ask, Status};
 use crate::update::{self, How, State, Updater};
 use crate::vault::{self, Vault};
@@ -40,6 +41,7 @@ pub enum Safe {
 }
 
 mod done;
+mod explorer;
 mod files;
 pub(crate) mod frame;
 mod links;
@@ -70,7 +72,7 @@ struct Term {
     chain: Vec<Profile>,
     /// Scollegata di proposito: la scheda resta, pronta per essere ricollegata.
     parked: bool,
-    files: files::Drawer,
+    files: explorer::Drawer,
     links: links::Links,
     back: Back,
     /// Dove si ricorda il suo testo, e da quando è scritto.
@@ -133,7 +135,7 @@ enum Dialog {
     /// Chiudere una scheda (il suo numero), o tutto: quante sessioni e quante copie si fermano.
     Close { win: Option<u64>, live: usize, copies: usize },
     /// Togliere dei file dalla macchina di quella scheda.
-    Remove { tab: u64, dir: String, entries: Vec<crate::files::Entry> },
+    Remove { at: crate::files::Browser, dir: String, entries: Vec<crate::files::Entry> },
 }
 
 pub struct App {
@@ -175,6 +177,8 @@ pub struct App {
     drag: Option<Drag>,
     /// I file di una macchina che si stanno portando altrove.
     cargo: Option<files::Load>,
+    /// I file copiati o tagliati nell'esplora file.
+    clip: Option<files::Clip>,
     /// Ciò che è successo dopo una presa, da vedere al prossimo fotogramma.
     late: Vec<Event>,
     /// L'ultima volta che si è mosso il mouse o premuto un tasto.
@@ -214,6 +218,8 @@ struct Heard {
     tabs: Vec<u64>,
     open: Vec<u64>,
     last: Option<Instant>,
+    /// Le schede ritrovate all'avvio non suonano.
+    begun: bool,
 }
 
 /// Cosa chiede la finestra di connessione.
@@ -356,6 +362,7 @@ impl App {
             wins: vec![],
             drag: None,
             cargo: None,
+            clip: None,
             late: vec![],
             awake: Instant::now(),
             choice: None,
@@ -384,6 +391,10 @@ impl App {
             crate::handset::watch_insets(cc.egui_ctx.clone());
         }
         app.hist.read_shells();
+        if app.set.stay != Stay::No && matches!(app.safe, Safe::Locked) {
+            let how = app.set.stay;
+            app.work(&cc.egui_ctx, move || Vault::reopen(store::dir(), &stay::take(store::dir(), how).ok_or(vault::Error::Shut)?));
+        }
         app.wake_up(&cc.egui_ctx);
         // Da sola non si apre nessuna shell: tornano quelle di prima, o si sceglie dalla pagina.
         if let Some(p) = &open {
@@ -974,6 +985,7 @@ impl App {
                 }
                 self.safe = Safe::Open(Box::new(v));
                 self.unlock_error = None;
+                self.stay();
                 self.unsealed(ctx);
                 if let Some(p) = self.pending_save.take() {
                     self.save_profile(p, None);
@@ -984,7 +996,7 @@ impl App {
             }
             Ok(Err(e)) => {
                 self.safe = if Vault::exists(store::dir()) { Safe::Locked } else { Safe::None };
-                self.unlock_error = Some(e.to_string());
+                self.unlock_error = (e != vault::Error::Shut).then(|| e.to_string());
                 self.grab = true;
             }
             Err(_) => self.safe = Safe::Locked,
@@ -1003,7 +1015,14 @@ impl App {
         if left.is_zero() { self.lock() } else { ctx.request_repaint_after(left) }
     }
 
+    /// Affida la chiave al sistema, o gliela toglie, secondo ciò che si è scelto.
+    fn stay(&self) {
+        let Safe::Open(v) = &self.safe else { return };
+        stay::set(store::dir(), v.secret(), self.set.stay);
+    }
+
     fn lock(&mut self) {
+        stay::set(store::dir(), None, Stay::No);
         self.save_history();
         self.hist.lock();
         // Portano con sé le password.
@@ -1358,11 +1377,12 @@ impl App {
 
     /// Al più un suono per volta, il più importante. Scrivere nel terminale resta muto.
     fn sounds(&mut self) {
-        let tabs: Vec<u64> = self.tabs.iter().map(|t| t.id).collect();
+        // La pagina dietro al `+` non è ancora una scheda: la goccia cade quando si sceglie cosa aprire.
+        let tabs: Vec<u64> = self.tabs.iter().filter(|t| !matches!(t.page, Page::Start)).map(|t| t.id).collect();
         let far = |t: &&Tab| matches!(&t.page, Page::Term(x) if x.s.profile.kind != Kind::Local && x.s.shared.status() == Status::Open);
         let open: Vec<u64> = self.tabs.iter().filter(far).map(|t| t.id).collect();
-        let was = std::mem::replace(&mut self.heard, Heard { tabs, open, last: None });
-        let (now, first) = (&mut self.heard, was.tabs.is_empty());
+        let was = std::mem::replace(&mut self.heard, Heard { tabs, open, last: None, begun: true });
+        let (now, first) = (&mut self.heard, !was.begun);
         now.last = was.last;
         let s = if now.open.iter().any(|i| !was.open.contains(i)) {
             Sound::Connected
@@ -1690,6 +1710,13 @@ impl App {
         let whole = ui.available_rect_before_wrap();
         let room = self.drawer(ui, p, i);
         let room = self.links(ui, p, i, room);
+        // L'esplora file occupa tutto: il terminale continua, ma senza farsi vedere.
+        if room.width() < 24.0 {
+            let Page::Term(t) = &self.tabs[i].page else { return };
+            let gone = files::strips(ui, p, whole, true, files::term_strips(t));
+            t.s.shared.moves(|m| !gone.iter().any(|g| std::ptr::eq(&**g, m)));
+            return;
+        }
         let told = matches!(&self.tabs[i].page, Page::Term(t) if self.wins[self.win()].root.panes().into_iter().filter_map(|x| self.index(x)).any(|x| matches!(&self.tabs[x].page, Page::Group(g) if g.name == t.group)));
         let mut ui = ui.new_child(egui::UiBuilder::new().id_salt(("schermo", id)).max_rect(room));
         ui.set_clip_rect(room.intersect(ui.clip_rect()));
@@ -2113,10 +2140,10 @@ impl App {
                         }
                     });
                 }
-                Dialog::Remove { tab, dir, entries } => {
+                Dialog::Remove { at, dir, entries } => {
                     let one = entries.len() == 1;
                     ui.heading(if one { tf!("Eliminare «{}»?", entries[0].name) } else { tf!("Eliminare {} elementi?", entries.len()) });
-                    let here = self.tabs.iter().any(|t| t.id == *tab && matches!(&t.page, Page::Term(t) if t.s.profile.kind == Kind::Local));
+                    let here = matches!(at.end, crate::files::Machine::Here(_));
                     let file = one && !entries[0].dir;
                     ui.label(if file && here {
                         tr("Sparisce da questo computer. Non passa dal cestino.")
@@ -2133,11 +2160,7 @@ impl App {
                     ui.horizontal(|ui| {
                         if duck::danger(ui, p, tr("Elimina")).clicked() {
                             keep = false;
-                            if let Some(Page::Term(t)) = self.tabs.iter().find(|t| t.id == *tab).map(|t| &t.page)
-                                && let Some(b) = t.files.browser()
-                            {
-                                b.remove(std::mem::take(dir), std::mem::take(entries));
-                            }
+                            at.remove(std::mem::take(dir), std::mem::take(entries));
                         }
                         if duck::soft(ui, tr("Annulla")).clicked() {
                             keep = false;
@@ -2457,6 +2480,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, #[cfg(not(target_os = "ios"))] _: Option<&eframe::glow::Context>) {
         self.save_history();
         self.settle_memory();
+        stay::done();
         // Le copie a metà tolgono i loro pezzi prima che il programma sparisca.
         let moves: Vec<_> = self.tabs.iter().filter_map(|t| if let Page::Term(t) = &t.page { Some(t.s.shared.moves(|_| true)) } else { None }).flatten().filter(|m| m.end().is_none()).collect();
         moves.iter().for_each(|m| m.stop());

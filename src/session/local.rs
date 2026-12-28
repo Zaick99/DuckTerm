@@ -68,8 +68,8 @@ fn spawn(
         opt.env.insert(k.trim().into(), v.trim().into());
     }
     if let Some((at, token)) = crate::agents::seat() {
+        crate::agents::wire(&mut opt.env, crate::agents::card(&at, &token));
         opt.env.insert(crate::agents::VAR.into(), at);
-        crate::agents::wire(&mut opt.env);
         proxy.0.set_token(token);
     }
     // Aperto da un'icona, macOS non dice in che lingua si scrive: senza, i caratteri non ASCII si rompono.
@@ -171,8 +171,99 @@ pub fn shells() -> &'static [(String, String)] {
             &[("bash", ""), ("zsh", ""), ("fish", ""), ("nu", ""), ("ksh", "")]
         };
         let find = |n: &str| dirs.iter().map(|d| d.join(format!("{n}{}", std::env::consts::EXE_SUFFIX))).find(|f| f.is_file());
-        names.iter().filter_map(|(n, args)| find(n).map(|f| (n.to_string(), format!("\"{}\"{args}", f.display())))).collect()
+        names.iter().filter_map(|(n, args)| find(n).map(|f| (called(n, &f), format!("\"{}\"{args}", f.display())))).collect()
     })
+}
+
+/// Il nome con cui si mostra una shell: di PowerShell anche la versione, perché spesso ce n'è più d'una.
+fn called(name: &str, _file: &std::path::Path) -> String {
+    #[cfg(windows)]
+    if matches!(name, "powershell" | "pwsh") {
+        let real = version::target(_file).unwrap_or_else(|| _file.into());
+        let title = plain_title(&real.to_string_lossy()).into_owned();
+        let v = if name == "pwsh" { stored(&real.to_string_lossy()).or_else(|| version::of(&real)) } else { version::windows() };
+        return with_version(&title, v.as_deref());
+    }
+    name.into()
+}
+
+/// `PowerShell 7` e `7.5.4` fanno `PowerShell 7.5.4`; `Preview` resta in fondo.
+#[cfg(any(windows, test))]
+fn with_version(title: &str, v: Option<&str>) -> String {
+    let Some(v) = v else { return title.into() };
+    match title.strip_suffix(" Preview") {
+        Some(t) => format!("{t} {v} Preview"),
+        None => format!("{} {v}", title.strip_suffix(" 7").unwrap_or(title)),
+    }
+}
+
+/// La versione nel nome della cartella di un programma dello Store.
+#[cfg(any(windows, test))]
+fn stored(path: &str) -> Option<String> {
+    let v = path.split_once("Microsoft.PowerShell")?.1.split('_').nth(1)?;
+    let n: Vec<&str> = v.split('.').take(3).collect();
+    (n.len() == 3 && n.iter().all(|x| x.parse::<u32>().is_ok())).then(|| n.join("."))
+}
+
+/// Dove porta un collegamento dello Store: nei suoi dati, dopo 12 byte, ci sono pacchetto, voce e programma.
+#[cfg(any(windows, test))]
+fn alias(raw: &[u8]) -> Option<String> {
+    if raw.get(..4)? != 0x8000_001Bu32.to_le_bytes() {
+        return None;
+    }
+    let wide: Vec<u16> = raw.get(12..)?.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+    wide.split(|c| *c == 0).nth(2).map(String::from_utf16_lossy).filter(|s| !s.is_empty())
+}
+
+#[cfg(windows)]
+mod version {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use std::path::{Path, PathBuf};
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW};
+    use windows::Win32::System::IO::DeviceIoControl;
+    use windows::Win32::System::Ioctl::FSCTL_GET_REPARSE_POINT;
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    use windows::core::{HSTRING, w};
+
+    pub fn target(file: &Path) -> Option<PathBuf> {
+        let f = std::fs::OpenOptions::new().access_mode(0).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0 | FILE_FLAG_BACKUP_SEMANTICS.0).open(file).ok()?;
+        let (mut raw, mut n) = (vec![0u8; 16 * 1024], 0u32);
+        // SAFETY: il file resta aperto e `raw` è lungo quanto dichiarato per tutta la chiamata.
+        unsafe { DeviceIoControl(HANDLE(f.as_raw_handle()), FSCTL_GET_REPARSE_POINT, None, 0, Some(raw.as_mut_ptr().cast()), raw.len() as u32, Some(&mut n), None) }.ok()?;
+        super::alias(raw.get(..n as usize)?).map(PathBuf::from)
+    }
+
+    /// La versione scritta nel programma.
+    pub fn of(file: &Path) -> Option<String> {
+        let name = HSTRING::from(file);
+        // SAFETY: `raw` è lungo quanto chiesto dal sistema, e `info` punta dentro `raw` finché serve.
+        unsafe {
+            let n = GetFileVersionInfoSizeW(&name, None);
+            if n == 0 {
+                return None;
+            }
+            let mut raw = vec![0u8; n as usize];
+            GetFileVersionInfoW(&name, None, n, raw.as_mut_ptr().cast()).ok()?;
+            let (mut at, mut len) = (std::ptr::null_mut(), 0u32);
+            if !VerQueryValueW(raw.as_ptr().cast(), w!("\\"), &mut at, &mut len).as_bool() || (len as usize) < size_of::<VS_FIXEDFILEINFO>() {
+                return None;
+            }
+            let i = at.cast::<VS_FIXEDFILEINFO>().read_unaligned();
+            Some(format!("{}.{}.{}", i.dwFileVersionMS >> 16, i.dwFileVersionMS & 0xffff, i.dwFileVersionLS >> 16))
+        }
+    }
+
+    /// Quella di Windows PowerShell: il suo programma porta la versione di Windows, non la propria.
+    pub fn windows() -> Option<String> {
+        let mut raw = [0u16; 64];
+        let mut n = size_of_val(&raw) as u32;
+        // SAFETY: `n` dice quanti byte ha `raw`, e torna quanti ne sono stati scritti.
+        unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, w!("SOFTWARE\\Microsoft\\PowerShell\\3\\PowerShellEngine"), w!("PowerShellVersion"), RRF_RT_REG_SZ, None, Some(raw.as_mut_ptr().cast()), Some(&mut n)) }.ok().ok()?;
+        let s = String::from_utf16_lossy(&raw);
+        let v: Vec<&str> = s.trim_end_matches('\0').split('.').take(2).collect();
+        (v.len() == 2).then(|| v.join("."))
+    }
 }
 
 /// Windows intitola una shell col percorso del suo programma: qui diventa il nome con cui la si
@@ -224,6 +315,28 @@ pub fn split(s: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn powershell_says_its_version() {
+        use super::*;
+        let store = r"C:\Program Files\WindowsApps\Microsoft.PowerShell_7.5.4.0_x64__8wekyb3d8bbwe\pwsh.exe";
+        assert_eq!(stored(store).as_deref(), Some("7.5.4"));
+        assert_eq!(stored(r"C:\Program Files\WindowsApps\Microsoft.PowerShellPreview_7.6.0.4_x64__8wekyb3d8bbwe\pwsh.exe").as_deref(), Some("7.6.0"));
+        assert_eq!(stored(r"C:\Program Files\PowerShell\7\pwsh.exe"), None);
+        for (title, v, name) in [
+            ("PowerShell 7", Some("7.5.4"), "PowerShell 7.5.4"),
+            ("PowerShell Preview", Some("7.6.0"), "PowerShell 7.6.0 Preview"),
+            ("PowerShell", Some("7.4.1"), "PowerShell 7.4.1"),
+            ("Windows PowerShell", Some("5.1"), "Windows PowerShell 5.1"),
+            ("PowerShell 7", None, "PowerShell 7"),
+        ] {
+            assert_eq!(with_version(title, v), name);
+        }
+        let mut raw = [0x8000_001Bu32.to_le_bytes(), [0; 4], 3u32.to_le_bytes()].concat();
+        raw.extend(format!("pacchetto\0voce\0{store}\00\0").encode_utf16().flat_map(u16::to_le_bytes));
+        assert_eq!(alias(&raw).as_deref(), Some(store));
+        assert_eq!(alias(&raw[4..]), None);
+    }
+
     #[test]
     fn windows_shells_have_a_name() {
         for (t, name) in [

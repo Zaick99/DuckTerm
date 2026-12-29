@@ -26,7 +26,7 @@ env:
   VERSION_FILE: 'Cargo.toml'
   CARGO_TERM_COLOR: always
   RUSTUP_TOOLCHAIN: '1.101.0'
-  CARGO_NDK_VERSION: '3.5.4'
+  CARGO_NDK_VERSION: '4.1.2'
   NDK_VERSION: '27.2.12479018'
   GRADLE_VERSION: '8.11.1'
 
@@ -60,7 +60,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libudev-dev openssh-server
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev openssh-server xauth
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
       - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - if: runner.os != 'Windows'
@@ -146,7 +148,14 @@ jobs:
         with: { gradle-version: '${{ env.GRADLE_VERSION }}' }
       - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal && rustup target add aarch64-linux-android x86_64-linux-android
       - run: cargo install cargo-ndk --version "=$CARGO_NDK_VERSION" --locked
-      - run: sdkmanager "ndk;$NDK_VERSION"
+      - name: Locate Android command line tools and install the pinned NDK
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          test -x "$sdk/sdkmanager" && test -x "$sdk/apkanalyzer"
+          echo "$sdk" >> "$GITHUB_PATH"
+          "$sdk/sdkmanager" "ndk;$NDK_VERSION" 'build-tools;34.0.0'
+          test -x "$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          echo "$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_PATH"
       - name: APK
         env:
           ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
@@ -162,7 +171,11 @@ jobs:
           trap 'rm -f "$ANDROID_KEYSTORE"' EXIT
           printf %s "$KEYSTORE_B64" | base64 -d > "$ANDROID_KEYSTORE"
           unset KEYSTORE_B64
+          test "$(command -v apksigner)" = "$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          actual=$(keytool -exportcert -storetype PKCS12 -keystore "$ANDROID_KEYSTORE" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | sha256sum | cut -d' ' -f1)
+          test "$actual" = "$ANDROID_CERT_SHA256"
           android/build.sh
+          apksigner verify --verbose --print-certs dist/*.apk
       - name: Check APK version independently of the file name
         run: |
           apk=dist/DuckTerm-${{ needs.version.outputs.version }}-android.apk

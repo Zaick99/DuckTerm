@@ -10,7 +10,7 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 <a href="https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.16"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.3.16"></a>
 <a href="LICENSE"><img src="assets/readme/badge-license.svg" height="28" alt="MIT license"></a>
 
-**0.3.16 is a source-only pre-release.** Downloads below are for the latest stable version.
+**[DuckTerm 0.3.16](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.16)** · [Android migration guide](docs/android-migration.md)
 
 <a href="#download"><img src="assets/readme/badge-download.svg" height="28" alt="Download"></a>
 <a href="docs/guide.md"><img src="assets/readme/badge-guide.svg" height="28" alt="Guide"></a>

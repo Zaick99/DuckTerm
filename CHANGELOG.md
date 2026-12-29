@@ -8,8 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 **Run a command on one machine first, compare the answers and decide whether to continue with the next batch.**
 
-> **Source-only pre-release.** There are no installers or automatic updates for this build.
-> For ready-to-use packages, download [DuckTerm 0.3.15](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.15).
+> [Download DuckTerm 0.3.16](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.16). Android uses a new signing key; read the [migration guide](docs/android-migration.md) before upgrading.
 
 ### Added
 

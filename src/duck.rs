@@ -750,7 +750,8 @@ pub fn combo(id: impl std::hash::Hash + std::fmt::Debug) -> egui::ComboBox<'stat
         egui::containers::menu::menu_style(s);
         s.spacing.button_padding = vec2(8.0, 0.0);
     };
-    egui::ComboBox::from_id_salt(id).popup_style(style.into()).icon(|ui, r, w, _| arrow(ui, r.center(), 1.0, w.fg_stroke.color))
+    // L'altezza di serie taglia l'ultima voce già con sette righe, e niente dice che si scorre.
+    egui::ComboBox::from_id_salt(id).height(320.0).popup_style(style.into()).icon(|ui, r, w, _| arrow(ui, r.center(), 1.0, w.fg_stroke.color))
 }
 
 /// Il titolo di ciò che si apre qui sotto con `reveal`: torna quanto è aperto.

@@ -4,6 +4,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.17] - 2026-12-29
+
+**Save a live connection without restarting it, and open files beside the terminal they belong to.**
+
+### Added
+
+- A three-step connection wizard with a review before saving. For local sessions, pick a detected shell or enter a path or command under **Other**.
+- Right-click a session tab or pane header to save its connection. The terminal stays open while you review it.
+- An optional exit script and a **Stop** action. DuckTerm sends Ctrl+C and waits for a new prompt before sending script lines. If it cannot recognize the prompt, it skips the script and disconnects. Remote shells require OSC 133 prompt markers.
+- Agent permission for one action, 1, 5, 15 or 60 minutes, or until the group closes or access is revoked. New hosts require approval. Group policy can limit the choices.
+
+### Changed
+
+- In a split view, each terminal has a folder button next to its close button. Click again to close just that file browser. A single terminal keeps its folder in the top bar.
+- Settings open on Appearance, with the logo above the sidebar. Choose from nine accent colors for the interface and icons. Orange remains the default.
+- The private session menu distinguishes the active terminal from the default for new sessions. New installations show a context menu on right-click; quick paste remains an option.
+
+### Fixed
+
+- Copy and paste with Ctrl+C and Ctrl+V on Windows and Linux, or Command+C and Command+V on macOS. Without a selection, Ctrl+C still interrupts the running program.
+- Interactive shells no longer start with a stray blank line before the first prompt.
+
+[Download DuckTerm 0.3.17](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.17).
+
 ## [0.3.16] - 2026-12-29
 
 **Run a command on one machine first, compare the answers and decide whether to continue with the next batch.**

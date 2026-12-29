@@ -860,7 +860,7 @@ dependencies = [
 
 [[package]]
 name = "duckterm"
-version = "0.3.16"
+version = "0.3.17"
 dependencies = [
  "alacritty_terminal",
  "arboard",

@@ -17,6 +17,7 @@ use crate::schemes::Scheme;
 use crate::term::{self, Cmd, Screen, Shared, Sink, Status};
 
 mod dress;
+pub(crate) mod exit;
 pub mod local;
 mod road;
 #[cfg(not(handheld))]
@@ -36,7 +37,7 @@ pub struct Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        self.shared.send(Cmd::Close);
+        if !self.shared.exit.active() { self.shared.send(Cmd::Close); }
     }
 }
 
@@ -64,7 +65,10 @@ impl Session {
         if !before.is_empty() {
             crate::keep::prepend(&mut screen.lock(), before, cfg!(windows) && profile.kind == Kind::Local);
         }
-        let sink = Sink::new(screen.clone(), shared.clone());
+        let mut sink = Sink::new(screen.clone(), shared.clone());
+        if before.is_empty() && matches!(profile.kind, Kind::Ssh | Kind::Telnet) {
+            sink.first = term::FirstRow::Start;
+        }
         let s = Session { profile, screen, shared };
         if parked {
             s.shared.set_status(Status::Closed(None));
@@ -76,6 +80,7 @@ impl Session {
 
     fn start(&self, chain: Vec<Profile>, sink: Sink) {
         let (profile, shared) = (&self.profile, &self.shared);
+        shared.exit.configure(profile);
         match profile.kind {
             Kind::Local => local::start(profile, self.screen.clone(), sink),
             #[cfg(not(handheld))]
@@ -101,7 +106,7 @@ impl Session {
     /// Si ricollega nello stesso schermo: ciò che c'era resta, sopra. Falso se non si può: la shell
     /// locale ha un processo che può non aver ancora finito di scriverci.
     pub fn reopen(&mut self, profile: Profile, chain: Vec<Profile>) -> bool {
-        if profile.kind == Kind::Local || self.profile.kind == Kind::Local || !matches!(self.shared.status(), Status::Closed(_)) {
+        if self.shared.exit.active() || profile.kind == Kind::Local || self.profile.kind == Kind::Local || !matches!(self.shared.status(), Status::Closed(_)) {
             return false;
         }
         self.profile = profile;
@@ -115,11 +120,7 @@ impl Session {
 
     /// Chiude il collegamento lasciando leggibile lo schermo.
     pub fn disconnect(&self) {
-        self.shared.send(Cmd::Close);
-        // La pty si spegne senza avvisare nessuno.
-        if self.profile.kind == Kind::Local && self.shared.status() == Status::Open {
-            self.shared.set_status(Status::Closed(None));
-        }
+        self.finish(false);
     }
 }
 
@@ -234,14 +235,16 @@ async fn tcp(p: Profile, sink: &mut Sink, mut rx: UnboundedReceiver<Cmd>) -> Res
                     None => &buf[..n],
                 };
                 sink.feed(data);
-                let mut say = script.feed(data);
-                say.extend(login.feed(data));
-                reply.extend(if telnet.is_some() { telnet::escape(&say) } else { line_endings(&say) });
+                if !sink.shared.exit.active() {
+                    let mut say = script.feed(data);
+                    say.extend(login.feed(data));
+                    reply.extend(if telnet.is_some() { telnet::escape(&say) } else { line_endings(&say) });
+                }
                 if !reply.is_empty() {
                     wr.write_all(&reply).await.map_err(|e| e.to_string())?;
                 }
             }
-            _ = tokio::time::sleep(Duration::from_millis(60)), if typist.busy() && script.done() => {
+            _ = tokio::time::sleep(Duration::from_millis(60)), if !sink.shared.exit.active() && typist.busy() && script.done() => {
                 if let Some(l) = typist.next(sink) {
                     wr.write_all(&if telnet.is_some() { telnet::escape(&l) } else { line_endings(&l) }).await.map_err(|e| e.to_string())?;
                 }

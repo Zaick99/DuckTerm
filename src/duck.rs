@@ -45,7 +45,71 @@ pub fn alpha(c: Color32, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
 }
 
+static ACCENT: AtomicU8 = AtomicU8::new(0);
+
+// Ordine persistito in settings.json: aggiungere solo in coda.
+// Tema scuro, tema chiaro, testo sul bianco.
+const COLORS: [(u32, u32, u32); 9] = [
+    (0xFF7A1A, 0xFF6A00, 0xC24A00),
+    (0xFF6363, 0xF45151, 0xBC2727),
+    (0xFFCB36, 0xEBB400, 0x845C00),
+    (0x49D779, 0x32C369, 0x137534),
+    (0x2CD8BE, 0x1DBCA7, 0x006E62),
+    (0x58CAFF, 0x27B3EB, 0x006D98),
+    (0x5E9FFF, 0x508FFF, 0x2457B8),
+    (0xB28AFF, 0xA178F6, 0x703DBB),
+    (0xFF75B9, 0xF75BA4, 0xB5266D),
+];
+
+pub fn accent_id(id: u8) -> u8 {
+    if usize::from(id) < COLORS.len() { id } else { 0 }
+}
+
+pub fn current_accent() -> u8 {
+    ACCENT.load(Ordering::Relaxed)
+}
+
 pub fn palette(dark: bool) -> Palette {
+    palette_for(dark, current_accent())
+}
+
+pub fn palette_for(dark: bool, id: u8) -> Palette {
+    let mut p = base(dark);
+    let id = accent_id(id);
+    if id != 0 {
+        let (night, day, text) = COLORS[usize::from(id)];
+        p.accent = rgb(if dark { night } else { day });
+        p.accent_dark = p.accent.lerp_to_gamma(Color32::BLACK, 0.06);
+        p.accent_text = if dark { p.accent.lerp_to_gamma(Color32::WHITE, 0.18) } else { rgb(text) };
+        p.accent_soft = alpha(p.accent, p.accent_soft.a());
+    }
+    p
+}
+
+#[test]
+fn accent_defaults_and_icons() {
+    let old: crate::model::Settings = serde_json::from_str("{}").unwrap();
+    assert_eq!(old.accent, 0);
+    let png = include_bytes!("../assets/settings/look.png");
+    let original = artwork(png, 0);
+    for id in 1..COLORS.len() as u8 {
+        let updated = artwork(png, id);
+        assert!(original.pixels() != updated.pixels());
+        for (a, b) in original.pixels().iter().zip(updated.pixels()) {
+            assert_eq!(a.a(), b.a());
+            if a.r() == a.b() { assert_eq!(a, b); }
+        }
+        for dark in [true, false] {
+            let p = palette_for(dark, id);
+            assert_ne!(p.accent, base(dark).accent);
+            assert_eq!(p.red, base(dark).red);
+            assert_eq!(p.green, base(dark).green);
+        }
+    }
+    assert_eq!(palette_for(true, 255).accent, base(true).accent);
+}
+
+fn base(dark: bool) -> Palette {
     if dark {
         Palette {
             accent: rgb(0xFF7A1A),
@@ -154,11 +218,36 @@ pub const HEIGHT: f32 = if PHONE { 40.0 } else { 30.0 };
 
 pub fn install(ctx: &egui::Context) {
     fonts(ctx);
+    ctx.options_mut(|o| o.zoom_with_keyboard = false);
+    set_accent(ctx, 0);
+}
+
+pub fn set_accent(ctx: &egui::Context, id: u8) {
+    ACCENT.store(accent_id(id), Ordering::Relaxed);
     for (theme, dark) in [(Theme::Dark, true), (Theme::Light, false)] {
         let p = palette(dark);
         ctx.style_mut_of(theme, |s| style(s, &p));
     }
-    ctx.options_mut(|o| o.zoom_with_keyboard = false);
+    ctx.request_repaint();
+}
+
+/// Ricolora la parte arancio dei PNG, preservando sfondo, bianco e trasparenza.
+pub fn artwork(png: &[u8], id: u8) -> egui::ColorImage {
+    let mut image = eframe::icon_data::from_png_bytes(png).expect("illustrazione valida");
+    if accent_id(id) != 0 {
+        let color = palette_for(true, id).accent;
+        for px in image.rgba.as_chunks_mut::<4>().0 {
+            let chroma = px[0].saturating_sub(px[2]);
+            if chroma == 0 { continue; }
+            // La copertura dei bordi è proporzionale alla componente non grigia.
+            let coverage = (f32::from(chroma) / 230.0).min(1.0);
+            let neutral = f32::from(px[0]) - coverage * 255.0;
+            for (dst, src) in px[..3].iter_mut().zip(color.to_array()) {
+                *dst = (neutral + coverage * f32::from(src)).round() as u8;
+            }
+        }
+    }
+    egui::ColorImage::from_rgba_unmultiplied([image.width as usize, image.height as usize], &image.rgba)
 }
 
 fn style(s: &mut egui::Style, p: &Palette) {
@@ -216,8 +305,7 @@ fn fonts(ctx: &egui::Context) {
         ("text", include_bytes!("../assets/fonts/SpecialGothic-Regular.ttf")),
         ("mono", include_bytes!("../assets/fonts/MartianMono-Regular.ttf")),
         (BOLD, include_bytes!("../assets/fonts/MartianMono-Bold.ttf")),
-        // Solo le lettere del nome.
-        (NAME, include_bytes!("../assets/fonts/ArchivoBlack-DuckTerm.ttf")),
+        (NAME, include_bytes!("../assets/fonts/ArchivoBlack-Regular.ttf")),
         ("symbols", include_bytes!("../assets/fonts/SymbolsNerdFont-Regular.ttf")),
     ];
     for (n, b) in all {
@@ -236,10 +324,14 @@ fn fonts(ctx: &egui::Context) {
     ctx.set_fonts(f);
 }
 
+pub fn display(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(NAME.into()))
+}
+
 /// Il nome dell'app com'è nel suo logo: «Term» è arancione.
 pub fn wordmark(ui: &mut Ui, p: &Palette, size: f32) {
     let mut job = egui::text::LayoutJob::default();
-    let font = FontId::new(size, FontFamily::Name(NAME.into()));
+    let font = display(size);
     for (t, c) in [("Duck", p.label), ("Term", p.accent)] {
         job.append(t, 0.0, egui::TextFormat { font_id: font.clone(), color: c, ..Default::default() });
     }

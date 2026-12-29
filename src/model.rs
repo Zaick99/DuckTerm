@@ -228,6 +228,8 @@ pub struct Profile {
     pub steps: Vec<Step>,
     /// Righe da scrivere appena la shell è pronta, dopo i passi.
     pub script: String,
+    /// Solo in chiusura esplicita, dopo il ritorno del prompt.
+    pub exit_script: String,
     pub way: Way,
     pub proxy: Proxy,
     pub algs: Algs,
@@ -290,6 +292,7 @@ impl Default for Profile {
             cwd: String::new(),
             steps: vec![],
             script: String::new(),
+            exit_script: String::new(),
             startup: Startup::default(),
             way: Way::Direct,
             proxy: Proxy::default(),
@@ -373,7 +376,7 @@ impl Profile {
         macro_rules! take {
             ($($f:ident),*) => { $(if self.$f == d.$f { self.$f.clone_from(&g.$f); })* };
         }
-        take!(user, keepalive, keepalive_max, patience, script, steps, term, env);
+        take!(user, keepalive, keepalive_max, patience, script, exit_script, steps, term, env);
         if self.kind == Kind::Ssh {
             take!(algs, x11, agent, quiet, clear, reuse, stay);
             if (self.auth, self.password.is_empty(), self.key.is_empty()) == (d.auth, true, true) {
@@ -397,9 +400,17 @@ impl Profile {
         self
     }
 
+    pub(crate) fn valid_exit_script(&self) -> bool {
+        self.exit_script.lines().all(|l| !l.chars().any(char::is_control))
+    }
+
     /// Cosa manca per aprire la connessione, se manca qualcosa.
     pub fn problem(&self) -> Option<&'static str> {
         match self.kind {
+            _ if !self.valid_exit_script() => Some(tr("Inserisci comandi senza caratteri di controllo oppure disattiva lo script.")),
+            Kind::Local if !self.exit_script.trim().is_empty() && !crate::session::local::interactive(&self.command) => {
+                Some(tr("Lo script richiede una shell interattiva, senza comandi aggiuntivi."))
+            }
             Kind::Local if self.startup.enabled => {
                 let a = &self.startup;
                 if !crate::session::local::interactive(&self.command) {
@@ -496,6 +507,8 @@ pub struct Settings {
     /// Codice della lingua; vuoto: quella del sistema.
     pub language: String,
     pub theme: ThemeChoice,
+    /// Indice nella tavolozza DuckTerm. Zero conserva l’arancio originale.
+    pub accent: u8,
     /// Quanto la finestra lascia vedere dietro, in centesimi.
     pub transparency: u8,
     /// Vuoto: lo schema Duck che segue il tema.
@@ -545,12 +558,13 @@ impl Default for Settings {
         Self {
             language: String::new(),
             theme: ThemeChoice::Dark,
+            accent: 0,
             transparency: 0,
             scheme: String::new(),
             font_size: if cfg!(handheld) { 11.5 } else { 13.0 },
             scrollback: 10_000,
             copy_on_select: true,
-            right_click_paste: true,
+            right_click_paste: false,
             warn_multiline_paste: true,
             tint: true,
             suggest: true,

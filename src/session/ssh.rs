@@ -306,6 +306,7 @@ fn door(p: &Profile) -> Profile {
         icon: d.icon,
         steps: d.steps,
         script: d.script,
+        exit_script: d.exit_script,
         forwards: d.forwards,
         cwd: d.cwd,
         env: d.env,

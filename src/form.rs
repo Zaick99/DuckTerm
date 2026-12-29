@@ -1,5 +1,4 @@
-//! La finestra di connessione: a sinistra le sessioni salvate, a destra l'essenziale, e il
-//! resto dietro «Altre opzioni». È la finestra di PuTTY, senza l'albero.
+//! Creazione guidata in tre passaggi; le connessioni salvate si modificano in un'unica pagina.
 
 use crate::lang::tr;
 use crate::tf;
@@ -12,8 +11,19 @@ use crate::motion;
 use crate::probe::{Probe, Verdict};
 use crate::model::{Auth, Forward, ForwardKind, Kind, Profile, Step, Way};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Protocol,
+    Details,
+    Review,
+    Edit,
+}
+
 pub struct Form {
+    stage: Stage,
+    live: bool,
     pub p: Profile,
+    custom_shell: bool,
     filter: String,
     tags: String,
     more: bool,
@@ -43,15 +53,19 @@ fn copy_name(name: &str, taken: &[Profile]) -> String {
 
 impl Form {
     pub fn new(p: Profile) -> Self {
-        Form { tags: p.tags.join(", "), p, filter: String::new(), more: false, page: 0, keep: false, ports: None, error: None, copied: None, tried: None, from: None, focus: false, open: false }
+        Form { stage: Stage::Protocol, live: false, custom_shell: false, tags: p.tags.join(", "), p, filter: String::new(), more: false, page: 0, keep: false, ports: None, error: None, copied: None, tried: None, from: None, focus: false, open: false }
     }
 
     /// Una connessione già fatta come modello: stessi campi, nome nuovo.
     fn copy(&mut self, q: &Profile, all: &[Profile]) {
         self.tags = q.tags.join(", ");
+        self.stage = Stage::Edit;
+        self.live = false;
+        self.custom_shell = false;
         self.p = Profile { name: copy_name(&q.name, all), ..q.clone() };
         self.p.startup.enabled = false;
         self.p.startup.restore = false;
+        self.p.exit_script.clear();
         self.copied = Some(q.name.clone());
         self.from = None;
         self.error = None;
@@ -64,10 +78,23 @@ impl Form {
         *self = Form { filter, focus: true, open: true, ..Form::new(Profile::default()) };
     }
 
+    /// Salva una copia senza riaprire la sessione né sovrascrivere un profilo omonimo.
+    pub fn capture(&mut self, mut q: Profile) {
+        q.dressed = false;
+        self.show(q);
+        self.from = None;
+        self.live = true;
+        self.stage = Stage::Review;
+    }
+
     /// Mostra una connessione salvata.
     pub fn show(&mut self, q: Profile) {
+        self.stage = Stage::Edit;
+        self.live = false;
+        self.keep = false;
         self.from = Some(q.name.clone());
         self.tags = q.tags.join(", ");
+        self.custom_shell = false;
         self.p = q;
         self.error = None;
         self.copied = None;
@@ -79,7 +106,29 @@ impl Form {
         if matches!(self.p.kind, Kind::Ssh | Kind::Telnet | Kind::Raw) {
             self.p.split_host();
         }
+        if self.p.kind == Kind::Local && (self.custom_shell || !self.p.command.is_empty())
+            && crate::session::local::split(&self.p.command).first().is_none_or(|s| s.trim().is_empty())
+        {
+            self.error = Some(tr("Inserisci un percorso o un comando."));
+            return false;
+        }
         self.error = self.p.problem();
+        self.error.is_none()
+    }
+
+    fn details_ready(&mut self) -> bool {
+        if self.p.kind == Kind::Local {
+            return self.ready();
+        }
+        if self.p.kind != Kind::Serial {
+            self.p.split_host();
+        }
+        // Proxy, salti e script remoti si correggono nella pagina successiva.
+        let mut target = Profile::of(self.p.kind);
+        target.host.clone_from(&self.p.host);
+        target.port = self.p.port;
+        target.device.clone_from(&self.p.device);
+        self.error = target.problem();
         self.error.is_none()
     }
 
@@ -102,6 +151,7 @@ pub type GroupZone = (String, egui::Rect);
 pub struct Look<'a> {
     pub p: &'a Palette,
     pub profiles: &'a [Profile],
+    pub default_shell: &'a str,
     /// Le icone scelte per i gruppi.
     pub icons: std::collections::BTreeMap<String, String>,
     /// Le impostazioni dei gruppi.
@@ -394,13 +444,7 @@ pub fn access(ui: &mut Ui, p: &Palette, q: &mut Profile) -> bool {
     enter
 }
 
-fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
-    let p = k.p;
-    let mut want = None;
-    let mut enter = false;
-    let was = f.p.clone();
-    ui.spacing_mut().item_spacing.y = 10.0;
-
+fn protocol(ui: &mut Ui, f: &mut Form, p: &Palette) {
     let labels: Vec<&str> = Kind::ALL.iter().map(|k| k.label()).collect();
     let mut i = Kind::ALL.iter().position(|k| *k == f.p.kind).unwrap_or(0);
     let before = f.p.kind;
@@ -409,13 +453,17 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
         if f.p.kind != before {
             f.p.startup.enabled = false;
             f.p.startup.restore = false;
+            f.p.exit_script.clear();
         }
         if f.p.port == before.default_port() || f.p.port == 0 {
             f.p.port = f.p.kind.default_port();
         }
         f.error = None;
     }
+}
 
+fn details(ui: &mut Ui, f: &mut Form, p: &Palette, grab: bool, default_shell: &str) -> bool {
+    let mut enter = false;
     match f.p.kind {
         Kind::Ssh | Kind::Telnet | Kind::Raw => {
             ui.horizontal_top(|ui| {
@@ -447,11 +495,42 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
         }
         Kind::Serial => serial(ui, f, p),
         Kind::Local => {
-            line(ui, p, tr("Programma (vuoto: la shell più veloce)"), |ui| {
-                let hint = if cfg!(windows) { "powershell, cmd, wsl…" } else { "bash, zsh, fish…" };
-                let r = ui.add(edit(&mut f.p.command, hint));
-                enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            let shells = crate::session::local::shells();
+            let found = shells.iter().position(|s| s.1 == f.p.command);
+            f.custom_shell |= !f.p.command.is_empty() && found.is_none();
+            let auto = tr("Predefinito");
+            let other = tr("Altro…");
+            line(ui, p, tr("Shell locale"), |ui| {
+                let selected = if f.custom_shell { other } else { found.map_or(auto, |i| shells[i].0.as_str()) };
+                duck::combo("local_shell").width(ui.available_width()).selected_text(selected).show_ui(ui, |ui| {
+                    let hint = if default_shell.is_empty() { tr("Programma (vuoto: la shell più veloce)") } else { default_shell };
+                    if duck::option(ui, !f.custom_shell && found.is_none(), auto).on_hover_text(hint).clicked() {
+                        f.custom_shell = false;
+                        f.p.command.clear();
+                    }
+                    for (i, (name, command)) in shells.iter().enumerate() {
+                        if duck::option(ui, !f.custom_shell && found == Some(i), name).on_hover_text(command).clicked() {
+                            f.custom_shell = false;
+                            f.p.command.clone_from(command);
+                        }
+                    }
+                    if duck::option(ui, f.custom_shell, other).clicked() && !f.custom_shell {
+                        f.custom_shell = true;
+                        f.p.command.clear();
+                        f.focus = true;
+                    }
+                });
             });
+            if f.custom_shell {
+                line(ui, p, tr("Percorso o comando"), |ui| {
+                    let hint = if cfg!(windows) { r#""C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo"# } else { "/bin/bash -l" };
+                    let r = ui.add(edit(&mut f.p.command, hint));
+                    if std::mem::take(&mut f.focus) {
+                        r.request_focus();
+                    }
+                    enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                });
+            }
             line(ui, p, tr("Cartella iniziale"), |ui| drop(ui.add(edit(&mut f.p.cwd, tr("la tua cartella personale")))));
             let a = &mut f.p.startup;
             if ui.checkbox(&mut a.enabled, tr("Script all’avvio")).changed() && !a.enabled {
@@ -471,6 +550,7 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
                     ui.label(tr("Attende il prompt prima di ogni riga. Se digiti, le righe successive vengono annullate."));
                 });
             }
+            exit_script(ui, p, &mut f.p);
         }
     }
 
@@ -497,6 +577,98 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
         }
     }
 
+    enter
+}
+
+fn heading(ui: &mut Ui, f: &Form, p: &Palette) {
+    let (step, title) = match f.stage {
+        Stage::Protocol => (1, tr("Tipo di connessione")),
+        Stage::Details => (2, tr("Dettagli della connessione")),
+        Stage::Review => (3, tr("Riepilogo")),
+        Stage::Edit => return,
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(format!("{step} / 3")).color(p.accent_text).strong());
+        ui.label(RichText::new(title).size(18.0).strong());
+    });
+    let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
+    let width = (bar.width() + 5.0) / 3.0;
+    for i in 0..3 {
+        let r = egui::Rect::from_min_size(bar.min + vec2(i as f32 * width, 0.0), vec2(width - 5.0, bar.height()));
+        ui.painter().rect_filled(r, 2, if i < step { p.accent } else { p.separator });
+    }
+    if f.stage != Stage::Protocol {
+        Frame::new().fill(p.accent_soft).corner_radius(duck::CONTROL).inner_margin(10).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(f.p.kind.label()).strong().color(p.accent_text));
+            if f.stage == Stage::Review {
+                let target = match f.p.kind {
+                    Kind::Local if f.p.command.is_empty() => tr("Predefinito").to_owned(),
+                    Kind::Local => f.p.command.clone(),
+                    Kind::Serial => format!("{} · {}", f.p.device, f.p.baud),
+                    _ => format!("{} · {} {}", f.p.host, tr("Porta"), f.p.port),
+                };
+                ui.add(egui::Label::new(target).wrap());
+                if f.live {
+                    duck::caption(ui, p, tr("La sessione resta aperta."));
+                }
+            }
+        });
+    }
+}
+
+fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
+    let p = k.p;
+    let mut want = None;
+    let was = f.p.clone();
+    ui.spacing_mut().item_spacing.y = 10.0;
+    if f.from.is_some() && k.profiles.contains(&f.p) {
+        f.stage = Stage::Edit;
+        f.live = false;
+    }
+    heading(ui, f, p);
+    if f.stage == Stage::Protocol {
+        for &kind in Kind::ALL {
+            let selected = kind == f.p.kind;
+            let button = egui::Button::new(RichText::new(kind.label()).strong())
+                .fill(if selected { p.accent_soft } else { p.bg_field_alt })
+                .stroke(egui::Stroke::new(1.0, if selected { p.accent } else { p.border }))
+                .selected(selected).min_size(vec2(ui.available_width(), duck::HEIGHT + 6.0));
+            if ui.add(button).clicked() && !selected {
+                // Non trascinare credenziali o script da un protocollo all'altro.
+                f.blank();
+                f.p = Profile::of(kind);
+            }
+        }
+        if duck::primary(ui, p, tr("Continua")).clicked() {
+            f.stage = Stage::Details;
+            f.focus = true;
+        }
+        return None;
+    }
+    if f.stage == Stage::Edit {
+        protocol(ui, f, p);
+    }
+    let enter = f.stage != Stage::Review && details(ui, f, p, grab, k.default_shell);
+    if f.stage == Stage::Details {
+        if f.p != was {
+            f.error = None;
+        }
+        ui.horizontal_wrapped(|ui| {
+            if !f.live && duck::soft(ui, tr("Indietro")).clicked() {
+                f.stage = Stage::Protocol;
+                f.error = None;
+            } else if (duck::primary(ui, p, tr("Continua")).clicked() || enter) && f.details_ready() {
+                f.stage = Stage::Review;
+                f.focus = true;
+            }
+        });
+        if let Some(e) = f.error {
+            ui.label(RichText::new(e).color(p.red));
+        }
+        return None;
+    }
+
     ui.horizontal_top(|ui| {
         line(ui, p, tr("Icona"), |ui| {
             let r = ui.add(egui::Button::new("").min_size(vec2(44.0, 28.0)));
@@ -508,7 +680,13 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
             }
         });
         ui.columns(2, |c| {
-            line(&mut c[0], p, tr("Nome per salvarla"), |ui| drop(ui.add(edit(&mut f.p.name, tr("facoltativo")))));
+            line(&mut c[0], p, tr("Nome per salvarla"), |ui| {
+                let hint = if f.stage == Stage::Review { f.p.title() } else { tr("facoltativo").to_owned() };
+                let r = ui.add(edit(&mut f.p.name, &hint));
+                if f.stage == Stage::Review && std::mem::take(&mut f.focus) {
+                    r.request_focus();
+                }
+            });
             line(&mut c[1], p, tr("Gruppo"), |ui| drop(ui.add(edit(&mut f.p.group, tr("per comandarle insieme")))));
         });
     });
@@ -556,19 +734,36 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
     let saved = k.profiles.contains(&f.p);
     let note = if f.p.kind == Kind::Local { tr("Salva la connessione") } else { tr("Salva la connessione con le credenziali") };
     // Già nella cassaforte così com'è: la spunta lo dice, e non c'è altro da scegliere.
-    if saved {
+    if f.stage == Stage::Review {
+        duck::caption(ui, p, note);
+    } else if saved {
         ui.add_enabled(false, egui::Checkbox::new(&mut true, tr("Salvata nella cassaforte")));
     } else {
         ui.checkbox(&mut f.keep, note).on_hover_text(tr("Aprendola resta nella cassaforte cifrata: la prossima volta basta un clic."));
     }
     // Su uno schermo stretto i tasti vanno a capo, invece di uscirne.
     ui.horizontal_wrapped(|ui| {
-        if duck::primary(ui, p, tr("Apri")).clicked() || enter {
+        let review = f.stage == Stage::Review;
+        if review && duck::soft(ui, tr("Indietro")).clicked() {
+            f.stage = Stage::Details;
+            f.error = None;
+        }
+        if !review && (duck::primary(ui, p, tr("Apri")).clicked() || enter) {
             want = f.try_open();
         }
-        if duck::soft(ui, tr("Salva")).clicked() && f.ready() {
+        let save = if review { duck::primary(ui, p, tr("Salva")) } else { duck::soft(ui, tr("Salva")) };
+        if save.clicked() && f.ready() {
             f.p.name = f.p.title();
             want = Some(Want::Save(f.p.clone()));
+        }
+        if review && !f.live {
+            if duck::soft(ui, tr("Salva e apri")).clicked() && f.ready() {
+                f.p.name = f.p.title();
+                want = Some(Want::SaveOpen(f.p.clone()));
+            }
+            if duck::soft(ui, tr("Apri")).clicked() {
+                want = f.try_open();
+            }
         }
         if f.p.kind != Kind::Local && duck::soft(ui, tr("Prova")).on_hover_text(tr("Si collega con questi dati, guarda se funziona e chiude. Non esegue nulla")).clicked()
             && f.ready()
@@ -875,7 +1070,17 @@ fn login(ui: &mut Ui, p: &Palette, q: &mut Profile) {
     line(ui, p, tr("Script all'accesso: ogni riga parte quando torna il prompt"), |ui| {
         ui.add(TextEdit::multiline(&mut q.script).hint_text("sudo -i\ncd /var/log").desired_rows(4).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
     });
+    if matches!(q.kind, Kind::Ssh | Kind::Telnet) { exit_script(ui, p, q); }
     steps(ui, p, &mut q.steps);
+}
+
+fn exit_script(ui: &mut Ui, p: &Palette, q: &mut Profile) {
+    line(ui, p, tr("Script all’uscita (facoltativo)"), |ui| {
+        ui.add(TextEdit::multiline(&mut q.exit_script).desired_rows(2).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
+    });
+    if !q.exit_script.trim().is_empty() {
+        ui.label(tr("Alla chiusura invia Ctrl+C. Senza un nuovo prompt riconosciuto salta lo script. Solo su shell fidate, senza segreti."));
+    }
 }
 
 /// Buoni solo per apparati che non sanno fare di meglio.
@@ -1008,6 +1213,135 @@ fn steps(ui: &mut Ui, p: &Palette, list: &mut Vec<Step>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn frame(f: &mut Form, ctx: &egui::Context, click: Option<egui::Pos2>) -> (Vec<(String, egui::Pos2)>, Option<Want>) {
+        let mut want = None;
+        let mut input = egui::RawInput::default();
+        if let Some(pos) = click {
+            input.events.push(egui::Event::PointerMoved(pos));
+            for pressed in [true, false] {
+                input.events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+            }
+        }
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.set_width(390.0);
+            want = fields(ui, f, &mut Look {
+                p: &duck::palette(true), profiles: &[], default_shell: "", icons: Default::default(), teams: Default::default(), safe: &Safe::None,
+                unlock_error: &None, folded: Default::default(), probes: &Default::default(), zones: &mut vec![],
+            }, false);
+        });
+        output.textures_delta.clear();
+        let labels = output.shapes.into_iter().filter_map(|s| match s.shape {
+            egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.pos + t.galley.size() / 2.0)),
+            _ => None,
+        }).collect();
+        (labels, want)
+    }
+
+    #[test]
+    fn wizard_local_save() {
+        let mut f = Form::new(Profile::default());
+        f.blank();
+        let ctx = egui::Context::default();
+        for name in [tr("Locale"), tr("Continua"), tr("Continua"), tr("Salva")] {
+            let (labels, _) = frame(&mut f, &ctx, None);
+            let pos = labels.iter().find(|l| l.0 == name).unwrap_or_else(|| panic!("{name}: {labels:?}")).1;
+            let (_, want) = frame(&mut f, &ctx, Some(pos));
+            if name == tr("Salva") {
+                assert!(matches!(want, Some(Want::Save(q)) if q.kind == Kind::Local && q.name == tr("Locale")));
+            } else {
+                assert!(want.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn live_session_save_does_not_open_another_terminal() {
+        let ctx = egui::Context::default();
+        let mut f = Form::new(Profile::default());
+        for kind in [Kind::Local, Kind::Ssh] {
+            let mut q = Profile::of(kind);
+            q.tags = vec!["lab".into()];
+            if kind == Kind::Local {
+                q.command = "/bin/bash -l".into();
+                q.cwd = "/work".into();
+                q.dressed = true;
+            } else {
+                q.host = "example.org".into();
+            }
+            f.blank();
+            f.capture(q.clone());
+            assert_eq!(f.tags, "lab");
+            assert!(f.from.is_none());
+            let (labels, _) = frame(&mut f, &ctx, None);
+            assert!(!labels.iter().any(|l| l.0 == tr("Apri") || l.0 == tr("Salva e apri")));
+            let pos = labels.iter().find(|l| l.0 == tr("Salva")).unwrap().1;
+            let (_, want) = frame(&mut f, &ctx, Some(pos));
+            q.dressed = false;
+            q.name = q.title();
+            assert!(matches!(want, Some(Want::Save(saved)) if saved == q));
+        }
+    }
+
+    #[test]
+    fn wizard_checks_host_before_review_and_keeps_details_on_back() {
+        let ctx = egui::Context::default();
+        let mut f = Form::new(Profile::default());
+        let click = |f: &mut Form, label: &str| {
+            let (labels, _) = frame(f, &ctx, None);
+            let pos = labels.iter().find(|l| l.0 == label).unwrap().1;
+            frame(f, &ctx, Some(pos)).1
+        };
+        click(&mut f, tr("Continua"));
+        click(&mut f, tr("Continua"));
+        assert!(f.stage == Stage::Details && f.error.is_some());
+        f.p.host = "alice@example.org:2222".into();
+        click(&mut f, tr("Continua"));
+        assert!(f.stage == Stage::Review);
+        f.p.way = Way::Jump;
+        click(&mut f, tr("Indietro"));
+        assert_eq!((f.p.user.as_str(), f.p.host.as_str(), f.p.port), ("alice", "example.org", 2222));
+        click(&mut f, tr("Continua"));
+        assert!(f.stage == Stage::Review);
+        assert!(click(&mut f, tr("Salva e apri")).is_none());
+        f.p.jump = "gateway".into();
+        assert!(matches!(click(&mut f, tr("Salva e apri")), Some(Want::SaveOpen(q)) if q.name == "alice@example.org:2222"));
+    }
+
+    #[test]
+    fn wizard_shell_picker_uses_detected_command_or_custom_path() {
+        let ctx = egui::Context::default();
+        let mut f = Form::new(Profile::of(Kind::Local));
+        f.stage = Stage::Details;
+        let click = |f: &mut Form, label: &str| {
+            frame(f, &ctx, None);
+            let (labels, _) = frame(f, &ctx, None);
+            let pos = labels.iter().find(|l| l.0 == label).unwrap_or_else(|| panic!("{label}: {labels:?}")).1;
+            frame(f, &ctx, Some(pos)).1
+        };
+        click(&mut f, tr("Predefinito"));
+        if let Some((name, command)) = crate::session::local::shells().first() {
+            click(&mut f, name);
+            assert_eq!(&f.p.command, command);
+            click(&mut f, name);
+        }
+        click(&mut f, tr("Altro…"));
+        click(&mut f, tr("Continua"));
+        assert!(f.stage == Stage::Details && f.error.is_some());
+        f.p.command = "/bin/bash -l".into();
+        click(&mut f, tr("Continua"));
+        assert!(matches!(click(&mut f, tr("Salva")), Some(Want::Save(q)) if q.command == "/bin/bash -l"));
+    }
+
+    #[test]
+    fn custom_shell_needs_an_executable() {
+        let mut f = Form::new(Profile::of(Kind::Local));
+        assert!(f.ready()); // shell predefinita
+        f.p.command = "\"\" -l".into();
+        assert!(!f.ready());
+        f.p.command = "\"/my shell/bin/sh\" -l".into();
+        assert!(f.ready());
+    }
 
     #[test]
     fn local_startup_validation_and_copy() {

@@ -155,6 +155,23 @@ fn local_startup_stops_on_manual_input_or_question() {
 }
 
 #[test]
+fn first_row_shells() {
+    for (command, prompt) in [
+        ("/bin/bash --noprofile --norc -i", r"\n\nDuck#"),
+        ("/bin/bash --noprofile --norc -i", r"\[\e[H\e[2J\]\nDuck#"),
+        ("/bin/sh -i", "Duck#"),
+    ] {
+        let mut p = Profile::of(Kind::Local);
+        p.command = command.into();
+        p.env = format!("ENV=\nPS1={prompt}");
+        let s = open(p, vec![]);
+        until(&s, yes, |s| screen(s).contains("Duck#"));
+        assert!(screen(&s).starts_with("Duck#"), "{command}: prompt sotto la prima riga");
+        s.disconnect();
+    }
+}
+
+#[test]
 fn local_shell() {
     let mut p = Profile::of(Kind::Local);
     p.command = "/bin/sh -c 'echo quack; exit 3'".into();

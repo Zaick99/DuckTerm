@@ -4,22 +4,38 @@ use std::sync::Weak;
 pub(super) struct Scope {
     op: String,
     hosts: Vec<(String, Weak<Shared>)>,
-    pub(super) until: Instant,
+    // Nessuna scadenza temporale: il gruppo e la scheda devono comunque esistere.
+    pub(super) until: Option<Instant>,
+    limit: Option<u64>,
 }
 impl Scope {
-    pub(super) fn new(op: &str, hosts: &[&Peer], seconds: u64) -> Self {
+    pub(super) fn new(op: &str, hosts: &[&Peer], choice: &str, limit: Option<u64>) -> Self {
+        let until = match (choice, limit) {
+            ("group", None) => None,
+            _ => {
+                let seconds = choice.parse::<u64>().unwrap_or(0).min(limit.unwrap_or(3600)).min(3600);
+                Some(Instant::now() + Duration::from_secs(seconds))
+            }
+        };
         Self {
             op: op.into(),
             hosts: hosts
                 .iter()
                 .map(|p| (p.name.clone(), Arc::downgrade(&p.shared)))
                 .collect(),
-            until: Instant::now() + Duration::from_secs(seconds.min(3600)),
+            until,
+            limit,
         }
     }
-    pub(super) fn allows(&self, op: &str, hosts: &[&Peer]) -> bool {
+    pub(super) fn live(&self) -> bool {
+        self.until.is_none_or(|end| Instant::now() < end)
+    }
+    pub(super) fn valid(&self, limit: Option<u64>) -> bool {
+        self.limit == limit && self.live()
+    }
+    pub(super) fn allows(&self, op: &str, hosts: &[&Peer], limit: Option<u64>) -> bool {
         self.op == op
-            && Instant::now() < self.until
+            && self.valid(limit)
             && hosts.iter().all(|p| {
                 self.hosts.iter().any(|(name, session)| {
                     name == &p.name && session.ptr_eq(&Arc::downgrade(&p.shared))
@@ -40,7 +56,9 @@ pub(super) struct Policy {
     pub audit: bool,
     pub blocked: bool,
     pub proposals_only: bool,
-    pub consent_seconds: u64,
+    // Un limite esplicito, anche zero, esclude il consenso per tutta la sessione.
+    #[serde(deserialize_with = "consent_limit")]
+    pub consent_seconds: Option<u64>,
 }
 impl Default for Policy {
     fn default() -> Self {
@@ -53,11 +71,29 @@ impl Default for Policy {
             audit: false,
             blocked: false,
             proposals_only: false,
-            consent_seconds: 300,
+            consent_seconds: None,
         }
     }
 }
+// Come per gli altri limiti, null non è una configurazione valida.
+fn consent_limit<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
+    u64::deserialize(d).map(Some)
+}
+
 impl Policy {
+    pub(super) fn durations(&self) -> Vec<(String, String)> {
+        let mut items = vec![("0".into(), tr("Solo questa volta").into())];
+        let max = self.consent_seconds.unwrap_or(3600).min(3600);
+        for seconds in [60, 300, 900, 3600].into_iter().filter(|s| *s < max).chain([max]).filter(|s| *s > 0) {
+            let label = if seconds % 60 == 0 { format!("{} min", seconds / 60) } else { format!("{seconds} s") };
+            items.push((seconds.to_string(), label));
+        }
+        if self.consent_seconds.is_none() {
+            items.push(("group".into(), tr("Fino alla chiusura del gruppo o alla revoca").into()));
+        }
+        items
+    }
+
     pub(super) fn load() -> Result<Self, String> {
         let mut policy: Self = match std::fs::read(crate::store::dir().join("agents/policy.json")) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "Invalid agent policy")?,
@@ -275,7 +311,8 @@ pub(super) async fn act(q: Request) -> Result<Value, String> {
     {
         return Err("Unknown operation or filter".into());
     }
-    let policy = Policy::load()?;
+    // Dopo un blocco globale non ripristinare i consensi al primo sblocco.
+    let policy = Policy::load().inspect_err(|_| revoke_group(""))?;
     if q.on.len() > 128 {
         return Err("Too many targets".into());
     }

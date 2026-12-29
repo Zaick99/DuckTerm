@@ -95,6 +95,7 @@ fi
 
 const FISH: &str = r#"
 if not set -q STARSHIP_SHELL
+  set -g _duck_nl ''
   function _duck_gap --on-event fish_preexec; set -g _duck_nl \n; functions -e _duck_gap; end
   function fish_prompt; printf '%s\e[2;36m%s\e[0m\n%s❯%s ' "$_duck_nl" (string replace -r '^'(string escape --style=regex -- $HOME)'(?=/|$)' '~' -- $PWD) (set_color ff8c1a) (set_color normal); end
   function fish_right_prompt; end
@@ -110,7 +111,7 @@ if not functions ls 2>/dev/null | string match -qr 'eza|exa|lsd'
 end
 "#;
 
-const POWERSHELL: &str = "function prompt { $e=[char]27; $p=$PWD.Path; if ($p.StartsWith($HOME)) { $p='~'+$p.Substring($HOME.Length) }; $n=if ($global:DuckGap) { [char]10 } else { '' }; $global:DuckGap=1; \"$n$e[2;36m$p$e[0m`n$e[38;5;208m$([char]0x276F)$e[0m \" }";
+const POWERSHELL: &str = "$global:DuckGap=0; function prompt { $e=[char]27; $p=$PWD.Path; if ($p.StartsWith($HOME)) { $p='~'+$p.Substring($HOME.Length) }; $n=if ($global:DuckGap) { [char]10 } else { '' }; $global:DuckGap=1; \"$n$e[2;36m$p$e[0m`n$e[38;5;208m$([char]0x276F)$e[0m \" }";
 
 /// Aggiunge argomenti e variabili alla shell che si sta per avviare. Se qualcosa non riesce,
 /// la shell parte com'è.
@@ -151,11 +152,11 @@ pub fn dress(parts: &mut Vec<String>, env: &mut HashMap<String, String>) {
             parts.extend(["-C".into(), format!("{FISH}{wired}")]);
         }
         "cmd" => {
-            env.insert("PROMPT".into(), "$_$E[2;36m$P$E[0m$_$E[38;5;208m❯$E[0m$S".into());
+            env.insert("PROMPT".into(), "$E[2;36m$P$E[0m$_$E[38;5;208m❯$E[0m$S".into());
             // Le macro di doskey valgono solo per ciò che si scrive a mano: è quello che serve.
             let line = |a: &str| crate::agents::flags(a).iter().map(|f| format!(" \"{f}\"")).collect::<String>();
-            if let Some(f) = write("macros.txt", WIRED.map(|a| format!("{a}={}{a}{} $*\r\n", first(a, "start \"\" /b /wait \"%DUCKTERM_BIN%\" --agent link @ $T "), line(a))).concat())
-                && parts.len() == 1
+            if parts.len() == 1
+                && let Some(f) = write("macros.txt", WIRED.map(|a| format!("{a}={}{a}{} $*\r\n", first(a, "start \"\" /b /wait \"%DUCKTERM_BIN%\" --agent link @ $T "), line(a))).concat())
             {
                 parts.push(format!("/k doskey /macrofile=\"{f}\""));
             }
@@ -185,6 +186,13 @@ fn encoded(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn first_row_cmd() {
+        let mut env = std::collections::HashMap::new();
+        super::dress(&mut vec!["cmd.exe".into(), "/q".into()], &mut env);
+        assert!(!env["PROMPT"].starts_with("$_"));
+    }
+
     #[test]
     fn encoded_like_powershell() {
         assert_eq!(super::encoded("dir"), "ZABpAHIA");

@@ -70,6 +70,7 @@ pub struct View {
     pub held: Option<Found>,
     /// Il tasto destro su un nome: dove, cosa c'è sotto, e da quando si cerca.
     menu: Option<(egui::Pos2, Found, Instant)>,
+    pub session_menu: Option<Pos2>,
     /// La misura che servirebbe, e da quando.
     want: ((usize, usize), f64),
     /// Li si sta portando fuori: la selezione resta ferma.
@@ -703,6 +704,12 @@ impl View {
                 bold,
                 italic: c.flags.contains(Flags::ITALIC),
             };
+            if c.c == '❯' && ind.point.column.0 == 0 && s.profile.dressed && duck::current_accent() != 0
+                && matches!(c.fg, Color::Indexed(208) | Color::Spec(Rgb { r: 255, g: 140, b: 26 }))
+                && !c.flags.intersects(Flags::HIDDEN | Flags::INVERSE)
+            {
+                look.fg = duck::palette(scheme.bg.r < 128).accent_text;
+            }
             if sel.is_some_and(|r| r.contains(ind.point)) {
                 look.bg = selected;
                 look.fg = over;
@@ -1046,8 +1053,14 @@ impl View {
         drop(t);
         if resp.secondary_clicked() {
             self.menu = name.map(|(pos, f)| (pos, f, Instant::now()));
-            if self.menu.is_none() && taken.is_none() && set.right_click_paste {
-                out.push(Out::Clip);
+            self.session_menu = None;
+            if self.menu.is_none() && taken.is_none() {
+                if set.right_click_paste {
+                    out.push(Out::Clip);
+                } else {
+                    self.session_menu = resp.interact_pointer_pos();
+                    ui.ctx().request_repaint();
+                }
             }
         }
         // Su X11 il tasto centrale incolla la selezione primaria.
@@ -1071,10 +1084,12 @@ impl View {
             None if since.elapsed() < Duration::from_millis(1500) => return ui.ctx().request_repaint_after(Duration::from_millis(30)),
             Some(f) if !f.is_empty() => f,
             _ => {
-                self.menu = None;
                 if set.right_click_paste {
                     out.push(Out::Clip);
+                } else {
+                    self.session_menu = Some(*pos);
                 }
+                self.menu = None;
                 return;
             }
         };
@@ -1196,6 +1211,17 @@ impl View {
                 // Chiude il menu, e la shell non ne sa nulla.
                 Event::Key { key: Key::Escape, .. } if self.menu.is_some() || egui::Popup::is_any_open(ui.ctx()) => {}
                 Event::Key { key, pressed: true, modifiers: m, .. } => {
+                    let clip = if cfg!(target_os = "macos") { m.mac_cmd && !m.shift } else { m.ctrl && !m.alt };
+                    if clip && key == Key::C {
+                        // Solo Ctrl+C senza selezione deve arrivare alla shell.
+                        if self.copy_selection(ui.ctx(), s) || m.shift || m.mac_cmd {
+                            continue;
+                        }
+                    }
+                    if clip && key == Key::V {
+                        out.push(Out::Clip);
+                        continue;
+                    }
                     if !open {
                         if key == Key::Enter && matches!(s.shared.status(), Status::Closed(_)) {
                             out.push(Out::Reconnect);
@@ -1280,9 +1306,13 @@ impl View {
     }
 
     pub fn copy(&self, ctx: &egui::Context, s: &Session) {
-        if let Some(t) = s.screen.lock().selection_to_string().filter(|t| !t.is_empty()) {
-            ctx.copy_text(t);
-        }
+        self.copy_selection(ctx, s);
+    }
+
+    fn copy_selection(&self, ctx: &egui::Context, s: &Session) -> bool {
+        let Some(t) = s.screen.lock().selection_to_string().filter(|t| !t.is_empty()) else { return false };
+        ctx.copy_text(t);
+        true
     }
 
     pub fn select_all(&self, s: &Session) {
@@ -1518,6 +1548,37 @@ fn blocks(c: char, r: Rect, fg: Color32, ppp: f32) -> Option<Vec<egui::Shape>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_clipboard_keys() {
+        let ctx = egui::Context::default();
+        let (screen, shared) = crate::term::new(&ctx, 10, schemes::pick("", true));
+        let s = Session { screen, shared, profile: crate::model::Profile::of(Kind::Local) };
+        let (tx, rx) = std::sync::mpsc::channel();
+        s.shared.set_writer(move |cmd| {
+            if let crate::term::Cmd::Input(b) = cmd { tx.send(b).unwrap(); }
+        });
+        s.shared.set_status(Status::Open);
+        let mut v = View::default();
+        let mut sel = Selection::new(SelectionType::Simple, Point::new(Line(0), Column(0)), Side::Left);
+        sel.update(Point::new(Line(0), Column(0)), Side::Right);
+        s.screen.lock().grid_mut()[Line(0)][Column(0)].c = 'A';
+        s.screen.lock().selection = Some(sel);
+        let mut press = |key, modifiers| {
+            let events = vec![Event::Key { key, modifiers, pressed: true, repeat: false, physical_key: None }];
+            let mut out = vec![];
+            let mut frame = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| v.keyboard(ui, &s, &mut out));
+            frame.textures_delta.clear();
+            (frame.platform_output.commands, out)
+        };
+        let cmd = if cfg!(target_os = "macos") { egui::Modifiers::MAC_CMD } else { egui::Modifiers::CTRL };
+        assert!(matches!(press(Key::C, cmd).0.as_slice(), [egui::OutputCommand::CopyText(t)] if t == "A"));
+        assert!(matches!(press(Key::V, cmd).1.as_slice(), [Out::Clip]));
+        assert!(rx.try_recv().is_err());
+        s.screen.lock().selection = None;
+        press(Key::C, egui::Modifiers::CTRL);
+        assert_eq!(rx.try_recv().unwrap(), [3]);
+    }
 
     #[test]
     fn urls() {

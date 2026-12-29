@@ -450,9 +450,9 @@ impl App {
     /// Entra nelle impostazioni o ne esce, tornando a ciò che c'era sotto.
     pub(super) fn prefer(&mut self, on: bool) {
         self.prefs.inside &= !on || !duck::PHONE;
-        // Si riapre sempre dalla prima pagina.
+        // Il menu mostra già nome e versione: entra direttamente nelle preferenze visive.
         if on && !self.preferring {
-            (self.prefs.at, self.prefs.from) = (HOME, 0.0);
+            (self.prefs.at, self.prefs.from) = (LOOK, 0.0);
         }
         self.preferring = on;
         self.grab = !on;
@@ -476,7 +476,7 @@ impl App {
     /// Una connessione aperta al volo, da salvare: il modulo è già pieno.
     pub(super) fn keep_connection(&mut self, q: crate::model::Profile) {
         self.add_connection();
-        self.form.p = q;
+        self.form.capture(q);
     }
 
     pub(super) fn settings_page(&mut self, ui: &mut Ui, p: &Palette) {
@@ -509,6 +509,9 @@ impl App {
             self.prefer(false);
         }
         if self.set != before {
+            if self.set.accent != before.accent {
+                self.logo = Self::logos(ui.ctx(), self.set.accent);
+            }
             if self.set.theme != before.theme {
                 self.apply_theme(ui.ctx());
             }
@@ -589,6 +592,19 @@ impl App {
 
     /// L'elenco delle sezioni, o le impostazioni trovate.
     fn side(&mut self, ui: &mut Ui, p: &Palette, narrow: bool, act: &mut Option<Do>) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 9.0;
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+            egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, r);
+            if !narrow {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    duck::wordmark(ui, p, 20.0);
+                    duck::caption(ui, p, &tf!("Versione {}", env!("CARGO_PKG_VERSION")));
+                });
+            }
+        });
+        ui.add_space(12.0);
         if narrow {
             let (r, resp) = ui.allocate_exact_size(vec2(38.0, 30.0), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Cerca…")));
@@ -671,32 +687,24 @@ impl App {
         ui.spacing_mut().item_spacing.y = 1.0;
         let plate = ui.painter().add(Shape::Noop);
         let top = ui.cursor().top();
-        if duck::PHONE {
-            self.plate(ui, p, 84.0);
-            ui.add_space(12.0);
-        }
         let mut group = "";
         for (k, s) in sections().iter().enumerate() {
-            // Sul telefono sta già in cima all'elenco.
-            if duck::PHONE && k == HOME {
-                continue;
-            }
             if s.group != group {
                 if !group.is_empty() {
                     ui.add_space(if narrow { 8.0 } else { 14.0 });
                 }
-                if !narrow {
+                if !narrow && !group.is_empty() {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
                         ui.add_space(6.0);
-                        ui.label(RichText::new(s.group).size(11.0).color(p.label_3));
+                        ui.label(RichText::new(s.group.to_uppercase()).font(duck::display(10.0)).color(p.label_2));
                     });
                     ui.add_space(3.0);
                 }
                 group = s.group;
             }
             let on = k == self.prefs.at && !duck::PHONE;
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if duck::PHONE { 46.0 } else { 34.0 }), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if duck::PHONE { 46.0 } else { 38.0 }), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, s.title));
             if on {
                 // L'evidenza è una sola, e scivola sulla sezione scelta.
@@ -708,7 +716,7 @@ impl App {
             }
             self.badge(ui, p, k, Rect::from_center_size(r.left_center() + vec2(19.0, 0.0), Vec2::splat(26.0)));
             if !narrow {
-                ui.painter().text(r.left_center() + vec2(41.0, 0.0), egui::Align2::LEFT_CENTER, s.title, FontId::proportional(13.0), p.label);
+                ui.painter().text(r.left_center() + vec2(41.0, 0.0), egui::Align2::LEFT_CENTER, s.title, duck::display(12.5), if on { p.accent_text } else { p.label });
             }
             if k == UPDATES && news {
                 ui.painter().circle_filled(if narrow { r.right_top() + vec2(-6.0, 6.0) } else { r.right_center() - vec2(12.0, 0.0) }, 3.5, p.accent);
@@ -721,37 +729,12 @@ impl App {
         open
     }
 
-    /// Chi è: il logo, il nome, la versione e di chi è.
-    fn plate(&self, ui: &mut Ui, p: &Palette, size: f32) {
-        ui.vertical_centered(|ui| {
-            ui.spacing_mut().item_spacing.y = 4.0;
-            let (r, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-            egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, r);
-            ui.add_space(size * 0.08);
-            duck::wordmark(ui, p, size * 0.26);
-            ui.label(RichText::new(tf!("Versione {}", env!("CARGO_PKG_VERSION"))).size(13.0).color(p.label_2));
-            ui.label(RichText::new("By Zaick").size(13.0).color(p.accent_text));
-        });
-    }
-
     /// Dice se si è scelto di uscire.
     fn section(&mut self, ui: &mut Ui, p: &Palette, act: &mut Option<Do>) -> bool {
         let mut quit = false;
         let k = self.prefs.at;
         let all = sections();
         let s = &all[k];
-        if k == HOME && !duck::PHONE {
-            let from = motion::mark(ui);
-            let page = ui.available_rect_before_wrap();
-            let corner = Rect::from_min_max(pos2(page.left(), page.top() + 30.0), pos2(page.right() - 24.0, page.top() + 62.0));
-            ui.scope_builder(UiBuilder::new().max_rect(corner).layout(Layout::right_to_left(Align::Center)), |ui| quit = leave(ui, p));
-            ui.scope_builder(UiBuilder::new().max_rect(page), |ui| {
-                ui.add_space(((page.height() - 270.0) / 2.0).max(50.0));
-                self.plate(ui, p, 160.0);
-            });
-            self.motion.track(ui, Id::unique(("sezione", k)), from, Style::Rise(self.prefs.from), false);
-            return quit;
-        }
         // La colonna sta al centro, larga quanto si legge bene.
         let column = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
             let r = ui.available_rect_before_wrap();
@@ -764,7 +747,7 @@ impl App {
             ui.horizontal(|ui| {
                 if duck::PHONE {
                     quit = duck::back(ui, p);
-                    ui.label(RichText::new(s.title).size(19.0));
+                    ui.label(RichText::new(s.title).font(duck::display(19.0)));
                     {
                         let a = self.art(k);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -783,7 +766,7 @@ impl App {
                     ui.spacing_mut().item_spacing.y = 3.0;
                     ui.add_space(4.0);
                     ui.label(RichText::new(s.group.to_uppercase()).size(10.5).color(p.accent_text));
-                    ui.label(RichText::new(s.title).size(19.0));
+                    ui.label(RichText::new(s.title).font(duck::display(19.0)));
                     duck::caption(ui, p, s.about);
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| quit = leave(ui, p));
@@ -848,6 +831,20 @@ impl App {
 
     fn rows(&mut self, ui: &mut Ui, s: &mut Sheet, act: &mut Option<Do>) {
         match s.section {
+            HOME if s.hits.is_none() => {
+                s.card(ui, tr("Informazioni"), |ui, s| {
+                    s.row(ui, &tf!("Versione {}", env!("CARGO_PKG_VERSION")), "By Zaick", |ui| {
+                        if duck::soft(ui, tr("Aggiornamenti")).clicked() {
+                            self.prefs.open(UPDATES);
+                        }
+                    });
+                    s.row(ui, tr("Novità"), tr("Cosa è cambiato, versione per versione"), |ui| {
+                        if duck::soft(ui, tr("Leggi")).clicked() {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(NEWS));
+                        }
+                    });
+                });
+            }
             LOOK => self.look_rows(ui, s),
             SHELL => self.shell_rows(ui, s),
             HINTS => self.hint_rows(ui, s, act),
@@ -984,6 +981,30 @@ impl App {
                     }
                 }
             });
+            let colors = [tr("Arancione (predefinito)"), tr("Rosso"), tr("Giallo"), tr("Verde"), tr("Turchese"),
+                tr("Azzurro"), tr("Blu"), tr("Viola"), tr("Rosa")];
+            let selected = duck::accent_id(s.accent);
+            sheet.put(ui, tr("Colore principale"), colors[usize::from(selected)], true, |ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for (i, label) in colors.into_iter().enumerate() {
+                    let id = i as u8;
+                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(if duck::PHONE { 40.0 } else { 32.0 }), Sense::click());
+                    let on = selected == id;
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, label));
+                    let c = r.center();
+                    let color = duck::palette_for(ui.visuals().dark_mode, id).accent;
+                    ui.painter().circle_filled(c, 11.5, color);
+                    if on || resp.has_focus() || resp.hovered() {
+                        ui.painter().circle_stroke(c, 14.5, Stroke::new(1.5_f32, if on { color } else { p.label_2 }));
+                    }
+                    if on {
+                        ui.painter().line(vec![c + vec2(-5.0, 0.0), c + vec2(-1.5, 3.5), c + vec2(5.0, -4.0)], Stroke::new(2.0_f32, p.on_accent));
+                    }
+                    if resp.on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        s.accent = id;
+                    }
+                }
+            });
             if !duck::PHONE {
                 sheet.tall = pics::SIZE.y;
                 sheet.row(ui, tr("Trasparenza della finestra"), tr("Lascia intravedere quello che c'è dietro. Il testo resta pieno."), |ui| {
@@ -1116,6 +1137,7 @@ impl App {
         let all = self.profiles();
         let mut look = form::Look {
             p,
+            default_shell: &self.set.shell,
             profiles: &all,
             icons: self.group_icons().clone(),
             teams: if let Safe::Open(v) = &self.safe { v.data.teams.clone() } else { Default::default() },

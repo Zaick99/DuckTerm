@@ -83,6 +83,7 @@ impl App {
 
     /// Le schede aperte seguono il gruppo che ha cambiato nome, o che non c'è più.
     fn regroup(&mut self, was: &str, now: &str) {
+        crate::agents::revoke_group(was);
         for t in &mut self.tabs {
             match &mut t.page {
                 Page::Term(t) => {
@@ -345,7 +346,7 @@ impl App {
         let mut t = self.team(g);
         let mut i = Reach::ALL.iter().position(|r| *r == t.agents).unwrap_or(0);
         let notes = [
-            tr("Alla prima richiesta di un agente DuckTerm ti chiede il permesso; vale finché la sua scheda resta nel gruppo."),
+            tr("Scegli la durata a ogni richiesta. Il consenso vale solo per l’azione e le sessioni indicate."),
             tr("Gli agenti leggono gli schermi, ma non scrivono e non eseguono."),
             tr("Gli agenti leggono ed eseguono senza chiedere. I comandi che cancellano o spengono si confermano comunque."),
             tr("Nessun agente può usare questo gruppo."),
@@ -353,7 +354,11 @@ impl App {
         let items: Vec<(String, &str)> = Reach::ALL.iter().zip(notes).map(|(r, n)| (r.label().to_string(), n)).collect();
         duck::segments(ui, p, &items, &mut i);
         duck::caption(ui, p, notes[i]);
+        if t.agents == Reach::Ask && duck::soft(ui, tr("Revoca i permessi degli agenti")).clicked() {
+            crate::agents::revoke_group(g);
+        }
         if Reach::ALL[i] != t.agents {
+            crate::agents::revoke_group(g);
             t.agents = Reach::ALL[i];
             self.save_team(g, t);
         }

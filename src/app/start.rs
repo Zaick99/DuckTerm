@@ -230,7 +230,7 @@ impl App {
                 }
                 ui.add_space(16.0);
                 ui.horizontal_wrapped(|ui| {
-                    fresh = duck::soft(ui, tr("Nuova connessione…")).clicked();
+                    fresh = duck::primary(ui, p, tr("Nuova connessione…")).clicked();
                     if !duck::PHONE && self.quick.trim().is_empty() {
                         if duck::soft(ui, tr("Prova due shell locali")).clicked() {
                             batch = vec![Profile::of(Kind::Local); 2];

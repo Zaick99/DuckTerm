@@ -479,6 +479,7 @@ impl App {
             };
             crate::lang::set(&self.set.language);
             duck::set_glass(self.set.transparency);
+            self.logo = Self::logos(ctx, self.set.accent);
             self.apply_theme(ctx);
             prefs_error = store::save_settings(&self.set).err();
         }

@@ -23,21 +23,20 @@ arts! {
     Vault "vault", VaultOpen "vault_open", VaultNew "vault_new", Updates "updates", System "system",
 }
 
-/// Sulla sua tessera: il contorno è nero, e sul nero della finestra non si vedrebbe.
-pub fn art(ui: &Ui, p: &Palette, a: Art, r: Rect) {
-    let key = egui::Id::unique(("illustrazione", a));
+/// Tessera nera e simbolo bianco e arancio come nel logo.
+pub fn art(ui: &Ui, _p: &Palette, a: Art, r: Rect) {
+    let id = duck::current_accent();
+    let key = egui::Id::unique(("illustrazione", a, id));
     let ctx = ui.ctx();
     let known = ctx.data(|d| d.get_temp::<TextureHandle>(key));
     let t = known.unwrap_or_else(|| {
-        let i = eframe::icon_data::from_png_bytes(a.png()).expect("illustrazione valida");
-        let i = egui::ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.rgba);
+        let i = duck::artwork(a.png(), id);
         let opt = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
         let t = ctx.load_texture("illustrazione", i, opt);
         ctx.data_mut(|d| d.insert_temp(key, t.clone()));
         t
     });
-    ui.painter().rect_filled(r, (r.width() * 0.16).round(), if ui.visuals().dark_mode { Color32::from_gray(0x2C) } else { p.bg_field_alt });
-    egui::Image::new(&t).paint_at(ui, r.shrink(r.width() * 0.05));
+    egui::Image::new(&t).paint_at(ui, r);
 }
 
 /// Un tasto: il bordo sotto è più alto, come il lato di uno vero.

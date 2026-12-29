@@ -950,6 +950,76 @@ Thème
 Design
 Tema
 
+Colore principale
+Accent color
+Color principal
+Couleur principale
+Akzentfarbe
+Cor principal
+
+Arancione (predefinito)
+Orange (default)
+Naranja (predeterminado)
+Orange (par défaut)
+Orange (Standard)
+Laranja (padrão)
+
+Rosso
+Red
+Rojo
+Rouge
+Rot
+Vermelho
+
+Giallo
+Yellow
+Amarillo
+Jaune
+Gelb
+Amarelo
+
+Verde
+Green
+Verde
+Vert
+Grün
+Verde
+
+Turchese
+Turquoise
+Turquesa
+Turquoise
+Türkis
+Turquesa
+
+Azzurro
+Sky blue
+Celeste
+Bleu ciel
+Hellblau
+Azul-claro
+
+Blu
+Blue
+Azul
+Bleu
+Blau
+Azul
+
+Viola
+Purple
+Morado
+Violet
+Violett
+Roxo
+
+Rosa
+Pink
+Rosa
+Rose
+Rosa
+Rosa
+
 Scuro
 Dark
 Oscuro
@@ -4835,20 +4905,6 @@ OpenSSH : directives ignorées (fichier:ligne)
 OpenSSH: übersprungene Direktiven (Datei:Zeile)
 OpenSSH: diretivas ignoradas (arquivo:linha)
 
-Gruppo {} · {} · {}\n{} s (0 = una volta)
-Group {} · {} · {}\n{} s (0 = once)
-Grupo {} · {} · {}\n{} s (0 = una vez)
-Groupe {} · {} · {}\n{} s (0 = une fois)
-Gruppe {} · {} · {}\n{} s (0 = einmal)
-Grupo {} · {} · {}\n{} s (0 = uma vez)
-
-Durata in secondi (0 = una volta)
-Duration in seconds (0 = once)
-Duración en segundos (0 = una vez)
-Durée en secondes (0 = une fois)
-Dauer in Sekunden (0 = einmal)
-Duração em segundos (0 = uma vez)
-
 Proposta senza invio
 Draft without sending
 Propuesta sin envío
@@ -5198,6 +5254,20 @@ Preparar recuperación
 Préparer la récupération
 Wiederherstellung vorbereiten
 Preparar recuperação
+
+Nuove sessioni private
+Private by default for new sessions
+Nuevas sesiones privadas
+Nouvelles sessions privées
+Neue Sitzungen privat starten
+Novas sessões privadas
+
+Sessione attiva privata
+Active session is private
+La sesión activa es privada
+La session active est privée
+Aktive Sitzung ist privat
+A sessão ativa é privada
 
 Sessione privata
 Private session
@@ -5562,13 +5632,6 @@ Agentes de IA en las pestañas de este grupo
 Agents IA dans les onglets de ce groupe
 KI-Agenten in den Tabs dieser Gruppe
 Agentes de IA nas abas deste grupo
-
-Alla prima richiesta di un agente DuckTerm ti chiede il permesso; vale finché la sua scheda resta nel gruppo.
-At an agent's first request DuckTerm asks you; the answer holds as long as its tab stays in the group.
-A la primera petición de un agente DuckTerm te pide permiso; vale mientras su pestaña siga en el grupo.
-À la première demande d'un agent, DuckTerm vous demande l'autorisation ; elle vaut tant que son onglet reste dans le groupe.
-Bei der ersten Anfrage eines Agenten fragt DuckTerm dich; das gilt, solange sein Tab in der Gruppe bleibt.
-No primeiro pedido de um agente o DuckTerm pede permissão a você; vale enquanto a aba ficar no grupo.
 
 Gli agenti leggono gli schermi, ma non scrivono e non eseguono.
 Agents read the screens, but do not type or run anything.
@@ -6703,3 +6766,115 @@ Archivo excluido (vacío, no regular o ≥ 64 KiB): solo referencia
 Fichier exclu (vide, spécial ou ≥ 64 Kio) : référence seule
 Datei ausgeschlossen (leer, keine reguläre Datei oder ≥ 64 KiB): nur Verweis
 Ficheiro excluído (vazio, não regular ou ≥ 64 KiB): apenas referência
+
+Solo questa volta
+Only this time
+Solo esta vez
+Cette fois seulement
+Nur dieses Mal
+Só desta vez
+
+Fino alla chiusura del gruppo o alla revoca
+Until the group closes or you revoke access
+Hasta que cierres el grupo o revoques el acceso
+Jusqu’à la fermeture du groupe ou à la révocation de l’accès
+Bis die Gruppe geschlossen oder der Zugriff widerrufen wird
+Até fechar o grupo ou revogar o acesso
+
+Scegli la durata a ogni richiesta. Il consenso vale solo per l’azione e le sessioni indicate.
+Choose a duration when prompted. Permission applies only to the action and sessions shown.
+Elige la duración en cada solicitud. El permiso solo se aplica a la acción y las sesiones indicadas.
+Choisissez la durée à chaque demande. L’autorisation ne vaut que pour l’action et les sessions indiquées.
+Wähle bei jeder Anfrage die Dauer. Die Erlaubnis gilt nur für die angezeigte Aktion und die angegebenen Sitzungen.
+Escolha a duração a cada solicitação. A permissão vale apenas para a ação e as sessões indicadas.
+
+Revoca i permessi degli agenti
+Revoke agent permissions
+Revocar los permisos de los agentes
+Révoquer les autorisations des agents
+Agentenberechtigungen widerrufen
+Revogar as permissões dos agentes
+
+Altro…
+Other…
+Otro…
+Autre…
+Andere…
+Outro…
+
+Percorso o comando
+Path or command
+Ruta o comando
+Chemin ou commande
+Pfad oder Befehl
+Caminho ou comando
+
+Inserisci un percorso o un comando.
+Enter a path or command.
+Introduce una ruta o un comando.
+Saisissez un chemin ou une commande.
+Gib einen Pfad oder Befehl ein.
+Introduza um caminho ou um comando.
+
+Tipo di connessione
+Connection type
+Tipo de conexión
+Type de connexion
+Verbindungstyp
+Tipo de ligação
+
+Dettagli della connessione
+Connection details
+Detalles de la conexión
+Détails de la connexion
+Verbindungsdetails
+Detalhes da ligação
+
+Riepilogo
+Review
+Resumen
+Récapitulatif
+Übersicht
+Resumo
+
+Salva e apri
+Save and open
+Guardar y abrir
+Enregistrer et ouvrir
+Speichern und öffnen
+Guardar e abrir
+
+La sessione resta aperta.
+The session stays open.
+La sesión sigue abierta.
+La session reste ouverte.
+Die Sitzung bleibt geöffnet.
+A sessão permanece aberta.
+
+Stoppa
+Stop
+Detener
+Arrêter
+Stoppen
+Parar
+
+Invia Ctrl+C, attende il prompt per lo script e disconnette.
+Sends Ctrl+C, waits for the prompt to run the script, then disconnects.
+Envía Ctrl+C, espera el prompt para ejecutar el script y desconecta.
+Envoie Ctrl+C, attend l’invite pour lancer le script, puis déconnecte.
+Sendet Strg+C, wartet für das Skript auf die Eingabeaufforderung und trennt die Verbindung.
+Envia Ctrl+C, aguarda o prompt para executar o script e desconecta.
+
+Script all’uscita (facoltativo)
+Exit script (optional)
+Script de salida (opcional)
+Script de fermeture (facultatif)
+Skript beim Beenden (optional)
+Script de saída (opcional)
+
+Alla chiusura invia Ctrl+C. Senza un nuovo prompt riconosciuto salta lo script. Solo su shell fidate, senza segreti.
+Sends Ctrl+C on close. Skips the script if no new prompt is recognized. Use only on trusted shells, without secrets.
+Envía Ctrl+C al cerrar. Omite el script si no reconoce un nuevo prompt. Solo en shells de confianza y sin secretos.
+Envoie Ctrl+C à la fermeture. Ignore le script sans nouvelle invite reconnue. Uniquement dans des shells fiables, sans secrets.
+Sendet beim Schließen Strg+C. Ohne neue erkannte Eingabeaufforderung wird das Skript übersprungen. Nur für vertrauenswürdige Shells, ohne Geheimnisse.
+Envia Ctrl+C ao fechar. Ignora o script se não reconhecer um novo prompt. Use apenas em shells confiáveis, sem segredos.

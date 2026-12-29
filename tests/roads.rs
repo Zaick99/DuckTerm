@@ -465,9 +465,11 @@ fn an_agent_uses_its_group_and_nothing_else() {
     agents::revoke(&me.shared);
     let (ok, _, n) = asked(&mut c, on.clone(), Some(vec!["0".into()]));
     assert_eq!((ok, n), (true, 1));
-    let (ok, _, n) = asked(&mut c, on.clone(), Some(vec![]));
+    // A differenza della singola azione, il consenso di gruppo resta valido.
+    let (ok, _, n) = asked(&mut c, on.clone(), Some(vec!["group".into()]));
     assert_eq!((ok, n), (true, 1));
-    assert_eq!(asked(&mut c, on.clone(), None).2, 0);
+    let (ok, _, n) = asked(&mut c, on.clone(), None);
+    assert_eq!((ok, n), (true, 0));
     // Un comando che cancella si conferma comunque.
     let (ok, t, n) = asked(&mut c, json!({ "on": ["far"], "command": "rm -rf /tmp/duckterm-niente" }), None);
     assert_eq!((ok, n), (false, 1), "{t}");

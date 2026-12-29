@@ -761,7 +761,11 @@ impl App {
         let (mut drag, mut close, mut big, mut alone, mut deed) = (false, false, false, false, None);
         Panel::top(Id::unique(("testata", id))).exact_size(HEAD).frame(Frame::new().fill(p.bg_toolbar).inner_margin(Margin::ZERO)).show_separator_line(false).show(ui, |ui| {
             let r = ui.max_rect();
-            let resp = ui.interact(r, Id::unique(("prendi", id)), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
+            let folder = self.has_files(i);
+            let tools = if folder { 54.0 } else { 30.0 };
+            let mut title = r;
+            title.max.x = (r.right() - tools).max(r.left());
+            let resp = ui.interact(title, Id::unique(("prendi", id)), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             // Quello attivo lo dice il contorno, e basta.
             if resp.hovered() {
@@ -777,7 +781,21 @@ impl App {
                 x += 13.0;
             }
             let fg = if on { p.label } else { p.label_2 };
-            let room = (r.right() - 30.0 - x).max(0.0);
+            if folder {
+                let b = Rect::from_center_size(pos2(r.right() - 38.0, r.center().y), vec2(24.0, HEAD));
+                let open = matches!(&self.tabs[i].page, Page::Term(t) if t.files.open);
+                let q = ui.interact(b, Id::unique(("file-riquadro", id)), Sense::click())
+                    .on_hover_cursor(CursorIcon::PointingHand).on_hover_text(format!("{} · {}", tr("File"), name));
+                q.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, tr("File")));
+                if q.hovered() || q.has_focus() {
+                    ui.painter().rect_filled(b.shrink(1.0), duck::CONTROL, p.bg_pressed);
+                }
+                super::files::folder(ui, p, b.center(), &q, open, 7.5);
+                if q.clicked() {
+                    self.toggle_files(i);
+                }
+            }
+            let room = (title.right() - x).max(0.0);
             let g = duck::line(ui, &name, 12.0, fg, room);
             ui.painter().galley(pos2(x, r.center().y - g.size().y / 2.0), g, fg);
             let b = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(24.0, HEAD));

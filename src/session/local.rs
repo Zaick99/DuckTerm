@@ -29,7 +29,7 @@ pub fn start(p: &Profile, screen: Screen, mut sink: Sink) {
             let terminal = Arc::downgrade(&shared);
             shared.set_writer(move |c| {
                 if let Some(s) = cancel.as_ref().and_then(|w| w.upgrade())
-                    && (matches!(c, Cmd::Close) || terminal.upgrade().is_none_or(|t| t.typed() != 0))
+                    && (matches!(c, Cmd::Close) || terminal.upgrade().is_none_or(|t| t.typed() != 0 || t.exit.active()))
                 {
                     *lock(&s.cancelled) = true;
                 }
@@ -170,7 +170,8 @@ fn spawn(
     {
         *crate::term::lock(&proxy.0.pid) = Some(pty.child().id());
     }
-    let pty = Tap { pty, shared: proxy.0.clone(), guard: Guard::default(), startup };
+    let first = if interactive(&p.command) { crate::term::FirstRow::Start } else { crate::term::FirstRow::Done };
+    let pty = Tap { pty, shared: proxy.0.clone(), guard: Guard::default(), startup, first };
     let l = EventLoop::new(screen, proxy, pty, true, false).map_err(|e| e.to_string())?;
     let tx = l.channel();
     l.spawn();
@@ -179,6 +180,7 @@ fn spawn(
 
 /// La pty, che lascia vedere ciò che legge a chi sta catturando un comando.
 struct Tap {
+    first: crate::term::FirstRow,
     startup: Option<std::sync::Weak<Pending>>,
     pty: Pty,
     shared: Arc<Shared>,
@@ -190,6 +192,10 @@ impl Read for Tap {
         loop {
             let got = self.pty.reader().read(buf)?;
             let n = self.guard.pass(&mut buf[..got]);
+            if self.first != crate::term::FirstRow::Done && self.shared.typed() != 0 {
+                self.first = crate::term::FirstRow::Done;
+            }
+            let n = self.first.pass(&mut buf[..n]);
             // Zero vorrebbe dire che la shell è finita.
             if n > 0 || got == 0 {
                 if let Some(w) = &self.startup {

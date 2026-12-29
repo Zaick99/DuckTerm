@@ -273,6 +273,7 @@ pub(crate) fn read_with_consent(raw: &[u8], password: &str, trust: bool) -> Resu
         // Il consenso alle impronte non è consenso a eseguire codice sulla macchina locale.
         p.startup.enabled = false;
         p.startup.restore = false;
+        p.exit_script.clear();
         if let Some(t) = files.get(p.key.trim())
             && text_of(&p.key).ok().as_ref() != Some(t)
         {
@@ -483,6 +484,7 @@ mod tests {
     fn imported_local_scripts_require_review() {
         let mut p = Profile::of(crate::model::Kind::Local);
         p.startup.lines = "echo saved".into();
+        p.exit_script = "echo imported".into();
         p.startup.enabled = true;
         p.startup.restore = true;
         let b = Bundle {
@@ -494,6 +496,7 @@ mod tests {
         };
         let raw = vault::pack("pw", &serde_json::to_vec(&b).unwrap()).unwrap();
         let o = read_with_consent(&raw, "pw", true).unwrap();
+        assert!(o.contents.profiles[0].exit_script.is_empty());
         let script = &o.contents.profiles[0].startup;
         assert_eq!(script.lines, "echo saved");
         assert!(!script.enabled && !script.restore);

@@ -45,9 +45,12 @@ enum PromptKind {
     Normal,
     Easy,
     Command,
+    Choice(Vec<(String, String)>),
 }
 
 pub struct Ask {
+    /// Valore e testo delle alternative, al posto dei campi liberi.
+    pub choices: Vec<(String, String)>,
     pub literal: bool,
     pub title: String,
     pub text: String,
@@ -107,6 +110,7 @@ pub struct Shared {
     guest: Mutex<Option<Instant>>,
     /// Quante volte ci si è scritto.
     typed: AtomicU64,
+    pub(crate) exit: crate::session::exit::Exit,
     /// Quante domande aspettano una risposta.
     asked: AtomicUsize,
     moves: Mutex<Vec<Arc<Move>>>,
@@ -187,7 +191,7 @@ impl Shared {
     pub fn input(&self, bytes: impl Into<Vec<u8>>) {
         self.touched.store(true, Ordering::Relaxed);
         self.typed.fetch_add(1, Ordering::Relaxed);
-        self.send(Cmd::Input(bytes.into()));
+        if !self.exit.active() { self.send(Cmd::Input(bytes.into())); }
     }
     pub fn set_writer(&self, w: impl Fn(Cmd) + Send + Sync + 'static) {
         *lock(&self.writer) = Some(Arc::new(w));
@@ -324,6 +328,7 @@ impl Shared {
     }
     /// Ogni byte ricevuto passa di qui; costa una lettura atomica se nessuno sta catturando.
     pub fn tap(&self, bytes: &[u8]) {
+        self.exit.feed(bytes);
         if self.capturing.load(Ordering::Acquire)
             && let Some(c) = &mut *lock(&self.capture)
         {
@@ -416,6 +421,10 @@ impl Shared {
         self.pose(title.into(), text.into(), fields, ok, danger, PromptKind::Normal).await
     }
 
+    pub(crate) async fn choose(&self, title: &str, text: String, choices: Vec<(String, String)>, ok: &'static str) -> Option<String> {
+        self.pose(title.into(), text, vec![], ok, false, PromptKind::Choice(choices)).await?.into_iter().next()
+    }
+
     /// Una domanda senza rischi: basta Invio.
     pub async fn agree(&self, title: String, text: &str, ok: &'static str) -> bool {
         self.pose(title, text.into(), vec![], ok, false, PromptKind::Easy).await.is_some()
@@ -427,10 +436,11 @@ impl Shared {
 
     async fn pose(&self, title: String, text: String, fields: Vec<(String, bool)>, ok: &'static str, danger: bool, kind: PromptKind) -> Option<Vec<String>> {
         let easy = matches!(kind, PromptKind::Easy);
-        let literal = matches!(kind, PromptKind::Command);
+        let literal = matches!(kind, PromptKind::Command | PromptKind::Choice(_));
+        let choices = if let PromptKind::Choice(items) = kind { items } else { vec![] };
         let (reply, answer) = oneshot::channel();
         let wrong = lock(&self.wrong).take();
-        lock(&self.asks).push_back(Ask { title, text, literal, danger, easy, fields, ok, wrong, reply });
+        lock(&self.asks).push_back(Ask { choices, title, text, literal, danger, easy, fields, ok, wrong, reply });
         self.notify();
         struct Out<'a>(&'a AtomicUsize);
         impl Drop for Out<'_> {
@@ -547,6 +557,7 @@ pub fn new(ctx: &egui::Context, scrollback: usize, scheme: Arc<Scheme>) -> (Scre
         guest: Mutex::new(None),
         generation: AtomicU64::new(next_generation()),
         typed: AtomicU64::new(0),
+        exit: Default::default(),
         asked: AtomicUsize::new(0),
         moves: Mutex::default(),
         pid: Mutex::default(),
@@ -618,18 +629,65 @@ impl Guard {
     }
 }
 
+/// Solo all'avvio della shell. Conserva colori, titolo e modalità anche se
+/// spezzati tra letture; al primo testo o movimento esplicito non interviene più.
+#[derive(Default, PartialEq)]
+pub(crate) enum FirstRow {
+    #[default]
+    Done,
+    Start,
+    Escape,
+    CsiStart,
+    Csi,
+    Title,
+    TitleEscape,
+}
+
+impl FirstRow {
+    pub(crate) fn pass(&mut self, data: &mut [u8]) -> usize {
+        use FirstRow::*;
+        let mut out = 0;
+        for i in 0..data.len() {
+            if *self == Done {
+                if i != out { data.copy_within(i.., out); }
+                return out + data.len() - i;
+            }
+            let byte = data[i];
+            *self = match (&*self, byte) {
+                (Start, b'\r' | b'\n') => continue,
+                (Start, 0x1b) => Escape,
+                (Start, 0 | 7) => Start,
+                (Escape, b'[') => CsiStart,
+                (Escape, b']') => Title,
+                (Title, 7) | (TitleEscape, b'\\') => Start,
+                (Title, 0x1b) => TitleEscape,
+                (Title, _) => Title,
+                // `clear` torna all'origine prima di cancellare lo schermo.
+                (CsiStart, b'H' | b'f') => Start,
+                (CsiStart | Csi, 0x20..=0x3f) => Csi,
+                (CsiStart | Csi, b'm' | b'h' | b'l' | b'K' | b'J') => Start,
+                _ => Done,
+            };
+            data[out] = byte;
+            out += 1;
+        }
+        out
+    }
+}
+
 /// Dove le sessioni di rete versano ciò che ricevono.
 pub struct Sink {
     screen: Screen,
     pub shared: Arc<Shared>,
     parser: Processor<StdSyncHandler>,
     guard: Guard,
+    pub(crate) first: FirstRow,
     last: Instant,
 }
 
 impl Sink {
     pub fn new(screen: Screen, shared: Arc<Shared>) -> Self {
-        Self { screen, shared, parser: Processor::new(), guard: Guard::default(), last: Instant::now() }
+        Self { screen, shared, parser: Processor::new(), guard: Guard::default(), first: FirstRow::Done, last: Instant::now() }
     }
     /// Da quanto non arriva niente.
     pub(crate) fn quiet(&self) -> Duration {
@@ -658,7 +716,11 @@ impl Sink {
                 own.drain(i..i + WIPE.len());
             }
         }
-        let bytes = &own[..];
+        if self.first != FirstRow::Done && self.shared.typed() != 0 {
+            self.first = FirstRow::Done;
+        }
+        let len = self.first.pass(&mut own);
+        let bytes = &own[..len];
         // A pezzi, per restituire il blocco all'interfaccia anche sotto un `cat` enorme.
         for part in bytes.chunks(16 * 1024) {
             self.parser.advance(&mut *self.screen.lock(), part);
@@ -676,6 +738,20 @@ impl Sink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_row_is_only_trimmed_once() {
+        let input = b"\x1b]0;title\x1b\\\x1b[?2004h\r\n\x1b[32m\n  hello\r\n\r\nworld";
+        for size in 1..=input.len() {
+            let mut first = FirstRow::Start;
+            let mut out = Vec::new();
+            for part in input.to_vec().chunks_mut(size) {
+                let n = first.pass(part);
+                out.extend_from_slice(&part[..n]);
+            }
+            assert_eq!(out, b"\x1b]0;title\x1b\\\x1b[?2004h\x1b[32m  hello\r\n\r\nworld");
+        }
+    }
 
     #[test]
     fn an_endless_sequence_is_cut() {

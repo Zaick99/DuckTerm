@@ -71,11 +71,16 @@ pub struct Clip {
 /// Il tasto che apre il cassetto: una cartella, dello stesso colore della rotellina.
 pub fn button(ui: &mut Ui, p: &Palette, on: bool) -> egui::Response {
     let (c, resp) = super::settings::bar_button(ui, p, on, tr("File"));
-    let k = ui.ctx().animate_bool_with_time(resp.id.with("aperto"), on, 0.25);
-    let s = Stroke::new(1.4_f32, p.label.lerp_to_gamma(p.accent, k));
-    let v = |x: f32, y: f32| c + vec2(x, y);
-    ui.painter().add(egui::Shape::closed_line(vec![v(-6.0, -4.5), v(-1.5, -4.5), v(0.5, -2.5), v(6.0, -2.5), v(6.0, 5.0), v(-6.0, 5.0)], s));
+    folder(ui, p, c, &resp, on, 12.0);
     resp
+}
+
+pub(super) fn folder(ui: &Ui, p: &Palette, c: egui::Pos2, resp: &egui::Response, on: bool, width: f32) {
+    let k = ui.ctx().animate_bool_with_time(resp.id.with("aperto"), on, 0.25);
+    let scale = width / 12.0;
+    let s = Stroke::new((1.4 * scale).max(1.1), p.label.lerp_to_gamma(p.accent, k));
+    let v = |x: f32, y: f32| c + vec2(x, y) * scale;
+    ui.painter().add(egui::Shape::closed_line(vec![v(-6.0, -4.5), v(-1.5, -4.5), v(0.5, -2.5), v(6.0, -2.5), v(6.0, 5.0), v(-6.0, 5.0)], s));
 }
 
 /// Un segno su cui premere, grande quanto una riga.
@@ -207,9 +212,9 @@ pub fn strips(ui: &mut Ui, p: &Palette, area: Rect, low: bool, all: Vec<Strip>) 
 
 impl App {
     /// La sessione attiva ha file da mostrare.
-    pub(super) fn has_files(&self) -> bool {
+    pub(super) fn has_files(&self, i: usize) -> bool {
         // Su Android un'app non ha una cartella dove mettere quello che si scarica.
-        !duck::PHONE && matches!(self.tabs.get(self.active).map(|t| &t.page), Some(Page::Term(t)) if t.files.open || t.s.profile.kind == Kind::Local || t.s.shared.remote().is_some())
+        !duck::PHONE && matches!(self.tabs.get(i).map(|t| &t.page), Some(Page::Term(t)) if t.files.open || t.s.profile.kind == Kind::Local || t.s.shared.remote().is_some())
     }
 
     pub(super) fn toggle_files(&mut self, i: usize) {

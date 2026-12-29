@@ -4,6 +4,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.18] - 2026-12-29
+
+**A redesigned way to add and edit connections and groups, and right-click menus with the common actions on top.**
+
+### Added
+
+- **Settings › Connections** opens on the list of saved connections, two to a row. **New connection** starts the wizard, with a picture for each connection type.
+- The wizard lets you choose between **Start now**, which saves nothing, and **Save and start…**, which asks for a name, an icon and a group first.
+- **New group** asks for a name, a description and an icon. The connection form lists the groups you created, and can create one and come back.
+
+### Changed
+
+- Right-click menus have icons, shortcuts and a row of common actions at the top, such as Cut, Copy and Paste.
+- The page that edits a connection is split into sections, and its buttons stay in view while you scroll.
+- The private session panel uses animated selectors.
+- Pages, menus, cards, buttons and switches are animated.
+- **Esc** inside a connection or a group goes back one page before it closes Settings.
+
+[Download DuckTerm 0.3.18](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.18).
+
 ## [0.3.17] - 2026-12-29
 
 **Save a live connection without restarting it, and open files beside the terminal they belong to.**

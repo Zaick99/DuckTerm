@@ -115,13 +115,13 @@ pub fn paint_on(on: &egui::Painter, id: &str, r: Rect) -> bool {
     true
 }
 
-/// La griglia con cui sceglierla. Torna l'icona premuta; vuota è «nessuna».
-pub fn pick(ui: &mut Ui, p: &Palette, filter: &str, current: &str) -> Option<&'static str> {
+/// La griglia con cui sceglierla, alta `tall`. Torna l'icona premuta; vuota è «nessuna».
+pub fn pick(ui: &mut Ui, p: &Palette, filter: &str, current: &str, tall: f32) -> Option<&'static str> {
     let mut chosen = None;
     let needle = filter.trim().to_lowercase();
     let hits: Vec<&Glyph> =
         all().iter().filter(|g| [g.id, g.title, tr(g.section)].iter().any(|s| s.to_lowercase().contains(&needle))).collect();
-    ScrollArea::vertical().max_height(340.0).auto_shrink(false).show(ui, |ui| {
+    ScrollArea::vertical().max_height(tall).auto_shrink(false).show(ui, |ui| {
         if hits.is_empty() {
             duck::caption(ui, p, tr("Nessuna icona con questo nome."));
         }
@@ -132,9 +132,11 @@ pub fn pick(ui: &mut Ui, p: &Palette, filter: &str, current: &str) -> Option<&'s
                 for g in part {
                     let (r, resp) = ui.allocate_exact_size(vec2(38.0, 38.0), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, g.title));
-                    let bg = if g.id == current { p.accent_soft } else if resp.hovered() { p.bg_hover } else { Color32::TRANSPARENT };
-                    ui.painter().rect_filled(r, duck::ROW, bg);
-                    paint(ui, g.id, r.shrink(7.0));
+                    let k = duck::hover(ui, &resp);
+                    let on = ui.ctx().animate_bool_with_time(resp.id.with("scelta"), g.id == current, 0.16);
+                    ui.painter().rect(r, duck::PANEL, p.over.gamma_multiply(k * (1.0 - on)), egui::Stroke::new(1.5_f32, p.accent.gamma_multiply(on)), egui::StrokeKind::Inside);
+                    ui.painter().rect_filled(r, duck::PANEL, p.accent_soft.gamma_multiply(on));
+                    paint(ui, g.id, r.shrink(7.0 - 2.0 * k));
                     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(g.title).clicked() {
                         chosen = Some(g.id);
                     }

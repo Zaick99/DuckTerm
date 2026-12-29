@@ -268,8 +268,8 @@ fn command(key: &str) -> String {
 }
 
 /// Una voce di menu, con il suo tasto a destra.
-fn item(ui: &mut Ui, label: &str, key: &str) -> bool {
-    let hit = ui.add(egui::Button::new(label).shortcut_text(egui::RichText::new(key).size(11.0))).clicked();
+fn item(ui: &mut Ui, icon: char, label: &str, key: &str) -> bool {
+    let hit = duck::item(ui, icon, label, key).clicked();
     if hit {
         ui.close();
     }
@@ -606,13 +606,13 @@ impl Drawer {
             }
             let (on, was, id) = (f.on, f.was.clone(), f.id);
             duck::context(&resp, |ui| {
-                if item(ui, tr("Doppione della scheda"), "") {
+                if item(ui, '\u{eb23}', tr("Doppione della scheda"), "") {
                     steps.push(Step::Tab(on, was.clone()));
                 }
-                if item(ui, tr("Apri in un pannello accanto"), "") {
+                if item(ui, '\u{eb56}', tr("Apri in un pannello accanto"), "") {
                     steps.push(Step::Beside(on, was.clone()));
                 }
-                if item(ui, tr("Chiudi"), "") {
+                if item(ui, '\u{ea76}', tr("Chiudi"), "") {
                     close = s.tabs.iter().position(|f| f.id == id);
                 }
             });
@@ -626,12 +626,12 @@ impl Drawer {
         let (on, was) = (now.on, now.was.clone());
         egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             duck::menu(ui, |ui| {
-                if item(ui, tr("Questa cartella"), "") {
+                if item(ui, '\u{ea83}', tr("Questa cartella"), "") {
                     steps.push(Step::Tab(on, was.clone()));
                 }
                 ui.separator();
                 for h in hosts.iter().filter(|h| h.machine.is_some()) {
-                    if item(ui, &h.name, "") {
+                    if item(ui, '\u{eb50}', &h.name, "") {
                         steps.push(Step::Tab(h.id, if h.here() { "~".into() } else { String::new() }));
                     }
                 }
@@ -1097,16 +1097,14 @@ impl Folder {
         let mut to = None;
         egui::Popup::menu(star).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             duck::menu(ui, |ui| {
-                if item(ui, if loved { tr("Togli dai preferiti") } else { tr("Aggiungi ai preferiti") }, "") {
+                if item(ui, '\u{ea6a}', if loved { tr("Togli dai preferiti") } else { tr("Aggiungi ai preferiti") }, "") {
                     d.out.push(Ask::Star(self.on, path.into()));
                 }
                 let mut row = |ui: &mut Ui, path: &str| {
                     let c = duck::palette(ui.visuals().dark_mode);
                     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ui.spacing().interact_size.y), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, path));
-                    if resp.hovered() || resp.has_focus() {
-                        ui.painter().rect_filled(r, duck::CONTROL, c.bg_hover);
-                    }
+                    ui.painter().rect_filled(r, duck::CONTROL, c.over.gamma_multiply(duck::hover(ui, &resp)));
                     ui.painter().text(r.left_center() + vec2(14.0, 0.0), Align2::CENTER_CENTER, '\u{f07b}', FontId::proportional(11.0), c.accent);
                     let shown = if host.here() && cfg!(windows) { native(path).display().to_string() } else { path.to_string() };
                     let g = duck::path_line(ui, &shown, 12.5, c.label, r.width() - 34.0);
@@ -1148,39 +1146,36 @@ impl Folder {
 
     /// Ciò che si può fare nella cartella: sta dietro ai tre punti e al tasto destro nel vuoto.
     fn folder_menu(&mut self, ui: &mut Ui, d: &mut Desk, b: &Browser, path: &str) {
-        for (name, file) in [(tr("Nuova cartella"), false), (tr("Nuovo file"), true)] {
-            if item(ui, name, "") {
-                self.edit = Some(Edit { old: None, file, text: String::new(), focus: true });
-            }
+        let paste = command("V");
+        let hit = duck::quick(ui, &[('\u{ea80}', tr("Cartella"), "", true), ('\u{ea7f}', tr("File"), "", true), ('\u{eac0}', tr("Incolla"), &paste, true), ('\u{eb37}', tr("Rileggi"), "F5", true)]);
+        match hit {
+            Some(n @ (0 | 1)) => self.edit = Some(Edit { old: None, file: n == 1, text: String::new(), focus: true }),
+            Some(2) => d.out.push(Ask::Paste(self.on, path.into())),
+            Some(_) => b.refresh(),
+            None => {}
         }
-        if item(ui, tr("Incolla"), &command("V")) {
-            d.out.push(Ask::Paste(self.on, path.into()));
-        }
-        if b.can_undo() && item(ui, tr("Annulla l'ultimo spostamento"), &command("Z")) {
+        if b.can_undo() && item(ui, '\u{eae2}', tr("Annulla l'ultimo spostamento"), &command("Z")) {
             b.undo();
         }
         ui.separator();
-        if item(ui, tr("Apri in un pannello accanto"), "") {
+        if item(ui, '\u{eb56}', tr("Apri in un pannello accanto"), "") {
             d.steps.push(Step::Beside(self.on, path.into()));
         }
-        if item(ui, tr("Apri qui una console"), "") {
+        if item(ui, '\u{ea85}', tr("Apri qui una console"), "") {
             d.out.push(Ask::Console(self.on, path.into()));
         }
-        if item(ui, tr("Copia il percorso"), "") {
+        if item(ui, '\u{eb15}', tr("Copia il percorso"), "") {
             self.copy_path(ui, d, &[path.to_string()]);
         }
         ui.separator();
-        for (by, name) in [(By::Name, tr("Ordina per nome")), (By::When, tr("Ordina per data")), (By::Size, tr("Ordina per peso"))] {
-            if duck::option(ui, self.by == by, name).clicked() {
+        for (by, name, icon) in [(By::Name, tr("Ordina per nome"), '\u{f05bd}'), (By::When, tr("Ordina per data"), '\u{eab0}'), (By::Size, tr("Ordina per peso"), '\u{f05a1}')] {
+            if duck::option_with(ui, self.by == by, name, Some(&duck::sign(icon))).clicked() {
                 self.sort(by);
             }
         }
         ui.separator();
-        if duck::option(ui, *d.hidden, tr("File nascosti")).clicked() {
+        if duck::option_with(ui, *d.hidden, tr("File nascosti"), Some(&duck::sign('\u{eae7}'))).clicked() {
             *d.hidden = !*d.hidden;
-        }
-        if item(ui, tr("Rileggi"), "F5") {
-            b.refresh();
         }
     }
 
@@ -1634,7 +1629,23 @@ impl Folder {
     #[allow(clippy::too_many_arguments)]
     fn entry_menu(&mut self, ui: &mut Ui, d: &mut Desk, b: &Browser, host: &Host, list: &[Entry], shown: &[usize], e: &Entry, full: &str) {
         let all = self.chosen();
-        if (e.dir || host.here() || !(e.odd || crate::opened::program(&e.name))) && item(ui, tr("Apri"), tr("Invio")) {
+        let (copy, cut, paste) = (command("C"), command("X"), command("V"));
+        let erase = if cfg!(target_os = "macos") { "⌘⌫" } else { tr("Canc") };
+        let hit = duck::quick(ui, &[
+            ('\u{f0190}', tr("Taglia"), &cut, true),
+            ('\u{ebcc}', tr("Copia"), &copy, true),
+            ('\u{eac0}', tr("Incolla"), &paste, true),
+            ('\u{ec61}', tr("Rinomina"), "F2", true),
+            ('\u{ea81}', tr("Elimina"), erase, true),
+        ]);
+        match hit {
+            Some(n @ (0 | 1)) => d.out.push(Ask::Clip(self.on, all.clone(), n == 0)),
+            Some(2) => d.out.push(Ask::Paste(self.on, if e.dir { full.into() } else { self.was.clone() })),
+            Some(3) => self.rename(list, shown),
+            Some(_) => self.remove(d, b, list, shown, false),
+            None => {}
+        }
+        if (e.dir || host.here() || !(e.odd || crate::opened::program(&e.name))) && item(ui, '\u{eaf7}', tr("Apri"), tr("Invio")) {
             // Più file scelti si aprono tutti; una cartella è una sola.
             let many: Vec<&Entry> = list.iter().filter(|x| self.pick.contains(&x.name) && !x.dir).collect();
             if !e.dir && many.len() > 1 {
@@ -1644,59 +1655,43 @@ impl Folder {
             }
         }
         if e.dir {
-            if item(ui, tr("Apri in un'altra scheda"), "") {
+            if item(ui, '\u{eb23}', tr("Apri in un'altra scheda"), "") {
                 d.steps.push(Step::Tab(self.on, full.into()));
             }
-        } else if item(ui, tr("Guarda dentro"), tr("Spazio")) {
+        } else if item(ui, '\u{ea70}', tr("Guarda dentro"), tr("Spazio")) {
             self.look = true;
         }
         // Di un file, la cartella che lo contiene.
         let dir = if e.dir { full } else { parent(full) };
-        if item(ui, tr("Apri in un pannello accanto"), "") {
+        if item(ui, '\u{eb56}', tr("Apri in un pannello accanto"), "") {
             d.steps.push(Step::Beside(self.on, dir.into()));
         }
-        if item(ui, tr("Apri qui una console"), "") {
+        if item(ui, '\u{ea85}', tr("Apri qui una console"), "") {
             d.out.push(Ask::Console(self.on, dir.into()));
         }
-        if !host.here() && item(ui, tr("Scarica"), "") {
+        if !host.here() && item(ui, '\u{eac2}', tr("Scarica"), "") {
             d.out.push(Ask::Download(self.on, all.clone()));
         }
         ui.separator();
-        if item(ui, tr("Copia"), &command("C")) {
-            d.out.push(Ask::Clip(self.on, all.clone(), false));
-        }
-        if item(ui, tr("Taglia"), &command("X")) {
-            d.out.push(Ask::Clip(self.on, all.clone(), true));
-        }
-        if item(ui, tr("Incolla"), &command("V")) {
-            d.out.push(Ask::Paste(self.on, if e.dir { full.into() } else { self.was.clone() }));
-        }
-        if item(ui, tr("Duplica"), "") {
+        if item(ui, '\u{f0191}', tr("Duplica"), "") {
             d.out.push(Ask::Twin(self.on, all.clone(), self.was.clone()));
         }
-        if item(ui, tr("Copia il percorso"), "") {
+        if item(ui, '\u{eb15}', tr("Copia il percorso"), "") {
             self.copy_path(ui, d, &all);
         }
-        if e.dir && item(ui, tr("Calcola il peso"), "") {
+        if e.dir && item(ui, '\u{f05a1}', tr("Calcola il peso"), "") {
             for x in list.iter().filter(|x| x.dir && self.pick.contains(&x.name)) {
                 self.heavy.insert(x.name.clone(), Weight { tree: Some(b.tree(join(&self.was, &x.name), true)), ..Default::default() });
             }
         }
         ui.separator();
-        if item(ui, tr("Sposta…"), "") {
+        if item(ui, '\u{f01be}', tr("Sposta…"), "") {
             *d.moved = if let [one] = all.as_slice() { leaf(one).into() } else { tf!("{} elementi", all.len()) };
             *d.moving = Some((self.on, all));
             self.pick.clear();
         }
-        if item(ui, if self.pick.len() > 1 { tr("Rinomina insieme…") } else { tr("Rinomina…") }, "F2") {
-            self.rename(list, shown);
-        }
-        if b.can_undo() && item(ui, tr("Annulla l'ultimo spostamento"), &command("Z")) {
+        if b.can_undo() && item(ui, '\u{eae2}', tr("Annulla l'ultimo spostamento"), &command("Z")) {
             b.undo();
-        }
-        ui.separator();
-        if item(ui, tr("Elimina"), if cfg!(target_os = "macos") { "⌘⌫" } else { tr("Canc") }) {
-            self.remove(d, b, list, shown, false);
         }
     }
 

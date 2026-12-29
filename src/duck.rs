@@ -1,4 +1,4 @@
-//! La grafica: nero, o bianco, e un solo accento, l'arancio Duck. Tasti arrotondati, nessuna ombra,
+//! La grafica: nero, o bianco, e un solo accento, l'arancio Duck. Tasti arrotondati, ombra solo ai menu,
 //! pochi filetti; ciò che è attivo ha un filo di luce.
 
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -31,6 +31,10 @@ pub struct Palette {
     pub bg_field_alt: Color32,
     pub bg_hover: Color32,
     pub bg_pressed: Color32,
+    /// Menu, tendine e dialoghi: un gradino sopra alla pagina.
+    pub raised: Color32,
+    /// Una voce di `raised` sotto il mouse.
+    pub over: Color32,
     pub separator: Color32,
     pub border: Color32,
     pub green: Color32,
@@ -129,6 +133,8 @@ fn base(dark: bool) -> Palette {
             bg_field_alt: rgb(0x0D0D0D),
             bg_hover: rgb(0x181818),
             bg_pressed: rgb(0x262626),
+            raised: rgb(0x161616),
+            over: rgb(0x2A2A2A),
             separator: rgb(0x1C1C1C),
             border: rgb(0x333333),
             green: rgb(0x2EE6A6),
@@ -153,6 +159,8 @@ fn base(dark: bool) -> Palette {
             bg_field_alt: rgb(0xF5F5F5),
             bg_hover: rgb(0xF2F2F2),
             bg_pressed: rgb(0xE0E0E0),
+            raised: rgb(0xFBFBFB),
+            over: rgb(0xEAEAEA),
             separator: rgb(0xE8E8E8),
             border: rgb(0xC8C8C8),
             green: rgb(0x00A36C),
@@ -205,7 +213,11 @@ pub fn window_palette(dark: bool) -> Palette {
 pub const CONTROL: CornerRadius = CornerRadius::same(4);
 pub const ROW: CornerRadius = CornerRadius::same(3);
 pub const FIELD: CornerRadius = CornerRadius::same(4);
-pub const PANEL: CornerRadius = CornerRadius::same(6);
+pub const PANEL: CornerRadius = CornerRadius::same(8);
+/// Le schede da scegliere e i menu.
+pub const CARD: CornerRadius = CornerRadius::same(10);
+/// Lo spazio fra una scheda e l'altra.
+pub const GAP: f32 = 10.0;
 
 /// La barra in alto: celle alte quanto lei, divise da filetti.
 /// Sul telefono resta alta quanto serve al dito.
@@ -254,10 +266,10 @@ fn style(s: &mut egui::Style, p: &Palette) {
     let v = &mut s.visuals;
     v.override_text_color = Some(p.label);
     v.panel_fill = p.bg_content;
-    v.window_fill = p.bg_content;
+    v.window_fill = p.raised;
     v.window_stroke = Stroke::new(1.0_f32, p.border);
     v.window_corner_radius = PANEL;
-    v.menu_corner_radius = PANEL;
+    v.menu_corner_radius = CARD;
     v.extreme_bg_color = p.bg_field;
     v.weak_text_color = Some(p.label_3);
     v.selection.bg_fill = p.chosen;
@@ -279,7 +291,8 @@ fn style(s: &mut egui::Style, p: &Palette) {
         x.fg_stroke = Stroke::new(1.0_f32, p.label);
         x.expansion = 0.0;
     }
-    v.popup_shadow = egui::epaint::Shadow::NONE;
+    // Solo ciò che galleggia sopra alla pagina fa ombra.
+    v.popup_shadow = egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if v.dark_mode { 0x90 } else { 0x30 }) };
     v.window_shadow = v.popup_shadow;
     for (t, size) in [(TextStyle::Heading, 17.0), (TextStyle::Body, 13.0), (TextStyle::Button, 13.0), (TextStyle::Small, 11.0)] {
         s.text_styles.insert(t, FontId::proportional(size));
@@ -296,6 +309,7 @@ fn style(s: &mut egui::Style, p: &Palette) {
 /// Il grassetto del terminale.
 pub const BOLD: &str = "mono-bold";
 const NAME: &str = "nome";
+const ICONS: &str = "icone";
 
 /// Special Gothic per l'interfaccia e Martian Mono per il terminale; i simboli dei prompt e dei
 /// file vengono da Nerd Fonts. Sono dentro l'eseguibile, uguali ovunque.
@@ -318,6 +332,7 @@ fn fonts(ctx: &egui::Context) {
     bold[0] = BOLD.into();
     f.families.insert(FontFamily::Name(BOLD.into()), bold);
     f.families.insert(FontFamily::Name(NAME.into()), vec![NAME.into(), "text".into()]);
+    f.families.insert(FontFamily::Name(ICONS.into()), vec!["symbols".into(), "text".into()]);
     let text = f.families.entry(FontFamily::Proportional).or_default();
     text.insert(0, "text".into());
     text.push("symbols".into());
@@ -358,28 +373,69 @@ pub fn field(s: &mut String) -> egui::TextEdit<'_> {
     egui::TextEdit::singleline(s).align(egui::Align2::LEFT_CENTER)
 }
 
+/// Il carattere delle icone: i simboli vengono prima, nessuna lettera ne prende il posto.
+pub fn glyph(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(ICONS.into()))
+}
+
+/// Quanto è acceso ciò che sta sotto il mouse, o ha la tastiera.
+pub fn hover(ui: &Ui, r: &Response) -> f32 {
+    ui.ctx().animate_bool_with_time_and_easing(r.id.with("sopra"), r.enabled() && (r.hovered() || r.has_focus()), 0.14, motion::out)
+}
+
+/// Quanto è premuto.
+fn pressed(ui: &Ui, r: &Response) -> f32 {
+    ui.ctx().animate_bool_with_time_and_easing(r.id.with("premuto"), r.is_pointer_button_down_on(), 0.09, motion::out)
+}
+
+/// Com'è fatto un tasto: misure e colori.
+struct Look {
+    size: f32,
+    pad: f32,
+    tall: f32,
+    least: f32,
+    fill: Color32,
+    down: Color32,
+    line: Color32,
+    fg: Color32,
+}
+
 /// Bottone pieno, uno per schermata.
 pub fn primary(ui: &mut Ui, p: &Palette, text: &str) -> Response {
-    solid(ui, text, p.accent, p.accent_dark, p.on_accent)
+    primary_with(ui, p, None, text)
+}
+
+pub fn primary_with(ui: &mut Ui, p: &Palette, icon: Option<char>, text: &str) -> Response {
+    push(ui, icon, text, Look { size: 13.0, pad: 14.0, tall: HEIGHT, least: 96.0, fill: p.accent, down: p.accent_dark, line: Color32::TRANSPARENT, fg: p.on_accent })
 }
 
 pub fn danger(ui: &mut Ui, p: &Palette, text: &str) -> Response {
-    let c = alpha(p.red, 0x2B);
-    solid(ui, text, c, alpha(p.red, 0x59), p.red)
+    danger_with(ui, p, None, text)
 }
 
-fn solid(ui: &mut Ui, text: &str, fill: Color32, down: Color32, fg: Color32) -> Response {
-    let g = ui.painter().layout_no_wrap(text.into(), FontId::proportional(13.0), fg);
+pub fn danger_with(ui: &mut Ui, p: &Palette, icon: Option<char>, text: &str) -> Response {
+    push(ui, icon, text, Look { size: 13.0, pad: 14.0, tall: HEIGHT, least: if icon.is_some() { 0.0 } else { 96.0 }, fill: alpha(p.red, 0x2B), down: alpha(p.red, 0x59), line: Color32::TRANSPARENT, fg: p.red })
+}
+
+/// Un tasto: si accende sotto il mouse e si abbassa quando lo si preme.
+fn push(ui: &mut Ui, icon: Option<char>, text: &str, k: Look) -> Response {
+    let g = ui.painter().layout_no_wrap(text.into(), FontId::proportional(k.size), k.fg);
+    let mark = icon.map(|c| ui.painter().layout_no_wrap(c.into(), glyph(k.size + 2.0), k.fg));
+    let lead = if mark.is_some() { k.size + 9.0 } else { 0.0 };
     let enabled = ui.is_enabled();
-    let (rect, r) = ui.allocate_exact_size(vec2((g.size().x + 28.0).max(96.0), HEIGHT), Sense::click());
+    let (rect, r) = ui.allocate_exact_size(vec2((g.size().x + lead + 2.0 * k.pad).max(k.least), k.tall), Sense::click());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
-    // Sotto il mouse va a metà strada verso il colore premuto.
-    let over = ui.ctx().animate_bool_with_time(r.id, enabled && r.hovered(), 0.12);
-    ui.painter().rect_filled(rect, CONTROL, if r.is_pointer_button_down_on() { down } else { fill.lerp_to_gamma(down, over * 0.5) });
+    let (over, low) = (hover(ui, &r), pressed(ui, &r));
+    let at = rect.shrink(1.5 * low);
+    ui.painter().rect(at, FIELD, k.fill.lerp_to_gamma(k.down, (over * 0.6 + low * 0.4).min(1.0)), Stroke::new(1.0_f32, k.line), egui::StrokeKind::Inside);
     if r.has_focus() {
-        ui.painter().rect_stroke(rect, CONTROL, Stroke::new(2.0_f32, fg), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, FIELD, Stroke::new(2.0_f32, k.fg), egui::StrokeKind::Inside);
     }
-    ui.painter().galley(rect.center() - g.size() / 2.0, g, fg);
+    let x = rect.center().x - (g.size().x + lead) / 2.0;
+    if let Some(m) = mark {
+        ui.painter().galley(egui::pos2(x, rect.center().y - m.size().y / 2.0), m, k.fg);
+    }
+    ui.painter().galley(egui::pos2(x + lead, rect.center().y - g.size().y / 2.0), g, k.fg);
     r.on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -400,7 +456,97 @@ pub fn small_primary(ui: &mut Ui, p: &Palette, text: &str) -> Response {
 }
 
 pub fn soft(ui: &mut Ui, text: &str) -> Response {
-    ui.add(egui::Button::new(text).min_size(Vec2::new(0.0, HEIGHT)))
+    soft_with(ui, None, text)
+}
+
+pub fn soft_with(ui: &mut Ui, icon: Option<char>, text: &str) -> Response {
+    let p = palette(ui.visuals().dark_mode);
+    push(ui, icon, text, Look { size: 13.0, pad: 12.0, tall: HEIGHT, least: 0.0, fill: p.bg_field_alt, down: p.over, line: p.border, fg: p.label })
+}
+
+/// Una scheda da scegliere: sotto il mouse si solleva e il bordo prende colore. Torna dove è dipinta.
+pub fn card(ui: &mut Ui, p: &Palette, size: Vec2, on: bool, name: &str, sense: Sense) -> (egui::Rect, Response, f32) {
+    let (r, resp) = ui.allocate_exact_size(size, sense);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+    if resp.gained_focus() {
+        resp.scroll_to_me(None);
+    }
+    let (k, low) = (hover(ui, &resp), pressed(ui, &resp));
+    let chosen = ui.ctx().animate_bool_with_time_and_easing(resp.id.with("scelta"), on, 0.2, motion::out);
+    let at = r.translate(vec2(0.0, -2.0 * k * (1.0 - low))).shrink(1.5 * low);
+    let line = p.border.lerp_to_gamma(p.accent, chosen.max(k * 0.75));
+    let fill = p.bg_field_alt.gamma_multiply(cover()).lerp_to_gamma(p.bg_hover, k);
+    ui.painter().rect(at, CARD, fill, Stroke::new(1.0 + 0.5 * chosen, line), egui::StrokeKind::Inside);
+    if chosen > 0.0 {
+        ui.painter().rect_filled(at, CARD, p.accent_soft.gamma_multiply(chosen));
+    }
+    (at, resp.on_hover_cursor(CursorIcon::PointingHand), k)
+}
+
+/// Quanto è larga una di due schede affiancate; con poco posto stanno una sotto l'altra.
+pub fn half(ui: &Ui) -> f32 {
+    let w = ui.available_width();
+    if w < 430.0 { w } else { ((w - GAP) / 2.0).floor() }
+}
+
+/// Le schede, in righe da due.
+pub fn pairs(ui: &mut Ui, add: impl FnOnce(&mut Ui, f32)) {
+    let w = half(ui);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(GAP);
+        add(ui, w);
+    });
+}
+
+/// Un'icona sul suo fondo.
+pub fn plate(ui: &Ui, p: &Palette, r: egui::Rect, icon: char) {
+    ui.painter().rect_filled(r, r.height() * 0.24, p.accent_soft);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, icon, glyph(r.height() * 0.5), p.accent);
+}
+
+/// Un riquadro di campi, col suo segno e il suo titolo.
+pub fn section<R>(ui: &mut Ui, p: &Palette, icon: char, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let frame = egui::Frame::new().fill(p.bg_field_alt.gamma_multiply(cover())).stroke(Stroke::new(1.0_f32, p.separator)).corner_radius(CARD).inner_margin(Margin::symmetric(16, 14));
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
+            plate(ui, p, r, icon);
+            ui.label(RichText::new(title).font(display(13.0)));
+        });
+        ui.add_space(4.0);
+        add(ui)
+    })
+    .inner
+}
+
+/// I passi di una creazione guidata: quelli fatti hanno la spunta, e la linea si riempie andando avanti.
+pub fn steps(ui: &mut Ui, p: &Palette, names: &[&str], at: usize) {
+    const ROUND: f32 = 13.0;
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width().min(170.0 * names.len() as f32), 48.0), Sense::hover());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{} / {}: {}", at + 1, names.len(), names[at])));
+    let go = motion::slide(ui.ctx(), ui.scope_id().with("passi"), at as f32, at as f32, 0.36, motion::out);
+    let step = r.width() / names.len() as f32;
+    let center = |i: f32| egui::pos2(r.left() + step * (i + 0.5), r.top() + ROUND + 1.0);
+    let (first, last, y) = (center(0.0).x, center(names.len() as f32 - 1.0).x, center(0.0).y);
+    ui.painter().hline(first..=last, y, Stroke::new(2.0_f32, p.separator));
+    ui.painter().hline(first..=center(go).x, y, Stroke::new(2.0_f32, p.accent));
+    for (i, name) in names.iter().enumerate() {
+        let c = center(i as f32);
+        let k = (go - i as f32 + 1.0).clamp(0.0, 1.0);
+        let now = 1.0 - (go - i as f32).abs().min(1.0);
+        ui.painter().circle_filled(c, ROUND + 4.0 * now, alpha(p.accent, (0x30 as f32 * now) as u8));
+        ui.painter().circle(c, ROUND, p.bg_pressed.lerp_to_gamma(p.accent, k), Stroke::NONE);
+        if i < at {
+            let v = [vec2(-4.5, 0.0), vec2(-1.5, 3.0), vec2(4.5, -3.5)].map(|d| c + d);
+            ui.painter().line(v.to_vec(), Stroke::new(2.0_f32, p.on_accent));
+        } else {
+            ui.painter().text(c, Align2::CENTER_CENTER, i + 1, FontId::proportional(12.0), p.label_2.lerp_to_gamma(p.on_accent, k));
+        }
+        let tone = p.label_2.lerp_to_gamma(p.label, now);
+        let g = line(ui, name, 11.5, tone, step - 6.0);
+        ui.painter().galley(egui::pos2(c.x - g.size().x / 2.0, r.bottom() - g.size().y), g, tone);
+    }
 }
 
 /// Rettangolo dagli angoli tondi che sfuma dall'alto al basso.
@@ -439,14 +585,21 @@ pub fn lit(ui: &Ui, p: &Palette, r: egui::Rect, tone: Color32, on: bool, hover: 
 pub fn switch(ui: &mut Ui, p: &Palette, on: bool, tall: f32, name: &str) -> Response {
     let (r, resp) = ui.allocate_exact_size(vec2(tall * 2.0, tall), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, on, name));
-    let k = ui.ctx().animate_bool_with_time_and_easing(resp.id, on, 0.18, motion::out);
-    ui.painter().rect_filled(r, tall / 2.0, p.bg_pressed.lerp_to_gamma(p.accent, k));
+    knob(ui, p, r, resp.id, on);
     if resp.has_focus() {
         ui.painter().rect_stroke(r.expand(2.0), tall / 2.0 + 2.0, Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Outside);
     }
-    let knob = egui::pos2(egui::lerp(r.left() + tall / 2.0..=r.right() - tall / 2.0, k), r.center().y);
-    ui.painter().circle_filled(knob, tall * 0.35, p.label_2.lerp_to_gamma(p.on_accent, k));
     resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Il disegno di un interruttore. A metà corsa il pomello si allunga.
+fn knob(ui: &Ui, p: &Palette, r: egui::Rect, id: egui::Id, on: bool) {
+    let k = ui.ctx().animate_bool_with_time_and_easing(id, on, 0.2, motion::out);
+    let tall = r.height();
+    ui.painter().rect_filled(r, tall / 2.0, p.over.lerp_to_gamma(p.accent, k));
+    let c = egui::pos2(egui::lerp(r.left() + tall / 2.0..=r.right() - tall / 2.0, k), r.center().y);
+    let size = vec2(tall * (0.7 + 0.5 * (k * std::f32::consts::PI).sin()), tall * 0.7);
+    ui.painter().rect_filled(egui::Rect::from_center_size(c, size), tall * 0.35, p.label_2.lerp_to_gamma(p.on_accent, k));
 }
 
 /// La freccia di ciò che si apre e si chiude: `turn` va da 0, chiuso, a 1.
@@ -457,33 +610,122 @@ pub fn arrow(ui: &Ui, at: egui::Pos2, turn: f32, c: Color32) {
 
 /// La barra è alta: le voci dei suoi menu no.
 pub fn menu_padding(ui: &mut Ui) {
-    ui.spacing_mut().interact_size.y = if PHONE { 36.0 } else { 26.0 };
+    ui.spacing_mut().interact_size.y = if PHONE { 42.0 } else { 31.0 };
     ui.spacing_mut().button_padding = vec2(8.0, 0.0);
+}
+
+/// Le voci arrivano una dopo l'altra, dall'alto.
+fn cascade(ui: &Ui, id: egui::Id, from: egui::layers::ShapeIdx, r: egui::Rect) {
+    let late = (r.top() - ui.max_rect().top()).clamp(0.0, 420.0) / 3500.0;
+    motion::enter(ui, id.with("arriva"), 0, from, vec2(0.0, -7.0), f64::from(late));
 }
 
 /// In cima a un menu: di cosa parla.
 pub fn menu_title(ui: &mut Ui, text: &str) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
     let c = palette(ui.visuals().dark_mode).label_2;
-    let g = line(ui, text, 11.5, c, r.width() - 16.0);
-    ui.painter().galley(r.left_center() + vec2(8.0, -g.size().y / 2.0), g, c);
+    let g = line(ui, text, 11.5, c, r.width() - 20.0);
+    ui.painter().galley(r.left_center() + vec2(10.0, -g.size().y / 2.0), g, c);
+}
+
+/// Una voce di menu: l'icona, il nome e i tasti che fanno lo stesso.
+pub fn item(ui: &mut Ui, icon: char, label: &str, keys: &str) -> Response {
+    row(ui, icon, label, keys, false)
+}
+
+/// Come `item`, per ciò che toglie o chiude: sotto il mouse è rossa.
+pub fn item_danger(ui: &mut Ui, icon: char, label: &str, keys: &str) -> Response {
+    row(ui, icon, label, keys, true)
+}
+
+fn row(ui: &mut Ui, icon: char, label: &str, keys: &str, bad: bool) -> Response {
+    let p = palette(ui.visuals().dark_mode);
+    let enabled = ui.is_enabled();
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ui.spacing().interact_size.y), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+    let from = motion::mark(ui);
+    let (k, low) = (hover(ui, &resp), pressed(ui, &resp));
+    let (fill, hot) = if bad { (alpha(p.red, 0x26), p.red) } else { (p.over, p.accent) };
+    ui.painter().rect_filled(r.shrink(low), FIELD, fill.gamma_multiply(k));
+    ui.painter().text(r.left_center() + vec2(19.0, 0.0), Align2::CENTER_CENTER, icon, glyph(15.0), p.label_2.lerp_to_gamma(hot, k));
+    let g = ui.painter().layout_no_wrap(keys.into(), FontId::proportional(11.0), p.label_3);
+    let end = g.size().x + if keys.is_empty() { 8.0 } else { 20.0 };
+    ui.painter().galley(r.right_center() - vec2(g.size().x + 10.0, g.size().y / 2.0), g, p.label_3);
+    let c = if bad { p.label.lerp_to_gamma(p.red, k) } else { p.label };
+    let g = line(ui, label, 13.0, c, r.width() - 38.0 - end);
+    ui.painter().galley(r.left_center() + vec2(38.0, -g.size().y / 2.0), g, c);
+    cascade(ui, ui.scope_id().with(label), from, r);
+    resp
+}
+
+/// Un tasto dei riquadri in cima a un menu: icona, nome, tasti, e se adesso serve.
+pub type Quick<'a> = (char, &'a str, &'a str, bool);
+
+/// I comandi di tutti i giorni in cima al menu, uno accanto all'altro con l'icona grande. Torna quello premuto.
+pub fn quick(ui: &mut Ui, all: &[Quick]) -> Option<usize> {
+    let p = palette(ui.visuals().dark_mode);
+    let mut hit = None;
+    let tall = if PHONE { 58.0 } else { 50.0 };
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::hover());
+    let wide = r.width() / all.len() as f32;
+    for (i, (icon, name, keys, on)) in all.iter().enumerate() {
+        let cell = egui::Rect::from_min_size(r.min + vec2(wide * i as f32, 0.0), vec2(wide, tall)).shrink2(vec2(1.5, 0.0));
+        let id = ui.scope_id().with(("riquadro", i));
+        let resp = ui.interact(cell, id, Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, *on, *name));
+        let from = motion::mark(ui);
+        let (k, low) = if *on { (hover(ui, &resp), pressed(ui, &resp)) } else { (0.0, 0.0) };
+        ui.painter().rect_filled(cell.shrink(1.5 * low), PANEL, p.over.gamma_multiply(k));
+        let dim = if *on { 1.0 } else { 0.38 };
+        ui.painter().text(cell.center() - vec2(0.0, 8.0 + k), Align2::CENTER_CENTER, icon, glyph(18.0 - 1.5 * low), p.label.lerp_to_gamma(p.accent, k).gamma_multiply(dim));
+        let c = p.label_2.lerp_to_gamma(p.label, k).gamma_multiply(dim);
+        let g = line(ui, name, 10.5, c, cell.width() - 4.0);
+        ui.painter().galley(egui::pos2(cell.center().x - g.size().x / 2.0, cell.bottom() - 7.0 - g.size().y), g, c);
+        motion::enter(ui, id.with("arriva"), 0, from, vec2(0.0, 8.0), 0.025 * i as f64);
+        if resp.clicked() {
+            if *on {
+                hit = Some(i);
+            } else {
+                // Un riquadro spento non fa niente, neppure chiudere il menu.
+                ui.data_mut(|d| d.insert_temp(folded(), true));
+            }
+        }
+        resp.on_hover_text(if keys.is_empty() { (*name).to_string() } else { format!("{name}  {keys}") });
+    }
+    ui.separator();
+    hit
 }
 
 /// Una voce che si accende e si spegne, o una fra tante: la spunta sta a destra e i nomi restano in fila
 /// con le altre voci.
 pub fn option(ui: &mut Ui, on: bool, label: &str) -> Response {
+    option_with(ui, on, label, None)
+}
+
+/// Lo stesso, con qualcosa dipinto davanti al nome.
+pub fn option_with(ui: &mut Ui, on: bool, label: &str, lead: Option<&dyn Fn(&Ui, egui::Rect)>) -> Response {
     let p = palette(ui.visuals().dark_mode);
+    let left = if lead.is_some() { 38.0 } else { 10.0 };
     // Dentro un elenco stretto è la voce più lunga a dire quanto è largo.
-    let need = if ui.wrap_mode() == egui::TextWrapMode::Extend { ui.painter().layout_no_wrap(label.into(), FontId::proportional(13.0), p.label).size().x + 37.0 } else { 0.0 };
+    let need = if ui.wrap_mode() == egui::TextWrapMode::Extend { ui.painter().layout_no_wrap(label.into(), FontId::proportional(13.0), p.label).size().x + left + 30.0 } else { 0.0 };
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(need), ui.spacing().interact_size.y), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
-    if resp.hovered() || resp.has_focus() {
-        ui.painter().rect_filled(r, CONTROL, if resp.is_pointer_button_down_on() { p.bg_pressed } else { p.bg_hover });
+    let (k, low) = (hover(ui, &resp), pressed(ui, &resp));
+    ui.painter().rect_filled(r.shrink(low), FIELD, p.over.gamma_multiply(k));
+    if let Some(paint) = lead {
+        paint(ui, egui::Rect::from_center_size(r.left_center() + vec2(19.0, 0.0), Vec2::splat(16.0)));
     }
-    let g = line(ui, label, 13.0, p.label, r.width() - 36.0);
-    ui.painter().galley(r.left_center() + vec2(8.0, -g.size().y / 2.0), g, p.label);
+    let g = line(ui, label, 13.0, p.label, r.width() - left - 28.0);
+    ui.painter().galley(r.left_center() + vec2(left, -g.size().y / 2.0), g, p.label);
     tick(ui, r, on);
     resp
+}
+
+/// Un simbolo da dipingere davanti a un'`option_with`.
+pub fn sign(icon: char) -> impl Fn(&Ui, egui::Rect) {
+    move |ui, r| {
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, icon, glyph(15.0), palette(ui.visuals().dark_mode).label_2);
+    }
 }
 
 /// Una voce di un elenco: sceglierla mette `this` in `value`.
@@ -535,8 +777,8 @@ fn folded() -> egui::Id {
 /// con `fold`; scegliere qualunque altra voce lo chiude.
 pub fn menu<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     menu_padding(ui);
-    ui.set_width(250.0);
-    ui.spacing_mut().item_spacing.y = 2.0;
+    ui.set_width(278.0);
+    ui.spacing_mut().item_spacing.y = 1.0;
     let most = (ui.ctx().content_rect().height() - 70.0).max(120.0);
     let out = egui::ScrollArea::vertical().max_height(most).min_scrolled_height(most).show(ui, add).inner;
     let fold = ui.data_mut(|d| d.remove_temp::<bool>(folded())).is_some();
@@ -588,7 +830,7 @@ pub fn menu_button(ui: &mut Ui, b: egui::Button<'_>, add: impl FnOnce(&mut Ui)) 
 }
 
 /// Una voce che ne contiene altre: si aprono sotto, nello stesso pannello, e chiudono la sorella.
-pub fn fold(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
+pub fn fold(ui: &mut Ui, icon: char, label: &str, add: impl FnOnce(&mut Ui)) {
     let p = palette(ui.visuals().dark_mode);
     let level = ui.scope_id().with("sezione");
     let me = level.with(label);
@@ -602,14 +844,15 @@ pub fn fold(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
             d.insert_temp(folded(), true);
         });
     }
-    if open || resp.hovered() {
-        ui.painter().rect_filled(r, ROW, if resp.hovered() { p.bg_hover } else { p.bg_field_alt });
-    }
-    let c = if open { p.accent } else { p.label_2 };
-    ui.painter().text(r.left_center() + vec2(ui.spacing().button_padding.x, 0.0), Align2::LEFT_CENTER, label, FontId::proportional(13.0), p.label);
-    let at = r.right_center() - vec2(14.0, 0.0);
     let turn = motion::slide(ui.ctx(), me.with("aperta"), if open { 1.0 } else { 0.0 }, if open { 1.0 } else { 0.0 }, 0.22, motion::out);
-    arrow(ui, at, turn, c);
+    let from = motion::mark(ui);
+    let k = hover(ui, &resp);
+    ui.painter().rect_filled(r, FIELD, p.over.gamma_multiply(k.max(turn * 0.5)));
+    ui.painter().text(r.left_center() + vec2(19.0, 0.0), Align2::CENTER_CENTER, icon, glyph(15.0), p.label_2.lerp_to_gamma(p.accent, k.max(turn)));
+    let g = line(ui, label, 13.0, p.label, r.width() - 66.0);
+    ui.painter().galley(r.left_center() + vec2(38.0, -g.size().y / 2.0), g, p.label);
+    arrow(ui, r.right_center() - vec2(14.0, 0.0), turn, p.label_2.lerp_to_gamma(p.accent, turn));
+    cascade(ui, me, from, r);
     reveal(ui, me, turn, |ui| {
         let body = egui::Frame::new().inner_margin(Margin { left: 14, ..Margin::ZERO }).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -668,12 +911,8 @@ pub fn mark(ui: &Ui, at: egui::Pos2, size: f32, c: Color32) {
 
 /// Per le azioni accanto a un testo, dove uno normale sposterebbe la riga.
 pub fn small(ui: &mut Ui, text: &str) -> Response {
-    ui.scope(|ui| {
-        ui.spacing_mut().button_padding = Vec2::new(8.0, 3.0);
-        ui.spacing_mut().interact_size.y = 0.0;
-        ui.add(egui::Button::new(egui::RichText::new(text).size(11.5)))
-    })
-    .inner
+    let p = palette(ui.visuals().dark_mode);
+    push(ui, None, text, Look { size: 11.5, pad: 9.0, tall: if PHONE { 28.0 } else { 21.0 }, least: 0.0, fill: p.bg_field_alt, down: p.over, line: p.border, fg: p.label })
 }
 
 /// Linguette con la pastiglia che scorre da quella vecchia alla nuova.
@@ -702,6 +941,42 @@ pub fn pills(ui: &mut Ui, p: &Palette, labels: &[&str], chosen: &mut usize) -> b
         ui.painter().text(cell.center(), Align2::CENTER_CENTER, l, FontId::proportional(13.0), c);
     }
     changed
+}
+
+/// Una scelta fra poche, a riquadri con l'icona: la pastiglia scivola su quella nuova. Torna vero se è cambiata.
+pub fn choose(ui: &mut Ui, p: &Palette, id: &str, items: &[(char, &str)], chosen: &mut usize) -> bool {
+    const TALL: f32 = 58.0;
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), TALL), Sense::hover());
+    let id = ui.scope_id().with(id);
+    let step = r.width() / items.len() as f32;
+    ui.painter().rect(r, CARD, p.bg_field, Stroke::new(1.0_f32, p.separator), egui::StrokeKind::Inside);
+    let at = motion::slide(ui.ctx(), id, *chosen as f32, *chosen as f32, 0.34, motion::back);
+    let pill = egui::Rect::from_min_size(r.min + vec2(at * step, 0.0), vec2(step, TALL)).intersect(r).shrink(3.0);
+    ui.painter().rect(pill, PANEL, p.accent_soft, Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Inside);
+    let mut changed = false;
+    for (i, (icon, name)) in items.iter().enumerate() {
+        let cell = egui::Rect::from_min_size(r.min + vec2(step * i as f32, 0.0), vec2(step, TALL));
+        let resp = ui.interact(cell, id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, i == *chosen, *name));
+        if resp.clicked() && *chosen != i {
+            *chosen = i;
+            changed = true;
+        }
+        let (on, k) = (under(at, i), hover(ui, &resp));
+        ui.painter().text(cell.center() - vec2(0.0, 9.0 + k), Align2::CENTER_CENTER, icon, glyph(17.0), p.label_2.lerp_to_gamma(p.label, k).lerp_to_gamma(p.accent, on));
+        let c = p.label_2.lerp_to_gamma(p.label, k.max(on));
+        let g = line(ui, name, 11.5, c, step - 8.0);
+        ui.painter().galley(egui::pos2(cell.center().x - g.size().x / 2.0, cell.bottom() - 9.0 - g.size().y), g, c);
+    }
+    changed
+}
+
+/// Una voce di menu con l'interruttore in fondo.
+pub fn item_switch(ui: &mut Ui, p: &Palette, icon: char, label: &str, on: bool) -> Response {
+    let r = item(ui, icon, label, "");
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, on, label));
+    knob(ui, p, egui::Rect::from_center_size(r.rect.right_center() - vec2(25.0, 0.0), vec2(32.0, 16.0)), r.id.with("acceso"), on);
+    r.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// Quanto la pastiglia, che è in `at`, sta sotto alla voce `i`.

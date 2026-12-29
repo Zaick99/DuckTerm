@@ -615,14 +615,14 @@ impl App {
                 let what = if let [one] = f.as_slice() { leaf(one).to_string() } else { tf!("{} elementi", f.len()) };
                 duck::menu_title(ui, &what);
             }
-            if ui.button(tr("Sposta qui")).clicked() {
+            if duck::item(ui, '\u{f01be}', tr("Sposta qui"), "").clicked() {
                 take = Some(true);
             }
-            if ui.button(tr("Copia qui")).clicked() {
+            if duck::item(ui, '\u{ebcc}', tr("Copia qui"), "").clicked() {
                 take = Some(false);
             }
             ui.separator();
-            let _ = ui.button(tr("Annulla"));
+            duck::item(ui, '\u{ea76}', tr("Annulla"), "Esc");
         });
         if let Some(take) = take {
             let (load, to) = (load.clone(), to.clone());

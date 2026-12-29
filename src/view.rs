@@ -1119,14 +1119,12 @@ impl View {
                 all => crate::tf!("{} elementi", all.len()),
             };
             duck::menu_title(ui, &what);
-            if !duck::PHONE && ui.button(tr("Apri")).clicked() {
-                out.push(Out::Open(files.clone()));
-            }
-            if ui.button(tr("Scarica")).clicked() {
-                out.push(Out::Fetch(files.clone()));
-            }
-            if ui.button(tr("Incolla")).clicked() {
-                out.push(Out::Clip);
+            let hit = duck::quick(ui, &[('\u{ea7b}', tr("Apri"), "", !duck::PHONE), ('\u{eac2}', tr("Scarica"), "", true), ('\u{eac0}', tr("Incolla"), "", true)]);
+            match hit {
+                Some(0) => out.push(Out::Open(files.clone())),
+                Some(1) => out.push(Out::Fetch(files.clone())),
+                Some(_) => out.push(Out::Clip),
+                None => {}
             }
         });
         if !open {

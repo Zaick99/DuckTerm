@@ -171,6 +171,8 @@ impl Reach {
 #[derive(Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Team {
+    /// A cosa serve, detto da chi l'ha creato.
+    pub about: String,
     pub base: Profile,
     pub agents: Reach,
 }

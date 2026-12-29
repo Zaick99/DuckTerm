@@ -846,7 +846,7 @@ impl Group {
                     ui.colored_label(p.accent, tr("Tempo scaduto · esito incerto"));
                     duck::menu_button(ui, egui::Button::new(tr("Continua a osservare")), |ui| {
                         for m in run.machines.iter().filter(|m| matches!(m.state, State::Uncertain)) {
-                            if ui.button(&m.name).clicked() {
+                            if duck::item(ui, '\u{ea70}', &m.name, "").clicked() {
                                 resume = Some(m.tab);
                                 ui.close();
                             }
@@ -1021,9 +1021,7 @@ impl Group {
                     let (tone, tip) = state(m);
                     let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ui.spacing().interact_size.y), egui::Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, format!("{}, {tip}", m.name)));
-                    if resp.hovered() || resp.has_focus() {
-                        ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
-                    }
+                    ui.painter().rect_filled(r, duck::CONTROL, p.over.gamma_multiply(duck::hover(ui, &resp)));
                     duck::mark(ui, r.left_center() + egui::vec2(11.0, 0.0), 6.0, tone);
                     let say = ui.painter().text(r.right_center() - egui::vec2(30.0, 0.0), egui::Align2::RIGHT_CENTER, tip, font.clone(), p.label_2);
                     let c = if on { p.label } else { p.label_3 };
@@ -1056,14 +1054,14 @@ impl Group {
         if !unopened.is_empty() {
             let mut list = |ui: &mut Ui| {
                 for (n, name) in unopened.iter().enumerate() {
-                    if ui.button(name).clicked() {
+                    if duck::item(ui, '\u{eb50}', name, "").clicked() {
                         *out = Some(Ask::Reopen(n));
                         ui.close();
                     }
                 }
                 if unopened.len() > 1 {
                     ui.separator();
-                    if ui.button(tr("Tutte")).clicked() {
+                    if duck::item(ui, '\u{ebd2}', tr("Tutte"), "").clicked() {
                         *out = Some(Ask::Connect);
                         ui.close();
                     }
@@ -1071,7 +1069,7 @@ impl Group {
             };
             let l = format!("{} {}", tr("Riapri"), unopened.len());
             if narrow {
-                duck::fold(ui, &l, list);
+                duck::fold(ui, '\u{eb37}', &l, list);
             } else {
                 let b = egui::Button::new(RichText::new(format!("{l}     ")).size(11.5));
                 let r = duck::menu_button(ui, b, |ui| list(ui)).on_hover_text(tr("Le connessioni del gruppo senza una scheda"));
@@ -1172,7 +1170,7 @@ impl Group {
         if let Some(r) = self.runs.last() {
             let at = ui.interact(area.inner_rect, ui.scope_id().with("menu"), egui::Sense::hover());
             duck::context(&at, |ui| {
-                if ui.button(tr("Copia le risposte")).clicked() {
+                if duck::item(ui, '\u{ebcc}', tr("Copia le risposte"), "").clicked() {
                     ui.ctx().copy_text(if f == Filter::Compare && r.set.is_some() { set_text(r) } else { as_text(r) });
                 }
             });

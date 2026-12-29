@@ -539,13 +539,13 @@ impl App {
                 let first = matches!(goal, Some(Goal::Saved(x)) if *x == q.name);
                 let r = Tile { icon: &q.icon, sign: '\u{f0c1}', name: &q.inventory_label(), note: &place(&q), first }.show(ui, p, wide);
                 duck::context(&r, |ui| {
-                    if ui.button(tr("Apri")).clicked() {
+                    if duck::item(ui, '\u{eb2c}', tr("Apri"), "").clicked() {
                         *deed = Some(Deed::Open(q.clone()));
                     }
-                    if ui.button(tr("Modifica")).clicked() {
+                    if duck::item(ui, '\u{ea73}', tr("Modifica"), "").clicked() {
                         edit = Some(q.clone());
                     }
-                    if ui.button(tr("Elimina…")).clicked() {
+                    if duck::item_danger(ui, '\u{ea81}', tr("Elimina…"), "").clicked() {
                         self.dialog = Some(super::Dialog::Delete(q.name.clone()));
                     }
                 });

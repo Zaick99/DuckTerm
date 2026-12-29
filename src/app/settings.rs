@@ -489,8 +489,10 @@ impl App {
         // Esc chiude prima una tendina, un dialogo o la ricerca.
         let busy = self.dialog.is_some() || egui::Popup::is_any_open(ui.ctx()) || self.prefs.wide || !self.prefs.find.is_empty();
         let mut quit = !busy && ui.input(|i| i.key_pressed(Key::Escape));
-        // Mentre si dà un nome nuovo a un gruppo, Esc annulla solo quello.
-        quit &= !(quit && self.teams.calm());
+        // Dentro a un modulo o a un gruppo, Esc torna prima all'elenco.
+        if quit && self.up() {
+            quit = false;
+        }
         let from = motion::mark(ui);
         if duck::PHONE && small {
             self.phone_settings(ui, p, &mut act, &mut quit);
@@ -563,9 +565,30 @@ impl App {
         }
     }
 
+    /// Una pagina indietro nella sezione che si guarda; falso se si è già alla prima.
+    fn up(&mut self) -> bool {
+        match self.prefs.at {
+            CONNECT if self.form.open && !self.locked() => {
+                self.form.back();
+                true
+            }
+            GROUPS => self.teams.calm(),
+            _ => false,
+        }
+    }
+
+    pub(super) fn show_vault(&mut self) {
+        self.prefs.open(VAULT);
+    }
+
+    /// Dal gruppo appena creato si torna alla connessione che lo aspettava.
+    pub(super) fn group_made(&mut self, name: &str) {
+        self.form.p.group = name.into();
+        self.prefs.open(CONNECT);
+    }
+
     /// Una pagina alla volta: l'elenco, la sezione, il modulo. Indietro ne risale una.
     fn phone_settings(&mut self, ui: &mut Ui, p: &Palette, act: &mut Option<Do>, quit: &mut bool) {
-        let deep = self.prefs.at == CONNECT && self.form.open && !self.locked();
         let mut up = std::mem::take(quit);
         if self.prefs.inside {
             CentralPanel::default().frame(Frame::new().fill(p.bg_content)).show(ui, |ui| up |= self.section(ui, p, act));
@@ -580,8 +603,7 @@ impl App {
                 self.side(ui, p, false, act);
             });
         }
-        if up && deep {
-            self.form.open = false;
+        if up && self.prefs.inside && self.up() {
         } else if up && self.prefs.inside {
             self.prefs.inside = false;
             self.prefs.from = -1.0;
@@ -667,6 +689,9 @@ impl App {
         });
         if let Some((k, name)) = open {
             self.prefs.open(k);
+            if k == GROUPS {
+                self.teams = Default::default();
+            }
             if k == CONNECT {
                 self.grab = !duck::PHONE || self.locked();
                 self.form.open = name.is_some();
@@ -1139,7 +1164,7 @@ impl App {
             p,
             default_shell: &self.set.shell,
             profiles: &all,
-            icons: self.group_icons().clone(),
+            icons: self.groups().into_iter().map(|g| (g.clone(), self.group_icon(&g))).collect(),
             teams: if let Safe::Open(v) = &self.safe { v.data.teams.clone() } else { Default::default() },
             safe: &self.safe,
             unlock_error: &self.unlock_error,
@@ -1163,6 +1188,12 @@ impl App {
             Some(Want::OpenGroup(g)) => self.act(&ctx, Deed::Gather(g)),
             Some(Want::Icon) => self.dialog = Some(Dialog::Icon { of: Whose::Form, filter: String::new(), focus: true }),
             Some(Want::GroupIcon(g)) => self.dialog = Some(Dialog::Icon { of: Whose::Group(g), filter: String::new(), focus: true }),
+            // Un gruppo si ricorda nella cassaforte: se manca, prima quella.
+            Some(Want::NewGroup) if matches!(self.safe, Safe::None) => self.dialog = Some(Dialog::Create { a: String::new(), b: String::new(), then: None, focus: true }),
+            Some(Want::NewGroup) => {
+                self.prefs.open(GROUPS);
+                self.teams.begin(true);
+            }
             Some(Want::Drag(n)) => self.start_drag(Thing::Saved(n), None, p, &ctx),
             Some(Want::Test(q, key)) => {
                 // Se c'è da guardare un'impronta la si vede accanto ai suoi dati.

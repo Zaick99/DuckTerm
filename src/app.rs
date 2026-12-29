@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Button, CentralPanel, Context, Event, Frame, Id, Key, Layout, Margin, Modifiers, Panel, RichText, ScrollArea,
+    self, Align, CentralPanel, Context, Event, Frame, Id, Key, Layout, Margin, Modifiers, Panel, RichText, ScrollArea,
     Sense, ThemePreference, Ui, ViewportCommand, vec2,
 };
 use tokio::sync::oneshot;
@@ -88,7 +88,7 @@ mod pack;
 mod panes;
 #[cfg(windows)]
 pub(crate) use panes::cross;
-mod pics;
+pub(crate) mod pics;
 mod settings;
 mod start;
 mod teams;
@@ -286,6 +286,8 @@ pub enum Want {
     /// Scegliere l'icona della connessione che si sta scrivendo.
     Icon,
     GroupIcon(String),
+    /// Creare un gruppo, e tornare al modulo con quello scelto.
+    NewGroup,
     /// Provarla, e sotto quale nome tenere l'esito.
     Test(Profile, String),
     TestAll,
@@ -1492,22 +1494,21 @@ impl App {
         let mut out = None;
         let (live, off) = self.group_state(g);
         let new = self.unopened(g).len();
-        if off + new > 0 && ui.button(format!("{} ({})", if off > 0 { tr("Ricollega") } else { tr("Apri") }, off + new)).clicked() {
+        if off + new > 0 && duck::item(ui, '\u{eb2d}', &format!("{} ({})", if off > 0 { tr("Ricollega") } else { tr("Apri") }, off + new), "").clicked() {
             out = Some(Deed::Gather(g.into()));
         }
-        if live > 0 && ui.button(tf!("Disconnetti ({})", live)).clicked() {
+        if live > 0 && duck::item(ui, '\u{ead0}', &tf!("Disconnetti ({})", live), "").clicked() {
             out = Some(Deed::Disconnect(g.into()));
         }
-        if ui.button(tr("Shell comune")).clicked() {
+        if duck::item(ui, '\u{ea85}', tr("Shell comune"), "").clicked() {
             out = Some(Deed::Common(g.into()));
         }
         let others: Vec<Profile> = self.profiles().into_iter().filter(|p| p.group != g && !p.off && !self.holds(g, p)).collect();
         if !others.is_empty() {
-            duck::fold(ui, tr("Aggiungi solo per ora"), |ui| {
+            duck::fold(ui, '\u{ea60}', tr("Aggiungi solo per ora"), |ui| {
                 ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
                     for p in others {
-                        let b = Button::new(&p.name).shortcut_text(panes::cut(&p.group, 12));
-                        if ui.add(b).clicked() {
+                        if duck::item(ui, '\u{eb50}', &p.name, &panes::cut(&p.group, 12)).clicked() {
                             out = Some(Deed::Lend(g.into(), p));
                         }
                     }
@@ -1523,50 +1524,58 @@ impl App {
         let mut out = None;
         if t.s.shared.status() == Status::Open && !t.s.shared.exit.active()
             && matches!(t.s.profile.kind, Kind::Local | Kind::Ssh | Kind::Telnet)
-            && ui.button(tr("Stoppa")).on_hover_text(tr("Invia Ctrl+C, attende il prompt per lo script e disconnette.")).clicked()
+            && duck::item(ui, '\u{ea72}', tr("Stoppa"), "").on_hover_text(tr("Invia Ctrl+C, attende il prompt per lo script e disconnette.")).clicked()
         {
             out = Some(Deed::Stop(tab.id));
             ui.close();
         }
-        if matches!(t.s.shared.status(), Status::Closed(_)) && ui.button(tr("Ricollega")).clicked() {
+        if matches!(t.s.shared.status(), Status::Closed(_)) && duck::item(ui, '\u{eb37}', tr("Ricollega"), "").clicked() {
             out = Some(Deed::Again(tab.id));
         }
-        if !duck::PHONE && (t.s.profile.kind == Kind::Local || t.s.shared.remote().is_some() || t.files.open) && ui.button(if t.files.open { tr("Chiudi i file") } else { tr("File") }).clicked() {
+        if !duck::PHONE && (t.s.profile.kind == Kind::Local || t.s.shared.remote().is_some() || t.files.open) && duck::item(ui, '\u{ea83}', if t.files.open { tr("Chiudi i file") } else { tr("File") }, "").clicked() {
             out = Some(Deed::Files(tab.id));
             ui.close();
         }
-        if (t.s.shared.tunnels().is_some() || t.links.open) && ui.button(if t.links.open { tr("Chiudi i tunnel") } else { tr("Tunnel") }).clicked() {
+        if (t.s.shared.tunnels().is_some() || t.links.open) && duck::item(ui, '\u{eb15}', if t.links.open { tr("Chiudi i tunnel") } else { tr("Tunnel") }, "").clicked() {
             out = Some(Deed::Tunnels(tab.id));
             ui.close();
         }
         if t.s.shared.token().is_some() {
             let blocked = crate::agents::blocked(&t.s.shared);
-            if ui.button(if blocked { tr("Sblocca l'agente") } else { tr("Blocca l'agente") }).clicked() {
+            if duck::item(ui, if blocked { '\u{f167a}' } else { '\u{f00ad}' }, if blocked { tr("Sblocca l'agente") } else { tr("Blocca l'agente") }, "").clicked() {
                 crate::agents::block(&t.s.shared, !blocked);
                 ui.close();
             }
         }
-        if crate::agents::active(&t.s.shared).is_some() && ui.button(tr("Togli il permesso all'agente")).clicked() {
+        if crate::agents::active(&t.s.shared).is_some() && duck::item(ui, '\u{ea75}', tr("Togli il permesso all'agente"), "").clicked() {
             out = Some(Deed::Revoke(tab.id));
             ui.close();
         }
-        if !t.private && !cfg!(handheld) && ui.button(if t.s.shared.recording().is_some() { tr("Smetti di registrare") } else { tr("Registra in un file") }).clicked() {
+        if !t.private && !cfg!(handheld) && duck::item(ui, if t.s.shared.recording().is_some() { '\u{eba5}' } else { '\u{eba7}' }, if t.s.shared.recording().is_some() { tr("Smetti di registrare") } else { tr("Registra in un file") }, "").clicked() {
             out = Some(Deed::Record(tab.id));
             ui.close();
         }
         let q = &t.s.profile;
-        if !self.locked() && ui.button(tr("Salva la connessione…")).clicked() {
+        if !self.locked() && duck::item(ui, '\u{eb4b}', tr("Salva la connessione…"), "").clicked() {
             out = Some(Deed::Keep(q.clone()));
             ui.close();
         }
-        duck::fold(ui, tr("Modifica"), |ui| {
-            for (e, name, keys) in Edit::list() {
-                if ui.add(Button::new(name).shortcut_text(keys)).clicked() {
-                    out = Some(Deed::Edit(tab.id, e));
-                }
-            }
-        });
         out
+    }
+
+    /// In cima al menu di una sessione: copiare, incollare e il resto, a riquadri.
+    fn edit_bar(ui: &mut Ui, tab: &Tab) -> Option<Deed> {
+        let Page::Term(t) = &tab.page else { return None };
+        let chosen = t.s.screen.lock().selection.as_ref().is_some_and(|s| !s.is_empty());
+        let open = t.s.shared.status() == Status::Open;
+        let all = Edit::list();
+        let icons = ['\u{ebcc}', '\u{eac0}', '\u{f0486}', '\u{ea6d}', '\u{eabf}'];
+        let short = [tr("Copia"), tr("Incolla"), tr("Tutto"), tr("Cerca"), tr("Svuota")];
+        let cells: Vec<duck::Quick> = (0..all.len()).map(|i| {
+            let on = match all[i].0 { Edit::Copy => chosen, Edit::Paste => open, _ => true };
+            (icons[i], short[i], all[i].2.as_str(), on)
+        }).collect();
+        duck::quick(ui, &cells).map(|i| Deed::Edit(tab.id, all[i].0))
     }
 
     /// Al più un suono per volta, il più importante. Scrivere nel terminale resta muto.
@@ -1615,33 +1624,39 @@ impl App {
             Page::Start => false,
         });
         let (c, button) = settings::bar_button(ui, p, private, tr("Sessione privata"));
-        Privacy::of(private, self.set.private_new).paint(ui, p, c);
+        let state = Privacy::of(private, self.set.private_new);
+        state.paint(ui, p, c);
         egui::Popup::menu(&button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             duck::menu_padding(ui);
             let screen = ui.ctx().content_rect().size();
-            ui.set_width((screen.x - 42.0).clamp(180.0, 310.0));
+            ui.set_width((screen.x - 42.0).clamp(180.0, 340.0));
             let height = (screen.y - 72.0).max(100.0);
             egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).show(ui, |ui| {
-                ui.spacing_mut().item_spacing = vec2(7.0, 7.0);
-                let toggle = |ui: &mut Ui, name: &str, value: &mut bool| {
-                    ui.horizontal(|ui| {
-                        let click = duck::switch(ui, p, *value, 17.0, name).clicked();
-                        if ui.add(egui::Label::new(name).sense(Sense::click())).clicked() || click {
-                            *value = !*value;
-                            return true;
-                        }
-                        false
-                    }).inner
+                ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                // Di cosa si parla, e com'è la sessione che si ha davanti.
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::hover());
+                let tile = egui::Rect::from_center_size(r.left_center() + vec2(28.0, 0.0), vec2(40.0, 40.0));
+                let glow = ui.ctx().animate_bool_with_time(button.id.with("privata"), private, 0.3);
+                ui.painter().rect_filled(tile, 10, p.over.lerp_to_gamma(p.accent, glow));
+                ui.painter().text(tile.center(), egui::Align2::CENTER_CENTER, '\u{f05f9}', duck::glyph(22.0), p.label.lerp_to_gamma(p.on_accent, glow));
+                let now = match state {
+                    Privacy::On => tr("Sessione attiva privata"),
+                    Privacy::Next => tr("Private solo le prossime sessioni"),
+                    Privacy::Off => tr("Testo e cronologia si ricordano"),
                 };
-                ui.label(RichText::new(tr("Sessione privata")).font(duck::display(16.0)).color(if private { p.accent_text } else { p.label }));
-                if toggle(ui, tr("Nuove sessioni private"), &mut self.set.private_new) {
+                ui.painter().text(tile.right_center() + vec2(12.0, -9.0), egui::Align2::LEFT_CENTER, tr("Sessione privata"), duck::display(14.0), p.label);
+                let tone = if state == Privacy::Off { p.label_2 } else { p.accent_text };
+                let g = duck::line(ui, now, 11.5, tone, r.right() - tile.right() - 18.0);
+                ui.painter().galley(tile.right_center() + vec2(12.0, 10.0 - g.size().y / 2.0), g, tone);
+
+                duck::menu_title(ui, tr("Le prossime sessioni"));
+                let mut next = usize::from(self.set.private_new);
+                if duck::choose(ui, p, "prossime", &[('\u{ea82}', tr("Normali")), ('\u{f05f9}', tr("Private"))], &mut next) {
+                    self.set.private_new = next == 1;
                     self.save_settings();
                 }
-                if private {
-                    ui.label(RichText::new(tr("Sessione attiva privata")).color(p.accent_text));
-                }
                 if !private && !matches!(self.tabs.get(self.active).map(|t| &t.page), None | Some(Page::Start))
-                    && ui.button(tr("Rendi privata la sessione attiva")).clicked()
+                    && duck::item(ui, '\u{eb53}', tr("Rendi privata la sessione attiva"), "").clicked()
                 {
                     match &mut self.tabs[self.active].page {
                         Page::Term(t) => Self::make_private(t),
@@ -1653,16 +1668,16 @@ impl App {
                     }
                     ui.close();
                 }
-                duck::caption(ui, p, privacy_notice());
+                Frame::new().inner_margin(Margin::symmetric(10, 0)).show(ui, |ui| ui.vertical(|ui| duck::caption(ui, p, privacy_notice())));
                 ui.separator();
-                ui.label(RichText::new(tr("Fonti dei suggerimenti")).font(duck::display(13.0)));
+                duck::menu_title(ui, tr("Fonti dei suggerimenti"));
                 let before = self.hist.sources;
-                ui.horizontal_wrapped(|ui| {
-                    for (value, label) in [(Scope::Host, tr("Solo host")), (Scope::Group, tr("Gruppo")), (Scope::Global, tr("Globale"))] {
-                        ui.selectable_value(&mut self.hist.sources.scope, value, label);
-                    }
-                });
-                if toggle(ui, tr("Cronologia delle shell locali"), &mut self.hist.sources.local) {
+                let scopes = [Scope::Host, Scope::Group, Scope::Global];
+                let mut at = scopes.iter().position(|x| *x == before.scope).unwrap_or(0);
+                duck::choose(ui, p, "fonti", &[('\u{eb50}', tr("Solo host")), ('\u{ebd2}', tr("Gruppo")), ('\u{eb01}', tr("Globale"))], &mut at);
+                self.hist.sources.scope = scopes[at];
+                if duck::item_switch(ui, p, '\u{ea85}', tr("Cronologia delle shell locali"), self.hist.sources.local).clicked() {
+                    self.hist.sources.local = !self.hist.sources.local;
                     self.hist.read_shells();
                 }
                 if before != self.hist.sources {
@@ -1670,7 +1685,7 @@ impl App {
                 }
                 ui.separator();
                 let available = matches!(self.safe, Safe::Open(_) | Safe::Locked);
-                if ui.add_enabled(available, Button::new(tr("Blocca DuckTerm"))).clicked() {
+                if ui.add_enabled_ui(available, |ui| duck::item(ui, '\u{ea75}', tr("Blocca DuckTerm"), "")).inner.clicked() {
                     ui.close();
                     self.lock();
                     self.screen_locked = true;
@@ -1683,7 +1698,7 @@ impl App {
                     ui.ctx().send_viewport_cmd(ViewportCommand::Title(self.title.clone()));
                     ui.ctx().request_repaint();
                 }
-                duck::caption(ui, p, tr("Richiede la cassaforte. Le sessioni restano attive."));
+                Frame::new().inner_margin(Margin { left: 10, right: 10, top: 0, bottom: 6 }).show(ui, |ui| ui.vertical(|ui| duck::caption(ui, p, tr("Richiede la cassaforte. Le sessioni restano attive."))));
             });
         });
     }
@@ -1832,31 +1847,38 @@ impl App {
                     ui.label(Self::about(x));
                 });
                 duck::context(&resp, |ui| {
+                    deed = Self::edit_bar(ui, t).or(deed.take());
                     if let Some(g) = &face.group {
                         deed = self.group_menu(ui, g).or(deed.take());
-                        if ui.button(tr("Icona del gruppo…")).clicked() {
+                        if duck::item(ui, '\u{eb2a}', tr("Icona del gruppo…"), "").clicked() {
                             badge = Some(g.clone());
                         }
                         ui.separator();
                     }
                     deed = self.session_menu(ui, t).or(deed.take());
-                    duck::fold(ui, tr("Gruppo"), |ui| {
-                        if duck::option(ui, x.group.is_empty(), tr("Nessuno")).clicked() {
+                    duck::fold(ui, '\u{ebd2}', tr("Gruppo"), |ui| {
+                        if duck::option_with(ui, x.group.is_empty(), tr("Nessuno"), Some(&duck::sign('\u{f00ad}'))).clicked() {
                             set = Some((t.id, String::new()));
                         }
                         for g in &groups {
-                            if duck::option(ui, x.group == *g, g).clicked() {
+                            let icon = self.group_icon(g);
+                            let lead = |ui: &Ui, r: egui::Rect| {
+                                if !glyphs::paint(ui, &icon, r) {
+                                    duck::sign('\u{ebd2}')(ui, r);
+                                }
+                            };
+                            if duck::option_with(ui, x.group == *g, g, Some(&lead)).clicked() {
                                 set = Some((t.id, g.clone()));
                             }
                         }
-                        if ui.button(tr("Nuovo…")).clicked() {
+                        if duck::item(ui, '\u{ea60}', tr("Nuovo…"), "").clicked() {
                             fresh = Some(t.id);
                         }
                     });
-                    if ui.button(tr("Icona…")).clicked() {
+                    if duck::item(ui, '\u{eb2a}', tr("Icona…"), "").clicked() {
                         icon = Some(t.id);
                     }
-                    if ui.button(tr("Chiudi")).clicked() {
+                    if duck::item_danger(ui, '\u{ea76}', tr("Chiudi"), "").clicked() {
                         close = Some(w);
                     }
                 });
@@ -1867,10 +1889,10 @@ impl App {
                 };
                 duck::context(&resp, |ui| {
                     deed = self.group_menu(ui, g).or(deed.take());
-                    if ui.button(tr("Icona del gruppo…")).clicked() {
+                    if duck::item(ui, '\u{eb2a}', tr("Icona del gruppo…"), "").clicked() {
                         badge = Some(g.clone());
                     }
-                    if ui.button(tr("Chiudi")).clicked() {
+                    if duck::item_danger(ui, '\u{ea76}', tr("Chiudi"), "").clicked() {
                         close = Some(w);
                     }
                 });
@@ -2105,12 +2127,7 @@ impl App {
         {
             let mut action = None;
             let open = duck::menu_at(ui.ctx(), Id::unique(("session-menu", id)), ui.layer_id(), pos, |ui| {
-                for (e, name, keys) in Edit::list().into_iter().take(2) {
-                    if ui.add(Button::new(name).shortcut_text(keys)).clicked() {
-                        action = Some(Deed::Edit(id, e));
-                    }
-                }
-                ui.separator();
+                action = Self::edit_bar(ui, &self.tabs[i]);
                 action = self.session_menu(ui, &self.tabs[i]).or(action.take());
             });
             if (!open || action.is_some()) && let Page::Term(term) = &mut self.tabs[i].page {
@@ -2387,7 +2404,7 @@ impl App {
                         }),
                         Whose::Form => Some(self.form.p.icon.clone()),
                     };
-                    let mut pick = glyphs::pick(ui, p, filter, &now.unwrap_or_default());
+                    let mut pick = glyphs::pick(ui, p, filter, &now.unwrap_or_default(), 340.0);
                     ui.horizontal(|ui| {
                         if duck::soft(ui, if matches!(of, Whose::Group(_)) { tr("Automatica") } else { tr("Nessuna icona") }).clicked() {
                             pick = Some("");

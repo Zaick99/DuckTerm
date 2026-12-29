@@ -32,7 +32,7 @@ window and back. The empty part of the bar moves the window. On a phone, sliding
 
 ## Startup scripts for saved local terminals
 
-Open **Settings → Connections → Local**, choose an interactive shell and optionally a starting folder.
+Open **Settings → Connections → New connection → Local**, choose an interactive shell and optionally a starting folder.
 Enable **Startup script**, enter one complete command per line, give the profile a name and **Save** it.
 Open that profile to run the commands in the same shell, for example:
 
@@ -183,8 +183,8 @@ has it, `find / -name app.conf` with the servers that have the file.
 - **Disconnect** closes the sessions and keeps the tabs; **Reconnect** brings all of them back
   with one click. They are new sessions: what was running in the old ones is gone.
 
-**The group has its own page**, in **Settings › Groups**: add and remove connections, rename it, change its icon, delete it (the
-connections stay). There you also write the **settings of the group** — user, key, proxy, login script, algorithms, tunnels —
+**New group**, in **Settings › Groups**, asks for a name, a description and an icon. **Each group has its own page** there: add and
+remove connections, change its name, description and icon, delete it (the connections stay). There you also write the **settings of the group** — user, key, proxy, login script, algorithms, tunnels —
 which apply to all its connections wherever they have no choice of their own. A connection that has to do without them turns off
 **Use the settings of the group**.
 
@@ -273,7 +273,9 @@ an app left in the background: its connections drop and are opened again when yo
 shells of this computer, the groups, the saved connections. If the vault is locked it asks for the password there, and
 the local shells work all the same.
 
-Connections are added in **Settings › Connections**. **Test** signs in with the data in the form, says how it went and
+**Settings › Connections** opens on the list, two to a row and split by group: click one to change it, ▶ to open it, right-click for
+the rest. **New connection** asks for the type, then the details. From there **Start now** opens the window and saves nothing, while
+**Save and start…** asks for a name, an icon and one of your groups first. **Test** signs in with the data in the form, says how it went and
 closes, without running anything; **Test all** does it for the whole list.
 
 **745 icons** of systems, network brands, NAS, game servers, media tools, AI tools and applications tell tabs apart at a glance: **Icon** in
@@ -281,8 +283,7 @@ the form, or a right click on the tab; groups have
 their own, in the right click on their tab. **Import from other programs**, in **Settings › Vault**, brings in
 the connections of OpenSSH, PuTTY and Tabby you already have; passwords stay where they are.
 
-Any saved connection is also a template: **Copy** fills a new one with its data, and the **+** at the
-bottom of the list starts from an empty form.
+Any saved connection is also a template: **Copy** fills a new one with its data.
 
 **More options** has five pages:
 

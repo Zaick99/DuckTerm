@@ -1314,47 +1314,12 @@ Importar
 {} (Kopie {})
 {} (cópia {})
 
-Modulo nuovo
-New form
-Formulario nuevo
-Nouveau formulaire
-Neues Formular
-Formulário novo
-
-Una connessione nuova, dal modulo vuoto
-A new connection, from the empty form
-Una conexión nueva, desde el formulario vacío
-Une nouvelle connexion, depuis le formulaire vide
-Eine neue Verbindung mit leerem Formular
-Uma conexão nova, do formulário vazio
-
-Ancora nessuna. Compila i campi e premi Salva: la cassaforte cifrata si crea al primo salvataggio.
-None yet. Fill in the fields and press Save: the encrypted vault is created the first time.
-Aún ninguna. Rellena los campos y pulsa Guardar: la bóveda cifrada se crea la primera vez.
-Aucune pour l'instant. Remplissez les champs et cliquez sur Enregistrer : le coffre chiffré est créé la première fois.
-Noch keine. Fülle die Felder aus und klicke auf Speichern: Der verschlüsselte Tresor entsteht beim ersten Mal.
-Nenhuma ainda. Preencha os campos e clique em Salvar: o cofre criptografado é criado na primeira vez.
-
 Apro la cassaforte…
 Opening the vault…
 Abriendo la bóveda…
 Ouverture du coffre…
 Tresor wird geöffnet…
 Abrindo o cofre…
-
-La cassaforte è vuota.
-The vault is empty.
-La bóveda está vacía.
-Le coffre est vide.
-Der Tresor ist leer.
-O cofre está vazio.
-
-Filtra
-Filter
-Filtrar
-Filtrer
-Filtern
-Filtrar
 
 Senza gruppo
 No group
@@ -1517,40 +1482,12 @@ facultatif
 optional
 opcional
 
-per comandarle insieme
-to command them together
-para mandarlas juntas
-pour les commander ensemble
-für gemeinsame Befehle
-para comandá-las juntas
-
 Copia di «{}», non ancora salvata: cambia quello che serve e premi Salva.
 Copy of “{}”, not saved yet: change what you need and press Save.
 Copia de «{}», aún sin guardar: cambia lo que haga falta y pulsa Guardar.
 Copie de « {} », pas encore enregistrée : modifiez ce qu'il faut et cliquez sur Enregistrer.
 Kopie von „{}“, noch nicht gespeichert: Ändere das Nötige und klicke auf Speichern.
 Cópia de “{}”, ainda não salva: mude o que precisar e clique em Salvar.
-
-Salva la connessione
-Save the connection
-Guardar la conexión
-Enregistrer la connexion
-Verbindung speichern
-Salvar a conexão
-
-Salva la connessione con le credenziali
-Save the connection with its credentials
-Guardar la conexión con las credenciales
-Enregistrer la connexion avec les identifiants
-Verbindung mit Zugangsdaten speichern
-Salvar a conexão com as credenciais
-
-Aprendola resta nella cassaforte cifrata: la prossima volta basta un clic.
-Opening it, it stays in the encrypted vault: next time one click is enough.
-Al abrirla queda en la bóveda cifrada: la próxima vez basta un clic.
-À l'ouverture, elle reste dans le coffre chiffré : la prochaine fois, un clic suffit.
-Beim Öffnen bleibt sie im verschlüsselten Tresor: Nächstes Mal genügt ein Klick.
-Ao abrir, fica no cofre criptografado: da próxima vez basta um clique.
 
 Salva
 Save
@@ -3092,13 +3029,6 @@ Aucune connexion OpenSSH, PuTTY ou Tabby trouvée sur cet ordinateur.
 Keine Verbindungen von OpenSSH, PuTTY oder Tabby auf diesem Computer gefunden.
 Nenhuma conexão do OpenSSH, PuTTY ou Tabby encontrada neste computador.
 
-Nuova cartella
-New folder
-Nueva carpeta
-Nouveau dossier
-Neuer Ordner
-Nova pasta
-
 Presta l'agente SSH al server
 Lend the SSH agent to the server
 Prestar el agente SSH al servidor
@@ -3140,13 +3070,6 @@ Actualizar
 Actualiser
 Neu laden
 Atualizar
-
-Rinomina…
-Rename…
-Renombrar…
-Renommer…
-Umbenennen…
-Renomear…
 
 Riprova ora
 Try now
@@ -4036,13 +3959,6 @@ Conexión SSH
 Connexion SSH
 SSH-Verbindung
 Conexão SSH
-
-Salvata nella cassaforte
-Saved in the vault
-Guardada en la bóveda
-Enregistrée dans le coffre
-Im Tresor gespeichert
-Salva no cofre
 
 Salva la connessione…
 Save the connection…
@@ -5255,13 +5171,6 @@ Préparer la récupération
 Wiederherstellung vorbereiten
 Preparar recuperação
 
-Nuove sessioni private
-Private by default for new sessions
-Nuevas sesiones privadas
-Nouvelles sessions privées
-Neue Sitzungen privat starten
-Novas sessões privadas
-
 Sessione attiva privata
 Active session is private
 La sesión activa es privada
@@ -6410,13 +6319,6 @@ Couper
 Ausschneiden
 Recortar
 
-Rinomina insieme…
-Rename together…
-Renombrar juntos…
-Renommer ensemble…
-Gemeinsam umbenennen…
-Renomear juntos…
-
 Canc
 Del
 Supr
@@ -6612,13 +6514,6 @@ Deshacer
 Restituer
 Rückgängig
 Desfazer
-
-Nuovo file
-New file
-Nuevo archivo
-Nouveau fichier
-Neue Datei
-Novo arquivo
 
 Nome del file
 File name
@@ -6816,33 +6711,12 @@ Saisissez un chemin ou une commande.
 Gib einen Pfad oder Befehl ein.
 Introduza um caminho ou um comando.
 
-Tipo di connessione
-Connection type
-Tipo de conexión
-Type de connexion
-Verbindungstyp
-Tipo de ligação
-
 Dettagli della connessione
 Connection details
 Detalles de la conexión
 Détails de la connexion
 Verbindungsdetails
 Detalhes da ligação
-
-Riepilogo
-Review
-Resumen
-Récapitulatif
-Übersicht
-Resumo
-
-Salva e apri
-Save and open
-Guardar y abrir
-Enregistrer et ouvrir
-Speichern und öffnen
-Guardar e abrir
 
 La sessione resta aperta.
 The session stays open.
@@ -6878,3 +6752,318 @@ Envía Ctrl+C al cerrar. Omite el script si no reconoce un nuevo prompt. Solo en
 Envoie Ctrl+C à la fermeture. Ignore le script sans nouvelle invite reconnue. Uniquement dans des shells fiables, sans secrets.
 Sendet beim Schließen Strg+C. Ohne neue erkannte Eingabeaufforderung wird das Skript übersprungen. Nur für vertrauenswürdige Shells, ohne Geheimnisse.
 Envia Ctrl+C ao fechar. Ignora o script se não reconhecer um novo prompt. Use apenas em shells confiáveis, sem segredos.
+
+1 gruppo
+1 group
+1 grupo
+1 groupe
+1 Gruppe
+1 grupo
+
+{} gruppi
+{} groups
+{} grupos
+{} groupes
+{} Gruppen
+{} grupos
+
+A cosa serve
+What it is for
+Para qué sirve
+À quoi il sert
+Wofür sie da ist
+Para que serve
+
+Ancora nessun gruppo
+No groups yet
+Aún no hay grupos
+Pas encore de groupe
+Noch keine Gruppe
+Ainda não há grupos
+
+Ancora nessuna connessione
+No connections yet
+Aún no hay conexiones
+Pas encore de connexion
+Noch keine Verbindung
+Ainda não há conexões
+
+Apre la finestra senza salvare la connessione
+Opens the window without saving the connection
+Abre la ventana sin guardar la conexión
+Ouvre la fenêtre sans enregistrer la connexion
+Öffnet das Fenster, ohne die Verbindung zu speichern
+Abre a janela sem salvar a conexão
+
+Avanzate
+Advanced
+Avanzado
+Avancé
+Erweitert
+Avançado
+
+Avvia subito
+Start now
+Iniciar ahora
+Démarrer maintenant
+Jetzt starten
+Iniciar agora
+
+Cartella
+Folder
+Carpeta
+Dossier
+Ordner
+Pasta
+
+Cerca per nome, host o tag
+Search by name, host or tag
+Buscar por nombre, host o etiqueta
+Chercher par nom, hôte ou tag
+Nach Name, Host oder Tag suchen
+Buscar por nome, host ou tag
+
+Che cosa vuoi collegare?
+What do you want to connect to?
+¿A qué quieres conectarte?
+À quoi voulez-vous vous connecter ?
+Womit möchtest du dich verbinden?
+A que você quer se conectar?
+
+Collegamento
+Connection
+Conexión
+Connexion
+Verbindung
+Conexão
+
+Come si chiama
+What it is called
+Cómo se llama
+Comment il s'appelle
+Wie sie heißt
+Como se chama
+
+Crea gruppo
+Create group
+Crear grupo
+Créer le groupe
+Gruppe erstellen
+Criar grupo
+
+Dai un nome e salvala
+Name it and save it
+Ponle un nombre y guárdala
+Nommez-la et enregistrez-la
+Benennen und speichern
+Dê um nome e salve
+
+Descrizione (facoltativa)
+Description (optional)
+Descripción (opcional)
+Description (facultative)
+Beschreibung (optional)
+Descrição (opcional)
+
+Dettagli
+Details
+Detalles
+Détails
+Details
+Detalhes
+
+Gli switch del secondo piano
+The switches on the second floor
+Los switches de la segunda planta
+Les switchs du deuxième étage
+Die Switches im zweiten Stock
+Os switches do segundo andar
+
+Il tuo gruppo
+Your group
+Tu grupo
+Votre groupe
+Deine Gruppe
+Seu grupo
+
+La cassaforte cifrata si crea al primo salvataggio.
+The encrypted vault is created the first time you save.
+La caja fuerte cifrada se crea al guardar por primera vez.
+Le coffre chiffré est créé au premier enregistrement.
+Der verschlüsselte Tresor wird beim ersten Speichern angelegt.
+O cofre cifrado é criado no primeiro salvamento.
+
+La porta console, via USB o COM
+The console port, over USB or COM
+El puerto de consola, por USB o COM
+Le port console, en USB ou COM
+Der Konsolenport, über USB oder COM
+A porta de console, via USB ou COM
+
+Le prossime sessioni
+New sessions
+Las próximas sesiones
+Les prochaines sessions
+Neue Sitzungen
+As próximas sessões
+
+Metti insieme le macchine che comandi insieme: si aprono con un clic e ricevono gli stessi comandi.
+Put together the machines you run together: they open with one click and receive the same commands.
+Reúne las máquinas que manejas juntas: se abren con un clic y reciben los mismos comandos.
+Rassemblez les machines que vous commandez ensemble : elles s'ouvrent d'un clic et reçoivent les mêmes commandes.
+Fasse Rechner zusammen, die du gemeinsam steuerst: Sie öffnen sich mit einem Klick und erhalten dieselben Befehle.
+Reúna as máquinas que você comanda juntas: elas abrem com um clique e recebem os mesmos comandos.
+
+Nessun gruppo
+No group
+Ningún grupo
+Aucun groupe
+Keine Gruppe
+Nenhum grupo
+
+Nome e descrizione
+Name and description
+Nombre y descripción
+Nom et description
+Name und Beschreibung
+Nome e descrição
+
+Nome e gruppo
+Name and group
+Nombre y grupo
+Nom et groupe
+Name und Gruppe
+Nome e grupo
+
+Normali
+Normal
+Normales
+Normales
+Normal
+Normais
+
+Nuovo gruppo…
+New group…
+Nuevo grupo…
+Nouveau groupe…
+Neue Gruppe…
+Novo grupo…
+
+Prima scegli nome e gruppo, poi si apre
+Choose a name and group first, then it opens
+Primero eliges nombre y grupo, luego se abre
+Choisissez d'abord le nom et le groupe, puis elle s'ouvre
+Erst Name und Gruppe wählen, dann öffnet sie sich
+Primeiro escolha nome e grupo, depois ela abre
+
+Private
+Private
+Privadas
+Privées
+Privat
+Privadas
+
+Private solo le prossime sessioni
+Only new sessions are private
+Solo las próximas sesiones son privadas
+Seules les prochaines sessions sont privées
+Nur neue Sitzungen sind privat
+Só as próximas sessões são privadas
+
+Salva e avvia
+Save and start
+Guardar e iniciar
+Enregistrer et démarrer
+Speichern und starten
+Salvar e iniciar
+
+Salva e avvia…
+Save and start…
+Guardar e iniciar…
+Enregistrer et démarrer…
+Speichern und starten…
+Salvar e iniciar…
+
+Scegli l'icona
+Choose the icon
+Elige el icono
+Choisissez l'icône
+Symbol wählen
+Escolha o ícone
+
+Scrivi un nome.
+Enter a name.
+Escribe un nombre.
+Saisissez un nom.
+Gib einen Namen ein.
+Digite um nome.
+
+Senza nome
+Unnamed
+Sin nombre
+Sans nom
+Ohne Namen
+Sem nome
+
+Server Linux e apparati, su un canale cifrato
+Linux servers and network gear, over an encrypted channel
+Servidores Linux y equipos, por un canal cifrado
+Serveurs Linux et équipements, par un canal chiffré
+Linux-Server und Geräte, über einen verschlüsselten Kanal
+Servidores Linux e equipamentos, por um canal cifrado
+
+Server, apparati di rete, porte seriali: una volta salvati si aprono con un clic.
+Servers, network gear, serial ports: once saved, they open with one click.
+Servidores, equipos de red, puertos serie: una vez guardados se abren con un clic.
+Serveurs, équipements réseau, ports série : une fois enregistrés, ils s'ouvrent d'un clic.
+Server, Netzwerkgeräte, serielle Ports: Einmal gespeichert, öffnen sie sich mit einem Klick.
+Servidores, equipamentos de rede, portas seriais: depois de salvos, abrem com um clique.
+
+Svuota
+Clear
+Vaciar
+Vider
+Leeren
+Limpar
+
+Switch e router di una volta, senza cifratura
+Older switches and routers, without encryption
+Switches y routers antiguos, sin cifrado
+Anciens switchs et routeurs, sans chiffrement
+Ältere Switches und Router, unverschlüsselt
+Switches e roteadores antigos, sem cifragem
+
+Testo e cronologia si ricordano
+Text and history are remembered
+Se recuerdan el texto y el historial
+Le texte et l'historique sont conservés
+Text und Verlauf werden gespeichert
+Texto e histórico são lembrados
+
+Tipo
+Type
+Tipo
+Type
+Typ
+Tipo
+
+Tutto
+All
+Todo
+Tout
+Alles
+Tudo
+
+Una porta TCP qualsiasi, così com'è
+Any TCP port, as it is
+Cualquier puerto TCP, tal cual
+N'importe quel port TCP, tel quel
+Ein beliebiger TCP-Port, unverändert
+Qualquer porta TCP, como ela é
+
+Una shell su questo computer
+A shell on this computer
+Una shell en este ordenador
+Un shell sur cet ordinateur
+Eine Shell auf diesem Computer
+Um shell neste computador

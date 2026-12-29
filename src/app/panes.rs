@@ -809,12 +809,13 @@ impl App {
             big = resp.double_clicked();
             // Tutto il resto sta nel tasto destro.
             duck::context(&resp, |ui| {
+                deed = Self::edit_bar(ui, &self.tabs[i]);
                 let full = self.wins[w].big == Some(id);
-                if ui.button(if full { tr("Torna ai riquadri") } else { tr("Ingrandisci") }).clicked() {
+                if duck::item(ui, if full { '\u{eb4d}' } else { '\u{eb4c}' }, if full { tr("Torna ai riquadri") } else { tr("Ingrandisci") }, "").clicked() {
                     big = true;
                     ui.close();
                 }
-                if ui.button(tr("Porta in una scheda sua")).clicked() {
+                if duck::item(ui, '\u{eb23}', tr("Porta in una scheda sua"), "").clicked() {
                     alone = true;
                     ui.close();
                 }
@@ -825,16 +826,16 @@ impl App {
                 }
                 deed = self.session_menu(ui, &self.tabs[i]).or(deed.take());
                 if matches!(self.tabs[i].page, Page::Term(_)) {
-                    if ui.button(tr("Metti questa sessione in un gruppo…")).clicked() {
+                    if duck::item(ui, '\u{ebd2}', tr("Metti questa sessione in un gruppo…"), "").clicked() {
                         self.dialog = Some(Dialog::NewGroup { tab: id, name: String::new(), focus: true });
                         ui.close();
                     }
-                    if ui.button(tr("Icona…")).clicked() {
+                    if duck::item(ui, '\u{eb2a}', tr("Icona…"), "").clicked() {
                         self.dialog = Some(Dialog::Icon { of: Whose::Tab(id), filter: String::new(), focus: true });
                         ui.close();
                     }
                 }
-                if ui.button(tr("Chiudi")).clicked() {
+                if duck::item_danger(ui, '\u{ea76}', tr("Chiudi"), "").clicked() {
                     close = true;
                     ui.close();
                 }

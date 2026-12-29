@@ -67,6 +67,29 @@ pub fn shake(ctx: &Context, id: Id, on: bool) -> f32 {
     STEPS[k] + (STEPS[k + 1] - STEPS[k]) * at.fract()
 }
 
+/// Ciò che è dipinto da `from` in poi arriva da `by`, `after` secondi dopo essere comparso. Ricomincia se
+/// cambia `key`, o se per un po' non lo si è visto.
+pub fn enter(ui: &Ui, id: Id, key: u64, from: ShapeIdx, by: Vec2, after: f64) {
+    const SECS: f64 = 0.26;
+    let ctx = ui.ctx();
+    let (now, pass) = (ctx.input(|i| i.time), ctx.cumulative_pass_nr());
+    let seen = ctx.data(|d| d.get_temp::<(u64, f64, u64)>(id)).filter(|s| s.0 == key && s.2 + 1 >= pass);
+    let since = seen.map_or(now, |s| s.1);
+    ctx.data_mut(|d| d.insert_temp(id, (key, since, pass)));
+    let k = out(((now - since - after) / SECS) as f32);
+    if k >= 1.0 || ctx.will_discard() {
+        return;
+    }
+    let layer = ui.layer_id();
+    ctx.graphics_mut(|g| {
+        let list = g.entry(layer);
+        for i in from.0..list.next_idx().0 {
+            list.mutate_shape(ShapeIdx(i), |c| act(c, Rect::EVERYTHING, by * (1.0 - k), 1.0, Pos2::ZERO, k));
+        }
+    });
+    ctx.request_repaint();
+}
+
 /// Come arriva una cosa.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Style {
@@ -86,7 +109,7 @@ impl Style {
     /// Spostamento, scala, quanto dura il movimento e quanto la comparsa.
     fn enter(self) -> (Vec2, f32, f64, f64) {
         match self {
-            Style::Menu => (vec2(0.0, -5.0), 1.0, 0.15, 0.15),
+            Style::Menu => (vec2(0.0, -10.0), 1.0, 0.2, 0.14),
             Style::Dialog => (vec2(0.0, 12.0), 0.96, 0.26, 0.2),
             Style::Pane => (Vec2::ZERO, 0.96, 0.26, 0.2),
             Style::Side(k) => (vec2(24.0 * k, 0.0), 1.0, 0.3, 0.22),

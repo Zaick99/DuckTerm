@@ -104,6 +104,12 @@ mod tests {
     }
 
     #[test]
+    fn guide_matches_icon_catalogue() {
+        let icons: std::collections::HashSet<_> = include_str!("icons.txt").lines().filter_map(|line| line.split_once('|').map(|(id, _)| id)).collect();
+        assert!(include_str!("../docs/guide.md").contains(&format!("**{} icons**", icons.len())));
+    }
+
+    #[test]
     fn every_text_is_in_every_language() {
         let used: std::collections::HashSet<String> = used().into_iter().collect();
         assert!(used.len() > 300);

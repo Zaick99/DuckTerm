@@ -149,7 +149,8 @@ impl Face {
                     ui.painter().line_segment([v(0.0, -3.0), v(0.0, 0.8)], line);
                     ui.painter().circle_filled(v(0.0, 2.8), 0.9 * k, p.on_accent);
                 } else {
-                    ui.painter().line(vec![v(-2.8, 0.1), v(-0.8, 2.1), v(2.8, -1.9)], line);
+                    // Il ritorno del prompt non certifica il successo: un punto, non una spunta.
+                    ui.painter().circle_filled(at, 1.8 * k, p.on_accent);
                 }
             } else {
                 duck::mark(ui, at, 10.0, p.solid);
@@ -242,7 +243,12 @@ pub fn describe(t: &Tab, p: &Palette) -> (String, Option<Color32>, String) {
         ),
         Page::Term(t) => {
             let q = &t.s.profile;
-            let name = if q.name.is_empty() { t.s.shared.title().unwrap_or_else(|| q.title()) } else { q.name.clone() };
+            let name = if q.name.is_empty() { t.s.shared.title().unwrap_or_else(|| q.title()) } else { q.inventory_label() };
+            let name = if matches!(q.kind, crate::model::Kind::Telnet | crate::model::Kind::Raw) {
+                format!("⚠ {} · {name}", tr("Non cifrato"))
+            } else {
+                name
+            };
             let dot = match t.s.shared.status() {
                 _ if t.ask.is_some() || t.s.shared.has_ask() => p.accent,
                 Status::Connecting => p.accent,
@@ -832,7 +838,7 @@ impl App {
             return self.act(ui.ctx(), d);
         }
         if close {
-            self.close(i);
+            self.ask_pane(i);
         } else if alone {
             self.detach(id);
             let win = self.own(id);

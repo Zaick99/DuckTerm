@@ -30,6 +30,29 @@ Holding a tab over another one for half a second opens that one, to drop it insi
 **Esc** leaves everything as it was, a line you are moving included. A double click on the title of a pane, or its right click, enlarges it to the whole
 window and back. The empty part of the bar moves the window. On a phone, sliding along the bar scrolls it: pull the tab down to move it.
 
+## Startup scripts for saved local terminals
+
+Open **Settings → Connections → Local**, choose an interactive shell and optionally a starting folder.
+Enable **Startup script**, enter one complete command per line, give the profile a name and **Save** it.
+Open that profile to run the commands in the same shell, for example:
+
+```sh
+cd ~/Desktop/DuckTerm
+git status
+```
+
+- The initial delay is in milliseconds. DuckTerm waits for a quiet prompt **before each command**.
+  For a custom prompt, enter its literal suffix. Automatic recognition is a heuristic, not evidence that
+  the previous command succeeded. Use `cd ~/Desktop/DuckTerm && git status` when success matters.
+- Typing cancels unsent lines. A prompt not recognized within 30 seconds after the initial delay stops
+  further sends. Avoid multi-line shell constructs, interactive questions and secrets. Commands can be
+  recorded in shell history and scrollback even though the saved profile is encrypted in the vault.
+- Restoring tabs does **not** run the script by default. Enable this separately on a saved profile only
+  for commands safe to repeat. Copied and imported scripts stay disabled until reviewed and enabled.
+  The script never inherits SSH commands from a group or types into a directly launched agent.
+- DuckTerm asks before closing a pane, window or the application when it detects an active job.
+  Detection is not guaranteed. Restoring scrollback does not restore a running process.
+
 ## Files
 
 **Every SSH session also moves files**, over the same connection, with nothing to configure.
@@ -75,13 +98,17 @@ window and back. The empty part of the bar moves the window. On a phone, sliding
 | click a column | sorts by it, again to turn it around |
 | the star | favourite folders of that machine, and the recent ones |
 
-- **Files of a server open here** and go back by themselves: every time you save, the new version is sent where it came from. If the
-  file changed there in the meantime you are asked first. A text without a program opens in the notepad; scripts are opened as
-  text and programs are only downloaded, never run. The copies stay in a private folder and are removed after a week.
-- **Ctrl+C and Ctrl+V** work between folders, between machines and with the rest of the computer: files copied on a server can be
+- **Editing a remote file.** The editor works on a private local copy. DuckTerm only sends a save back automatically
+  when the remote size and modification time can be checked and still match. These checks do not detect every
+  concurrent edit. If verification fails or the remote file changes or disappears, automatic upload stops.
+  Enter `R` to check again, `C` to compare when offered (up to 64 KiB), or `S` to save a new **local** file
+  using an absolute path. Cancel leaves the draft on disk. On restart DuckTerm lists unsent local copies;
+  it does not upload them. Old synchronized copies may be removed after a week. Protect local drafts as sensitive data.
+- **Single-click** a file to select it and focus its pane. Drag a rectangle to select several. **Ctrl+C and Ctrl+V** work between folders, between machines and with the rest of the computer: files copied on a server can be
   pasted on the desktop as soon as the strip says they are ready, up to 512 MB. Bigger ones are dragged out.
-- **Del removes at once**, and **Undo** stays there for six seconds. Files of this computer go to its trash; a server has none, so
-  after that they are gone. Shift+Del asks, and skips the trash.
+- **Del** asks before removing multiple items or a remote folder. **Undo** restores all pending items on that machine.
+  Each new deletion restarts the six-second countdown for the whole batch. Local items go to the trash;
+  remote items are deleted permanently. **Shift+Del** asks, then skips both the countdown and trash.
 - **Rename together**: pick several files, right click, **Rename together…**. `{name}`, `{number}` and `{date}` become those of each
   file, a part of the name can be replaced, the extension stays. The list shows the new names before anything happens.
 - **Undo** puts back the last move or rename. It never covers a file that took the
@@ -90,7 +117,33 @@ window and back. The empty part of the bar moves the window. On a phone, sliding
   Ctrl+A, C, X, V, Z, Esc to go back to the terminal.
 - The favourites of a server are kept in the vault, those of this computer in the settings.
 
+## Inventory and quick groups
+
+In **Connections**, enter an environment (one word, such as `prod`) and tags separated by commas.
+On the new tab page, `#roma #edge env:prod` requires **both** tags and the exact environment.
+A filter never doubles as an SSH address. Save it in the unlocked vault, or open the preview to see
+which enabled profiles will open in a temporary group. This starts real sessions and their configured
+startup scripts. It does not change the saved groups. To practise with no servers, use **Try two local shells**.
+
+**Import** reads regular OpenSSH config files under `~/.ssh`, including relative paths, quoted names
+and `*`/`?` in the filename. Limits: 8 levels, 64 file attempts, 1 MiB total, 4096 entries per directory.
+Conditional includes, paths outside this directory, Match blocks and unknown options are not interpreted.
+Check the import summary for skipped directives (up to 64 notices); review proxy and remote commands
+before connecting. The importer does not run Match commands.
+
 ## Groups
+
+**Compare** starts in tabular mode (spacing between columns is ignored). For the latest run,
+choose **Literal** to keep spaces and line endings, or **Key=value fields** to ignore field order
+on lines made of simple assignments with distinct keys. Other lines remain literal in field mode.
+The comparison and its clipboard copy identify approximate alignment for large differences.
+Switching mode recomputes the comparison from captured output without rerunning the command.
+
+**Batches and procedures:** a line of output is not proof of success. For an action, DuckTerm
+requires a zero status from an OSC 133 D marker and no detected error before offering the next
+step. A prerequisite or verification may instead require an explicit matching line and minimum
+count. That is a text check, not proof of exit status. Missing evidence stops the procedure;
+review the terminal before deciding what to do. Markers are terminal data, not authenticated receipts.
 
 **One command, every machine, only the useful answers.** Give the same **Group** to several
 connections, click it in the page of the **+** and type in the common shell. The command runs in the real
@@ -105,9 +158,12 @@ has it, `find / -name app.conf` with the servers that have the file.
   or pulling out consoles until one is left removes the common shell, and that console takes the whole tab.
 - **Every line says who wrote it.** The answers are one plain console, with the name of the machine
   in front; a click on the name goes to its session.
-- **Green or red, at a glance.** A command that worked everywhere turns green, one that failed somewhere turns red, and the
-  machines are counted below. `apt upgrade` and the like take one line per machine; the arrow beside the name opens the log, at the
-  error if there is one. DuckTerm reads the text, not the exit code.
+- **Output is not success.** If the shell emits OSC 133 D, DuckTerm shows the reported exit code when present.
+  Otherwise a prompt is only an estimate of completion. `echo check; false` and `echo check; true` both print
+  `check`; text alone cannot tell them apart. The agent's `[done]` does not mean exit status zero. Terminal
+  markers can be printed by programs too: never use them as proof to authorize another operation.
+- **Slow hosts.** After 120 seconds a pending result is uncertain. Continue observing to wait for a late
+  answer without resending the command. A timeout does not stop the remote process.
 - **Tables and addresses, tidied up.** `ip a`, `df`, `docker ps`, `show interfaces status`, `show vlan`, `swctrl port show` and many
   more get a dot for their state, and what is not in use is folded into one line. **All** shows the answer as it came.
 - **Add just for now**, in the right click on the tab of a group, lends it a connection of another group
@@ -120,10 +176,9 @@ has it, `find / -name app.conf` with the servers that have the file.
   scroll it up: what was there is still above. The two words do the same in every single console.
 - **Errors** collects the error lines of every machine in one list, Cisco messages of severity
   0 to 3 included.
-- **It waits for the prompt**, so a long `apt update` shows its state machine by machine, and ends
-  as done or **with errors** when the output says so.
-- **Pagers go on by themselves** (`--More--`), and a question such as the `sudo` password is
-  answered once for everybody.
+- **Pagers advance automatically** (`--More--`). A reply goes only to sessions waiting at the displayed question.
+  Password prompts are handled separately. If the target changes, clear the draft and review the new question.
+  Password drafts are discarded. With no question displayed, input during a run goes to unfinished sessions.
 - **Commands that can do damage ask first**: `reload`, `rm -rf`, `write erase` and the like.
 - **Disconnect** closes the sessions and keeps the tabs; **Reconnect** brings all of them back
   with one click. They are new sessions: what was running in the old ones is gone.
@@ -145,10 +200,11 @@ from the page of the **+**, which shows the ones installed on this computer, and
 - **You see everything it does.** Its commands run in the real consoles, below a line that says **● agent**, and stay in the text.
   Its tab has the same mark. (On Windows, in local shells, the line is missing: the commands are still there.)
 - **Commands that can do damage ask for you every time**, whatever the group allows.
-- **Take it out of the group and it is out.** Moving or closing the tab ends the access at once; so does **Revoke the agent's
-  permission**, in the right click on it.
+- **Forget permission** clears the current consent, not the group’s standing policy. To deny even a group
+  with run access, **Block the agent** on its tab. Blocking survives moving the tab to another group;
+  it cannot undo commands already sent. Locking the vault also denies access.
 
-**There is nothing to configure.** Claude Code, Codex, OpenCode and Goose find DuckTerm by themselves, opened from the **+** or
+**Open the vault first.** Without an open vault, agents cannot access group consoles. Claude Code, Codex, OpenCode and Goose find DuckTerm by themselves, opened from the **+** or
 typed by hand in a local shell. Gemini CLI and Hermes keep the list of their tools in a file of their
 own: the first time you start them, either way, DuckTerm asks to add itself there. Press Enter and it is done, once and for all.
 Outside DuckTerm it offers them nothing.
@@ -220,7 +276,7 @@ the local shells work all the same.
 Connections are added in **Settings › Connections**. **Test** signs in with the data in the form, says how it went and
 closes, without running anything; **Test all** does it for the whole list.
 
-**638 icons** of systems, network brands, NAS, game servers, media tools, AI tools and applications tell tabs apart at a glance: **Icon** in
+**745 icons** of systems, network brands, NAS, game servers, media tools, AI tools and applications tell tabs apart at a glance: **Icon** in
 the form, or a right click on the tab; groups have
 their own, in the right click on their tab. **Import from other programs**, in **Settings › Vault**, brings in
 the connections of OpenSSH, PuTTY and Tabby you already have; passwords stay where they are.
@@ -302,16 +358,9 @@ the old one when you close the window, or at once with **Update**. A session is 
 update. The `.deb` asks for the administrator password; on phones the button opens the download page.
 **Automatic updates**, in the settings, turns it off.
 
-**Signed by hand.** With a public key in `assets/signers.pub`, one per line, DuckTerm installs a version only if its
-`SHA256SUMS.txt` was signed with the matching private key, for that very version. The private key never goes to GitHub: whoever
-took over the account could publish a file, not get it installed. A version not signed yet waits. To sign one, after the release is out:
-
-```
-curl -LO https://github.com/Zaick99/DuckTerm/releases/latest/download/SHA256SUMS.txt
-ssh-keygen -Y sign -n duckterm -f duckterm-key SHA256SUMS.txt
-```
-
-and add `SHA256SUMS.txt.sig` to the files of the release.
+**Manifest signature.** New builds require an embedded release signer and a valid signature for the exact version
+before installing a desktop update. An empty signer list disables installation, not verification. Older versions
+may only check the hash. See [release signing and transition](signing.md) before upgrading.
 
 ## Packages
 
@@ -319,9 +368,9 @@ and add `SHA256SUMS.txt.sig` to the files of the release.
 `%LOCALAPPDATA%\Programs\DuckTerm`, where it can go on updating itself. `DuckTerm-Setup.exe /S` installs without a window,
 `DuckTerm.exe --uninstall /S` removes it; what is in the data folder is never touched.
 
-GitHub Actions builds every platform when the version in `Cargo.toml` changes. With the secrets `ANDROID_KEYSTORE_BASE64`,
-`ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS` every APK has the same signature; without them the key is thrown away, and
-a new version installs only after removing the old one, vault included.
+Stable Android builds require a persistent signing key and a matching certificate fingerprint.
+Do not remove the old app to try an update: its private data may be erased. Verify a separate restore
+of an external backup first. See [Android migration](android-migration.md).
 
 On macOS, `APPLE_CERTIFICATE_BASE64` (a *Developer ID Application* certificate, `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`,
 `APPLE_APP_PASSWORD` and `APPLE_TEAM_ID` have the app signed and notarized by Apple, and it opens without questions; without them

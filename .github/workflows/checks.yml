@@ -1,0 +1,75 @@
+name: Pull request checks
+on: pull_request
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_TERM_COLOR: always
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev openssh-server xvfb xauth libxkbcommon-x11-0 libgl1-mesa-dri
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - if: runner.os != 'Windows'
+        run: bash scripts/quality_ssh.sh
+      - if: runner.os == 'Windows'
+        run: cargo test --locked
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          'N/A: Unix-only ssh.rs and roads.rs. Windows: isolated host-key refusal only.' >> $env:GITHUB_STEP_SUMMARY
+          ./scripts/quality_windows.ps1
+      - name: Empty profile, explicit local tab and automatic restore
+        if: runner.os == 'Linux'
+        run: cargo +stable build --locked --bin DuckTerm && xvfb-run -a python3 scripts/quality_cli.py target/debug/DuckTerm
+      - if: runner.os == 'Linux'
+        run: cargo +stable build --locked --features phone
+      - if: runner.os == 'Linux'
+        run: cargo +stable clippy --locked --all-targets
+      - if: runner.os == 'Linux'
+        run: git diff --exit-code -- Cargo.lock
+      # Legacy files differ from rustfmt. New Rust files must pass; show the full debt below.
+      - name: Formatting gate for new Rust files
+        if: runner.os == 'Linux'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff --name-only --diff-filter=A -z "$BASE" HEAD -- '*.rs' | xargs -0 -r rustfmt +stable --edition 2024 --config skip_children=true --check
+
+      - name: Formatting report (existing style differs from rustfmt)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: cargo +stable fmt --all -- --check
+  consistency:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - run: python3 -B scripts/quality_test.py && python3 scripts/quality.py check
+      - run: bash -n scripts/quality_ssh.sh && sh -n android/build.sh
+  msrv:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev
+      - name: Check the Rust version declared in Cargo.toml
+        run: |
+          version=$(python3 -c 'import json,subprocess; print(json.loads(subprocess.check_output(["cargo","metadata","--no-deps","--locked","--format-version","1"]))["packages"][0]["rust_version"])')
+          rustup toolchain install "$version" --profile minimal
+          cargo +"$version" check --locked --all-targets

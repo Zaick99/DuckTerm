@@ -1699,12 +1699,12 @@ rien trouvé
 kein Treffer
 nada encontrado
 
-fatto
-done
-hecho
-fait
-fertig
-feito
+senza output
+no output
+sin salida
+sans sortie
+ohne Ausgabe
+sem saída
 
 Occupata da un programma a tutto schermo
 Busy with a full-screen program
@@ -1944,26 +1944,26 @@ Copier les réponses
 Antworten kopieren
 Copiar as respostas
 
-con riscontro
-with matches
-con resultados
-avec résultats
-mit Treffern
-com resultados
+con output
+with output
+con salida
+avec sortie
+mit Ausgabe
+com saída
 
-senza
-without
-sin
-sans
-ohne
-sem
+senza riscontro
+without matches
+sin coincidencias
+sans correspondance
+ohne Treffer
+sem resultados
 
-con errori
-with errors
-con errores
-avec erreurs
-mit Fehlern
-com erros
+con anomalie
+with warnings or failures
+con anomalías
+avec anomalies
+mit Auffälligkeiten
+com anomalias
 
 in corso
 running
@@ -1979,12 +1979,12 @@ Aller à sa console
 Zu ihrer Konsole
 Ir ao console dela
 
-DuckTerm [destinazione]\n\n  utente@host[:porta]      SSH\n  ssh://utente@host:porta  SSH\n  telnet://host[:porta]    Telnet\n  tcp://host:porta         TCP grezzo\n  -l, --local [comando]    shell locale\n  -V, --version            versione\n\nSenza argomenti apre una shell locale.
-DuckTerm [destination]\n\n  user@host[:port]         SSH\n  ssh://user@host:port     SSH\n  telnet://host[:port]     Telnet\n  tcp://host:port          raw TCP\n  -l, --local [command]    local shell\n  -V, --version            version\n\nWithout arguments it opens a local shell.
-DuckTerm [destino]\n\n  usuario@host[:puerto]      SSH\n  ssh://usuario@host:puerto  SSH\n  telnet://host[:puerto]     Telnet\n  tcp://host:puerto          TCP sin protocolo\n  -l, --local [comando]      shell local\n  -V, --version              versión\n\nSin argumentos abre un shell local.
-DuckTerm [destination]\n\n  utilisateur@hôte[:port]      SSH\n  ssh://utilisateur@hôte:port  SSH\n  telnet://hôte[:port]         Telnet\n  tcp://hôte:port              TCP brut\n  -l, --local [commande]       shell local\n  -V, --version                version\n\nSans argument, ouvre un shell local.
-DuckTerm [Ziel]\n\n  Benutzer@Host[:Port]      SSH\n  ssh://Benutzer@Host:Port  SSH\n  telnet://Host[:Port]      Telnet\n  tcp://Host:Port           TCP roh\n  -l, --local [Befehl]      lokale Shell\n  -V, --version             Version\n\nOhne Argumente öffnet sich eine lokale Shell.
-DuckTerm [destino]\n\n  usuário@host[:porta]      SSH\n  ssh://usuário@host:porta  SSH\n  telnet://host[:porta]     Telnet\n  tcp://host:porta          TCP puro\n  -l, --local [comando]     shell local\n  -V, --version             versão\n\nSem argumentos abre uma shell local.
+DuckTerm [destinazione]\n\n  utente@host[:porta]      SSH\n  ssh://utente@host:porta  SSH\n  telnet://host[:porta]    Telnet\n  tcp://host:porta         TCP grezzo\n  -l, --local [comando]    shell locale\n  -V, --version            versione\n\nSenza argomenti ripristina le schede o mostra la pagina iniziale.
+DuckTerm [destination]\n\n  user@host[:port]         SSH\n  ssh://user@host:port     SSH\n  telnet://host[:port]     Telnet\n  tcp://host:port          raw TCP\n  -l, --local [command]    local shell\n  -V, --version            version\n\nWithout arguments it restores tabs or shows the start page.
+DuckTerm [destino]\n\n  usuario@host[:puerto]      SSH\n  ssh://usuario@host:puerto  SSH\n  telnet://host[:puerto]     Telnet\n  tcp://host:puerto          TCP sin protocolo\n  -l, --local [comando]      shell local\n  -V, --version              versión\n\nSin argumentos restaura las pestañas o muestra la página de inicio.
+DuckTerm [destination]\n\n  utilisateur@hôte[:port]      SSH\n  ssh://utilisateur@hôte:port  SSH\n  telnet://hôte[:port]         Telnet\n  tcp://hôte:port              TCP brut\n  -l, --local [commande]       shell local\n  -V, --version                version\n\nSans argument, restaure les onglets ou affiche la page d’accueil.
+DuckTerm [Ziel]\n\n  Benutzer@Host[:Port]      SSH\n  ssh://Benutzer@Host:Port  SSH\n  telnet://Host[:Port]      Telnet\n  tcp://Host:Port           TCP roh\n  -l, --local [Befehl]      lokale Shell\n  -V, --version             Version\n\nOhne Argumente werden Tabs wiederhergestellt oder die Startseite angezeigt.
+DuckTerm [destino]\n\n  usuário@host[:porta]      SSH\n  ssh://usuário@host:porta  SSH\n  telnet://host[:porta]     Telnet\n  tcp://host:porta          TCP puro\n  -l, --local [comando]     shell local\n  -V, --version             versão\n\nSem argumentos restaura as abas ou mostra a página inicial.
 
 Protocollo sconosciuto: {}
 Unknown protocol: {}
@@ -1999,6 +1999,48 @@ Opción desconocida: {}
 Option inconnue : {}
 Unbekannte Option: {}
 Opção desconhecida: {}
+
+Selettore documenti non disponibile
+Document picker unavailable
+Selector de documentos no disponible
+Sélecteur de documents indisponible
+Dokumentauswahl nicht verfügbar
+Seletor de documentos indisponível
+
+Documento non accessibile
+Cannot access document
+No se puede acceder al documento
+Document inaccessible
+Kein Zugriff auf das Dokument
+Não foi possível acessar o documento
+
+File troppo grande (massimo 64 MiB)
+File too large (64 MiB maximum)
+Archivo demasiado grande (máximo 64 MiB)
+Fichier trop volumineux (64 Mio maximum)
+Datei zu groß (maximal 64 MiB)
+Arquivo grande demais (máximo de 64 MiB)
+
+File illeggibile, vuoto o più grande di 64 MiB
+File unreadable, empty or larger than 64 MiB
+Archivo ilegible, vacío o de más de 64 MiB
+Fichier illisible, vide ou de plus de 64 Mio
+Datei nicht lesbar, leer oder größer als 64 MiB
+Arquivo ilegível, vazio ou maior que 64 MiB
+
+Scrittura o verifica non riuscita. Non usare questa copia.
+Write or verification failed. Do not use this copy.
+Falló la escritura o verificación. No uses esta copia.
+Échec de l’écriture ou de la vérification. N’utilisez pas cette copie.
+Schreiben oder Prüfung fehlgeschlagen. Diese Kopie nicht verwenden.
+Falha na gravação ou verificação. Não use esta cópia.
+
+File riletto e verificato. Prima di rimuovere l’app, prova l’importazione su un altro profilo o dispositivo.
+File read back and verified. Test the import on another profile or device before removing the app.
+Archivo releído y verificado. Prueba la importación en otro perfil o dispositivo antes de eliminar la aplicación.
+Fichier relu et vérifié. Testez l’importation sur un autre profil ou appareil avant de supprimer l’application.
+Datei erneut gelesen und geprüft. Vor dem Entfernen der App den Import in einem anderen Profil oder auf einem anderen Gerät testen.
+Arquivo relido e verificado. Teste a importação em outro perfil ou dispositivo antes de remover o aplicativo.
 
 Destinazione non valida: {}
 Invalid destination: {}
@@ -3897,12 +3939,12 @@ Terminé en {}
 Fertig nach {}
 Concluído em {}
 
-Finito con errori in {}
-Finished with errors in {}
-Terminado con errores en {}
-Terminé avec des erreurs en {}
-Mit Fehlern beendet nach {}
-Concluído com erros em {}
+Possibili errori dopo {}
+Possible errors after {}
+Posibles errores después de {}
+Erreurs possibles après {}
+Mögliche Fehler nach {}
+Possíveis erros após {}
 
 Recenti
 Recent
@@ -4065,19 +4107,33 @@ tout le journal, {} lignes
 das ganze Protokoll, {} Zeilen
 todo o registo, {} linhas
 
-1 riuscita
-1 succeeded
-1 correcta
-1 réussie
-1 erfolgreich
-1 com êxito
+Sessione occupata da un altro comando
+Session busy with another command
+Sesión ocupada con otro comando
+Session occupée par une autre commande
+Sitzung durch einen anderen Befehl belegt
+Sessão ocupada com outro comando
 
-{} riuscite
-{} succeeded
-{} correctas
-{} réussies
-{} erfolgreich
-{} com êxito
+Destinatari cambiati: invio annullato
+Recipients changed: send cancelled
+Destinatarios cambiados: envío cancelado
+Destinataires modifiés : envoi annulé
+Empfänger geändert: Senden abgebrochen
+Destinatários alterados: envio cancelado
+
+Destinatari cambiati: svuota la bozza
+Recipients changed: clear the draft
+Destinatarios cambiados: borra el borrador
+Destinataires modifiés : effacez le brouillon
+Empfänger geändert: Entwurf leeren
+Destinatários alterados: limpe o rascunho
+
+Esito non verificato
+Outcome unverified
+Resultado sin verificar
+Résultat non vérifié
+Ergebnis ungeprüft
+Resultado não verificado
 
 Apre il log
 Opens the log
@@ -4422,13 +4478,6 @@ il y a {} min
 vor {} min
 há {} min
 
-Un programma in questa scheda chiede di usare le connessioni del gruppo «{}»: {}.\n\nPotrà leggerne gli schermi ed eseguire comandi con i tuoi permessi, finché la scheda resta nel gruppo. La shell comune resta solo tua.
-A program in this tab asks to use the connections of the group “{}”: {}.\n\nIt will be able to read their screens and run commands with your permissions, as long as the tab stays in the group. The common shell stays yours alone.
-Un programa de esta pestaña pide usar las conexiones del grupo «{}»: {}.\n\nPodrá leer sus pantallas y ejecutar comandos con tus permisos, mientras la pestaña siga en el grupo. La shell común sigue siendo solo tuya.
-Un programme de cet onglet demande à utiliser les connexions du groupe « {} » : {}.\n\nIl pourra lire leurs écrans et exécuter des commandes avec vos droits, tant que l'onglet reste dans le groupe. Le shell commun reste à vous seul.
-Ein Programm in diesem Tab möchte die Verbindungen der Gruppe „{}“ nutzen: {}.\n\nEs kann ihre Bildschirme lesen und Befehle mit deinen Rechten ausführen, solange der Tab in der Gruppe bleibt. Die gemeinsame Shell bleibt nur deine.
-Um programa nesta aba pede para usar as conexões do grupo «{}»: {}.\n\nPoderá ler as telas e executar comandos com as suas permissões, enquanto a aba ficar no grupo. A shell comum continua só sua.
-
 Un agente vuole usare il gruppo
 An agent wants to use the group
 Un agente quiere usar el grupo
@@ -4666,6 +4715,643 @@ Variables de entorno, una por línea: el servidor debe aceptarlas
 Variables d'environnement, une par ligne : le serveur doit les accepter
 Umgebungsvariablen, eine pro Zeile: Der Server muss sie zulassen
 Variáveis de ambiente, uma por linha: o servidor tem de as aceitar
+
+Un’attività potrebbe interrompersi. Riaprire le schede non ripristina i processi.
+A running task may stop. Reopening tabs does not restore processes.
+Puede interrumpirse una tarea. Reabrir las pestañas no restaura los procesos.
+Une tâche risque de s’arrêter. Rouvrir les onglets ne restaure pas les processus.
+Eine Aufgabe kann abbrechen. Erneut geöffnete Tabs stellen keine Prozesse wieder her.
+Uma tarefa pode ser interrompida. Reabrir as abas não restaura os processos.
+
+Ambiente
+Environment
+Entorno
+Environnement
+Umgebung
+Ambiente
+
+Tag separati da virgole
+Comma-separated tags
+Etiquetas separadas por comas
+Étiquettes séparées par des virgules
+Tags durch Komma trennen
+Tags separadas por vírgulas
+
+Salva filtro
+Save filter
+Guardar filtro
+Enregistrer le filtre
+Filter speichern
+Salvar filtro
+
+Rimuovi filtro
+Remove filter
+Quitar filtro
+Supprimer le filtre
+Filter entfernen
+Remover filtro
+
+Prova due shell locali
+Try two local shells
+Probar dos consolas locales
+Essayer deux consoles locales
+Zwei lokale Shells testen
+Testar dois terminais locais
+
+Trascina una scheda su un’altra per creare un gruppo.
+Drag one tab onto another to create a group.
+Arrastra una pestaña sobre otra para crear un grupo.
+Glissez un onglet sur un autre pour créer un groupe.
+Ziehe einen Tab auf einen anderen, um eine Gruppe zu erstellen.
+Arraste uma aba sobre outra para criar um grupo.
+
+Anteprima del gruppo temporaneo
+Preview temporary group
+Vista previa del grupo temporal
+Aperçu du groupe temporaire
+Vorschau der temporären Gruppe
+Prévia do grupo temporário
+
+Apri gruppo temporaneo
+Open temporary group
+Abrir grupo temporal
+Ouvrir le groupe temporaire
+Temporäre Gruppe öffnen
+Abrir grupo temporário
+
+Gruppo temporaneo
+Temporary group
+Grupo temporal
+Groupe temporaire
+Temporäre Gruppe
+Grupo temporário
+
+L’apertura avvia anche gli script dei profili selezionati.
+Opening also runs startup scripts for the selected profiles.
+Al abrir se ejecutan los scripts de los perfiles seleccionados.
+L’ouverture lance aussi les scripts des profils sélectionnés.
+Beim Öffnen starten auch die Skripte der ausgewählten Profile.
+A abertura também executa os scripts dos perfis selecionados.
+
+Non cifrato
+Unencrypted
+Sin cifrar
+Non chiffré
+Unverschlüsselt
+Sem criptografia
+
+Comandi e credenziali sono leggibili in rete.
+Commands and credentials are visible on the network.
+Los comandos y las credenciales se ven en la red.
+Les commandes et identifiants sont lisibles sur le réseau.
+Befehle und Zugangsdaten sind im Netzwerk lesbar.
+Comandos e credenciais são legíveis na rede.
+
+Impostazioni effettive
+Effective settings
+Ajustes efectivos
+Paramètres appliqués
+Wirksame Einstellungen
+Configurações efetivas
+
+Predefinito
+Default
+Predeterminado
+Par défaut
+Standard
+Padrão
+
+Profilo
+Profile
+Perfil
+Profil
+Profil
+Perfil
+
+OpenSSH: direttive non importate (file:riga)
+OpenSSH: skipped directives (file:line)
+OpenSSH: directivas omitidas (archivo:línea)
+OpenSSH : directives ignorées (fichier:ligne)
+OpenSSH: übersprungene Direktiven (Datei:Zeile)
+OpenSSH: diretivas ignoradas (arquivo:linha)
+
+Gruppo {} · {} · {}\n{} s (0 = una volta)
+Group {} · {} · {}\n{} s (0 = once)
+Grupo {} · {} · {}\n{} s (0 = una vez)
+Groupe {} · {} · {}\n{} s (0 = une fois)
+Gruppe {} · {} · {}\n{} s (0 = einmal)
+Grupo {} · {} · {}\n{} s (0 = uma vez)
+
+Durata in secondi (0 = una volta)
+Duration in seconds (0 = once)
+Duración en segundos (0 = una vez)
+Durée en secondes (0 = une fois)
+Dauer in Sekunden (0 = einmal)
+Duração em segundos (0 = uma vez)
+
+Proposta senza invio
+Draft without sending
+Propuesta sin envío
+Proposition sans envoi
+Entwurf ohne Senden
+Proposta sem envio
+
+Gruppo {} · {}\n{}
+Group {} · {}\n{}
+Grupo {} · {}\n{}
+Groupe {} · {}\n{}
+Gruppe {} · {}\n{}
+Grupo {} · {}\n{}
+
+Modifica facoltativa
+Optional edit
+Cambio opcional
+Modification facultative
+Optionale Änderung
+Alteração opcional
+
+Rivedi
+Review
+Revisar
+Vérifier
+Prüfen
+Rever
+
+Conferma senza inviare
+Confirm without sending
+Confirmar sin enviar
+Confirmer sans envoyer
+Bestätigen ohne Senden
+Confirmar sem enviar
+
+Anteprima: il filtro può non rilevare tutti i segreti
+Preview: the filter may miss secrets
+Vista previa: el filtro puede omitir secretos
+Aperçu : certains secrets peuvent échapper au filtre
+Vorschau: Der Filter kann Geheimnisse übersehen
+Prévia: o filtro pode não detectar todos os segredos
+
+Preferenze illeggibili o di una versione più recente. Ripara o sposta settings.json e riprova.
+Unreadable or newer preferences. Repair or move settings.json and try again.
+Preferencias ilegibles o más recientes. Repara o mueve settings.json e inténtalo de nuevo.
+Préférences illisibles ou plus récentes. Réparez ou déplacez settings.json et réessayez.
+Einstellungen unlesbar oder neuer. Repariere oder verschiebe settings.json und versuche es erneut.
+Preferências ilegíveis ou mais recentes. Corrija ou mova settings.json e tente novamente.
+
+Squadra: solo profili SSH senza credenziali
+Team: SSH profiles only, without credentials
+Equipo: solo perfiles SSH sin credenciales
+Équipe : profils SSH uniquement, sans identifiants
+Team: nur SSH-Profile ohne Zugangsdaten
+Equipe: apenas perfis SSH sem credenciais
+
+Controlla alias, host, gruppi, icone, tag, ambienti e percorsi. Usa una nuova password da condividere, non quella della cassaforte.
+Check aliases, hosts, groups, icons, tags, environments and paths. Use a new password to share, not your vault password.
+Revisa alias, hosts, grupos, iconos, etiquetas, entornos y rutas. Comparte una contraseña nueva, no la de la caja fuerte.
+Vérifiez alias, hôtes, groupes, icônes, étiquettes, environnements et chemins. Partagez un nouveau mot de passe, pas celui du coffre.
+Prüfe Aliase, Hosts, Gruppen, Symbole, Tags, Umgebungen und Pfade. Teile ein neues Passwort, nicht das Tresorpasswort.
+Confira aliases, hosts, grupos, ícones, etiquetas, ambientes e caminhos. Compartilhe uma nova senha, não a do cofre.
+
+Identità locale
+Local identity
+Identidad local
+Identité locale
+Lokale Identität
+Identidade local
+
+Password del pacchetto
+Package password
+Contraseña del paquete
+Mot de passe du paquet
+Paketpasswort
+Senha do pacote
+
+Scegli una password diversa da quella della cassaforte
+Choose a password different from your vault password
+Elige una contraseña distinta de la de la caja fuerte
+Choisissez un mot de passe différent de celui du coffre
+Wähle ein anderes Passwort als das Tresorpasswort
+Escolha uma senha diferente da senha do cofre
+
+Nessun profilo SSH condivisibile
+No SSH profiles to share
+No hay perfiles SSH para compartir
+Aucun profil SSH à partager
+Keine SSH-Profile zum Teilen
+Nenhum perfil SSH para compartilhar
+
+Prova di importazione: nessuna modifica
+Import preview: no changes made
+Prueba de importación: sin cambios
+Essai d’importation : aucune modification
+Testimport: keine Änderungen
+Teste de importação: nenhuma alteração
+
+Aggiungi tag e completa i campi vuoti solo a parità di host e porta
+Add tags and fill empty fields only if host and port match
+Añadir etiquetas y rellenar campos vacíos solo si coinciden host y puerto
+Ajouter des étiquettes et remplir les champs vides uniquement si l’hôte et le port correspondent
+Tags ergänzen und leere Felder nur bei gleichem Host und Port ausfüllen
+Adicionar etiquetas e preencher campos vazios apenas se o host e a porta coincidirem
+
+Credenziali incluse
+Credentials included
+Credenciales incluidas
+Identifiants inclus
+Zugangsdaten enthalten
+Credenciais incluídas
+
+Riferimento esterno
+External reference
+Referencia externa
+Référence externe
+Externer Verweis
+Referência externa
+
+Crea una cassaforte personale prima di importare profili di squadra.
+Create a personal vault before importing team profiles.
+Crea una caja fuerte personal antes de importar perfiles de equipo.
+Créez un coffre personnel avant d’importer des profils d’équipe.
+Erstelle vor dem Import von Teamprofilen einen persönlichen Tresor.
+Crie um cofre pessoal antes de importar perfis de equipe.
+
+Prova importazione
+Test import
+Probar importación
+Tester l’importation
+Import testen
+Testar importação
+
+Editor di testo → SFTP
+Text editor → SFTP
+Editor de texto → SFTP
+Éditeur de texte → SFTP
+Texteditor → SFTP
+Editor de texto → SFTP
+
+Sola lettura · nessun invio
+Read only · no upload
+Solo lectura · sin envío
+Lecture seule · aucun envoi
+Schreibgeschützt · kein Upload
+Somente leitura · sem envio
+
+Versione iniziale
+Original version
+Versión inicial
+Version initiale
+Ursprüngliche Version
+Versão inicial
+
+Copie sincronizzate · scadenza
+Synced copies · time to expiry
+Copias sincronizadas · caducidad
+Copies synchronisées · expiration
+Synchronisierte Kopien · Ablauf
+Cópias sincronizadas · expiração
+
+Elimina copia n. (facoltativo)
+Delete copy no. (optional)
+Eliminar copia n.º (opcional)
+Supprimer la copie nº (facultatif)
+Kopie Nr. löschen (optional)
+Excluir cópia nº (opcional)
+
+SFTP non garantisce la scrittura condizionale. Verifichiamo permessi e proprietario; data, ACL e altri metadati possono cambiare.
+SFTP does not guarantee conditional writes. We check permissions and ownership; timestamps, ACLs and other metadata may change.
+SFTP no garantiza la escritura condicional. Verificamos permisos y propietario; la fecha, las ACL y otros metadatos pueden cambiar.
+SFTP ne garantit pas l’écriture conditionnelle. Nous vérifions les droits et le propriétaire ; la date, les ACL et d’autres métadonnées peuvent changer.
+SFTP garantiert kein bedingtes Schreiben. Rechte und Eigentümer werden geprüft; Zeitstempel, ACLs und andere Metadaten können sich ändern.
+O SFTP não garante a gravação condicional. Verificamos as permissões e o proprietário; a data, as ACLs e outros metadados podem mudar.
+
+I collegamenti possono indirizzare la copia al bersaglio. Permessi, proprietario, date e ACL possono cambiare.
+Links may redirect the copy to their target. Permissions, ownership, timestamps and ACLs may change.
+Los enlaces pueden redirigir la copia a su destino. Los permisos, el propietario, las fechas y las ACL pueden cambiar.
+Les liens peuvent rediriger la copie vers leur cible. Les droits, le propriétaire, les dates et les ACL peuvent changer.
+Links können die Kopie auf ihr Ziel umleiten. Rechte, Eigentümer, Zeitstempel und ACLs können sich ändern.
+Os links podem redirecionar a cópia ao destino. Permissões, proprietário, datas e ACLs podem mudar.
+
+Conferma passo
+Confirm step
+Confirmar paso
+Confirmer l’étape
+Schritt bestätigen
+Confirmar etapa
+
+Controlla parametri, destinatari e coppia prerequisiti/verifica
+Check parameters, recipients and the prerequisite/check pair
+Comprueba parámetros, destinatarios y el par requisitos/verificación
+Vérifiez les paramètres, les destinataires et le couple prérequis/vérification
+Parameter, Empfänger und Vor- und Nachprüfung prüfen
+Confira parâmetros, destinatários e o par pré-requisitos/verificação
+
+Verifica fallita
+Check failed
+Verificación fallida
+Échec du contrôle
+Prüfung fehlgeschlagen
+Verificação falhou
+
+Limite per salto
+Limit per jump host
+Límite por bastión
+Limite par bastion
+Limit pro Sprungserver
+Limite por bastião
+
+Prerequisiti
+Prerequisites
+Requisitos previos
+Prérequis
+Voraussetzungen
+Pré-requisitos
+
+Recupero
+Recovery
+Recuperación
+Récupération
+Wiederherstellung
+Recuperação
+
+Scegli una domanda
+Choose a question
+Elige una pregunta
+Choisissez une question
+Frage auswählen
+Escolha uma pergunta
+
+Verifica finale
+Final check
+Verificación final
+Vérification finale
+Abschlussprüfung
+Verificação final
+
+Campione: 1 · poi lotti, ultimo ripetuto
+Sample: 1 · then batches, last size repeated
+Muestra: 1 · luego lotes, se repite el último tamaño
+Échantillon : 1 · puis lots, dernière taille répétée
+Stichprobe: 1 · dann Gruppen, letzte Größe wiederholt
+Amostra: 1 · depois lotes, último tamanho repetido
+
+Riga attesa nei controlli
+Expected line in checks
+Línea esperada en controles
+Ligne attendue dans les contrôles
+Erwartete Prüfzeile
+Linha esperada nas verificações
+
+Solo non raggiunti
+Unreached only
+Solo no alcanzados
+Injoignables uniquement
+Nur nicht erreichte
+Apenas não alcançados
+
+Credenziali
+Credentials
+Credenciales
+Identifiants
+Anmeldedaten
+Credenciais
+
+Solo falliti
+Failed only
+Solo fallidos
+Échecs uniquement
+Nur fehlgeschlagene
+Apenas falhas
+
+Prepara lotti
+Prepare batches
+Preparar lotes
+Préparer les lots
+Gruppen vorbereiten
+Preparar lotes
+
+Non toccate
+Untouched
+Sin tocar
+Non touchées
+Unberührt
+Intocadas
+
+Prepara comando
+Prepare command
+Preparar comando
+Préparer la commande
+Befehl vorbereiten
+Preparar comando
+
+Lotti e procedure
+Batches and procedures
+Lotes y procedimientos
+Lots et procédures
+Gruppen und Abläufe
+Lotes e procedimentos
+
+Solo diverse
+Different only
+Solo diferentes
+Différentes uniquement
+Nur abweichende
+Apenas diferentes
+
+Procedura interrotta
+Procedure stopped
+Procedimiento detenido
+Procédure interrompue
+Ablauf gestoppt
+Procedimento interrompido
+
+Rapporto
+Report
+Informe
+Rapport
+Bericht
+Relatório
+
+Azione
+Action
+Acción
+Action
+Aktion
+Ação
+
+Occorrenze minime
+Minimum occurrences
+Apariciones mínimas
+Occurrences minimales
+Mindestanzahl
+Ocorrências mínimas
+
+Conferma
+Confirm
+Confirmar
+Confirmer
+Bestätigen
+Confirmar
+
+Prepara recupero
+Prepare recovery
+Preparar recuperación
+Préparer la récupération
+Wiederherstellung vorbereiten
+Preparar recuperação
+
+Sessione privata
+Private session
+Sesión privada
+Session privée
+Private Sitzung
+Sessão privada
+
+Rendi privata la sessione attiva
+Make the active session private
+Hacer privada la sesión activa
+Rendre la session active privée
+Aktive Sitzung auf privat umstellen
+Tornar a sessão ativa privada
+
+DuckTerm può salvare il testo delle console in chiaro senza cassaforte. Attiva Sessione privata prima di aprire schede o gruppi per escludere testo, cronologia e registrazione. La shell può conservare la propria cronologia.
+Without a vault, DuckTerm may store console text in plain text. Enable Private session before opening tabs or groups to exclude text, history and recording. The shell may keep its own history.
+Sin una bóveda, DuckTerm puede guardar el texto de la consola sin cifrar. Activa Sesión privada antes de abrir pestañas o grupos para excluir el texto, el historial y la grabación. La shell puede conservar su propio historial.
+Sans coffre, DuckTerm peut enregistrer le texte des consoles en clair. Activez Session privée avant d’ouvrir des onglets ou des groupes pour exclure le texte, l’historique et l’enregistrement. Le shell peut conserver son propre historique.
+Ohne Tresor kann DuckTerm Konsolentext unverschlüsselt speichern. Aktiviere Private Sitzung vor dem Öffnen von Tabs oder Gruppen, um Text, Verlauf und Aufzeichnung auszuschließen. Die Shell kann ihren eigenen Verlauf behalten.
+Sem cofre, o DuckTerm pode guardar o texto das consolas sem encriptação. Ative Sessão privada antes de abrir separadores ou grupos para excluir texto, histórico e gravação. A shell pode manter o seu próprio histórico.
+
+Fonti dei suggerimenti
+Suggestion sources
+Fuentes de sugerencias
+Sources des suggestions
+Quellen für Vorschläge
+Fontes das sugestões
+
+Solo host
+Host only
+Solo este host
+Hôte uniquement
+Nur dieser Host
+Apenas este anfitrião
+
+Globale
+Global
+Global
+Global
+Global
+Global
+
+Cronologia delle shell locali
+Local shell history
+Historial de shells locales
+Historique des shells locaux
+Verlauf lokaler Shells
+Histórico das shells locais
+
+Blocca DuckTerm
+Lock DuckTerm
+Bloquear DuckTerm
+Verrouiller DuckTerm
+DuckTerm sperren
+Bloquear DuckTerm
+
+Richiede la cassaforte. Le sessioni restano attive.
+Requires a vault. Sessions stay active.
+Requiere una bóveda. Las sesiones siguen activas.
+Nécessite un coffre. Les sessions restent actives.
+Erfordert einen Tresor. Sitzungen bleiben aktiv.
+Requer um cofre. As sessões permanecem ativas.
+
+Tabellare
+Tabular
+Tabular
+Tabulaire
+Tabellarisch
+Tabular
+
+Letterale
+Literal
+Literal
+Littéral
+Wörtlich
+Literal
+
+Campi chiave=valore
+Key=value fields
+Campos clave=valor
+Champs clé=valeur
+Schlüssel=Wert-Felder
+Campos chave=valor
+
+Ultimo confronto
+Latest comparison
+Última comparación
+Dernière comparaison
+Letzter Vergleich
+Última comparação
+
+Allineamento approssimato
+Approximate alignment
+Alineación aproximada
+Alignement approximatif
+Ungefähre Ausrichtung
+Alinhamento aproximado
+
+Script all’avvio
+Startup script
+Script de inicio
+Script de démarrage
+Startskript
+Script de inicialização
+
+Un comando per riga. Non inserire segreti: la shell può registrarli.
+One command per line. Do not enter secrets: the shell may record them.
+Un comando por línea. No escribas secretos: la shell podría registrarlos.
+Une commande par ligne. Évitez les secrets : le shell peut les enregistrer.
+Ein Befehl pro Zeile. Keine Geheimnisse eingeben: Die Shell kann sie speichern.
+Um comando por linha. Não digite segredos: o shell pode registrá-los.
+
+Fine del prompt (vuoto: automatica)
+Prompt suffix (empty: automatic)
+Final del prompt (vacío: automático)
+Fin de l’invite (vide : automatique)
+Ende der Eingabeaufforderung (leer: automatisch)
+Final do prompt (vazio: automático)
+
+Ritardo iniziale
+Initial delay
+Espera inicial
+Délai initial
+Startverzögerung
+Atraso inicial
+
+Esegui anche al ripristino delle schede salvate
+Also run when restoring saved tabs
+Ejecutar también al restaurar pestañas guardadas
+Exécuter aussi à la restauration des onglets enregistrés
+Auch beim Wiederherstellen gespeicherter Tabs ausführen
+Executar também ao restaurar abas salvas
+
+Attende il prompt prima di ogni riga. Se digiti, le righe successive vengono annullate.
+Waits for the prompt before each line. Typing cancels the remaining lines.
+Espera el prompt antes de cada línea. Escribir cancela las líneas restantes.
+Attend l’invite avant chaque ligne. Toute saisie annule les lignes restantes.
+Wartet vor jeder Zeile auf die Eingabeaufforderung. Tippen bricht die übrigen Zeilen ab.
+Aguarda o prompt antes de cada linha. Digitar cancela as linhas restantes.
+
+Lo script richiede una shell interattiva, senza comandi aggiuntivi.
+The script requires an interactive shell with no additional commands.
+El script requiere una shell interactiva sin comandos adicionales.
+Le script nécessite un shell interactif sans commande supplémentaire.
+Das Skript benötigt eine interaktive Shell ohne weitere Befehle.
+O script requer um shell interativo sem comandos adicionais.
+
+Inserisci comandi senza caratteri di controllo oppure disattiva lo script.
+Enter commands without control characters or disable the script.
+Escribe comandos sin caracteres de control o desactiva el script.
+Saisissez des commandes sans caractères de contrôle ou désactivez le script.
+Befehle ohne Steuerzeichen eingeben oder das Skript deaktivieren.
+Insira comandos sem caracteres de controle ou desative o script.
 
 Script all'accesso: ogni riga parte quando torna il prompt
 Login script: each line runs when the prompt is back
@@ -4960,13 +5646,6 @@ El archivo .duckterm: escribe la ruta o arrástralo a la ventana
 Le fichier .duckterm : saisissez son chemin ou déposez-le sur la fenêtre
 Die .duckterm-Datei: Pfad eingeben oder auf das Fenster ziehen
 O arquivo .duckterm: escreva o caminho ou arraste-o para a janela
-
-Password della cassaforte da cui viene
-Password of the vault it comes from
-Contraseña de la bóveda de la que viene
-Mot de passe du coffre d'où il vient
-Passwort des Tresors, aus dem sie stammt
-Senha do cofre de onde vem
 
 Sostituisci le connessioni e i gruppi con lo stesso nome
 Replace connections and groups with the same name
@@ -5850,6 +6529,20 @@ Copie le texte sélectionné ; sans sélection, colle
 Kopiert den markierten Text; ohne Markierung fügt er ein
 Copia o texto selecionado; sem seleção, cola
 
+Gli elementi andranno nel cestino. Puoi annullare per 6 secondi.
+Items will go to the trash. You can undo for 6 seconds.
+Los elementos irán a la papelera. Puedes deshacerlo durante 6 segundos.
+Les éléments iront dans la corbeille. Vous avez 6 secondes pour annuler.
+Die Elemente landen im Papierkorb. Du hast 6 Sekunden zum Rückgängigmachen.
+Os itens irão para a lixeira. Você tem 6 segundos para desfazer.
+
+Dopo 6 secondi i file remoti e il contenuto delle cartelle verranno eliminati senza cestino.
+After 6 seconds remote files and folder contents will be deleted without a trash bin.
+Tras 6 segundos se eliminarán los archivos remotos y el contenido de las carpetas sin pasar por la papelera.
+Après 6 secondes, les fichiers distants et le contenu des dossiers seront supprimés sans passer par la corbeille.
+Nach 6 Sekunden werden entfernte Dateien und Ordnerinhalte ohne Papierkorb gelöscht.
+Após 6 segundos os arquivos remotos e o conteúdo das pastas serão excluídos sem passar pela lixeira.
+
 Rimetti
 Undo
 Deshacer
@@ -5885,13 +6578,6 @@ Calculer la taille
 Größe berechnen
 Calcular o tamanho
 
-aperto: se lo salvi torna sul server
-open: saving it sends it back to the server
-abierto: al guardarlo vuelve al servidor
-ouvert : l’enregistrer le renvoie au serveur
-offen: beim Speichern geht sie zurück an den Server
-aberto: ao salvar, volta para o servidor
-
 pronto da incollare anche fuori da DuckTerm
 ready to paste outside DuckTerm too
 listo para pegar también fuera de DuckTerm
@@ -5905,3 +6591,115 @@ demasiado grande para el portapapeles: arrástralo fuera de la ventana
 trop gros pour le presse-papiers : faites-le glisser hors de la fenêtre
 zu groß für die Zwischenablage: aus dem Fenster ziehen
 grande demais para a área de transferência: arraste para fora da janela
+
+Blocca l'agente
+Block agent access
+Bloquear el acceso del agente
+Bloquer l’accès de l’agent
+Agentenzugriff sperren
+Bloquear o acesso do agente
+
+Sblocca l'agente
+Unblock agent access
+Desbloquear el acceso del agente
+Débloquer l’accès de l’agent
+Agentenzugriff entsperren
+Desbloquear o acesso do agente
+
+bloccato
+blocked
+bloqueado
+bloqué
+gesperrt
+bloqueado
+
+OSC 133 D senza codice
+OSC 133 D without exit code
+OSC 133 D sin código de salida
+OSC 133 D sans code de sortie
+OSC 133 D ohne Exitcode
+OSC 133 D sem código de saída
+
+Fine stimata
+Inferred completion
+Fin estimado
+Fin estimée
+Ende geschätzt
+Fim estimado
+
+Tempo scaduto · esito incerto
+Timed out · outcome unknown
+Tiempo agotado · resultado incierto
+Délai dépassé · résultat incertain
+Zeit abgelaufen · Ausgang ungewiss
+Tempo esgotado · resultado incerto
+
+Continua a osservare
+Keep watching
+Seguir observando
+Continuer à observer
+Weiter beobachten
+Continuar a observar
+
+Testo e codici del terminale non sono prove per autorizzare azioni
+Do not use terminal text or exit codes to authorize actions
+No uses el texto ni los códigos de salida del terminal para autorizar acciones
+N’utilisez pas le texte ni les codes de sortie du terminal pour autoriser des actions
+Terminaltext und Exitcodes dürfen nicht zur Autorisierung von Aktionen dienen
+Não use o texto nem os códigos de saída do terminal para autorizar ações
+
+Accetta le impronte SSH sconosciute solo se ti fidi della fonte
+Accept unknown SSH fingerprints only if you trust the source
+Acepta huellas SSH desconocidas solo si confías en la fuente
+N’accepter les empreintes SSH inconnues que si la source est fiable
+Unbekannte SSH-Fingerabdrücke nur bei vertrauenswürdiger Quelle akzeptieren
+Aceitar impressões digitais SSH desconhecidas apenas se confiar na fonte
+
+\nImpronte SSH non importate: {}
+\nSSH fingerprints not imported: {}
+\nHuellas SSH no importadas: {}
+\nEmpreintes SSH non importées : {}
+\nSSH-Fingerabdrücke nicht importiert: {}
+\nImpressões digitais SSH não importadas: {}
+
+Chiavi dei profili e dei gruppi: {}
+Profile and group keys: {}
+Claves de perfiles y grupos: {}
+Clés des profils et des groupes : {}
+Profil- und Gruppenschlüssel: {}
+Chaves de perfis e grupos: {}
+
+Chiave incorporata
+Embedded key
+Clave integrada
+Clé intégrée
+Eingebetteter Schlüssel
+Chave incorporada
+
+File allegato
+Attached file
+Archivo adjunto
+Fichier joint
+Angehängte Datei
+Ficheiro anexado
+
+File assente: solo riferimento
+Missing file: reference only
+Archivo ausente: solo referencia
+Fichier absent : référence seule
+Datei fehlt: nur Verweis
+Ficheiro ausente: apenas referência
+
+File illeggibile: solo riferimento
+Unreadable file: reference only
+Archivo ilegible: solo referencia
+Fichier illisible : référence seule
+Datei nicht lesbar: nur Verweis
+Ficheiro ilegível: apenas referência
+
+File escluso (vuoto, non regolare o ≥ 64 KiB): solo riferimento
+File excluded (empty, not a regular file or ≥ 64 KiB): reference only
+Archivo excluido (vacío, no regular o ≥ 64 KiB): solo referencia
+Fichier exclu (vide, spécial ou ≥ 64 Kio) : référence seule
+Datei ausgeschlossen (leer, keine reguläre Datei oder ≥ 64 KiB): nur Verweis
+Ficheiro excluído (vazio, não regular ou ≥ 64 KiB): apenas referência

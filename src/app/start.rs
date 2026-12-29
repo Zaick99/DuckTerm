@@ -97,11 +97,17 @@ fn side(room: f32) -> f32 {
 }
 
 fn place(q: &Profile) -> String {
-    format!("{} · {}", q.kind.label(), panes::cut(q.place(), 48))
+    let tags = q.tags.iter().map(|t| format!(" #{t}")).collect::<String>();
+    let security = if matches!(q.kind, Kind::Raw | Kind::Telnet) { format!("⚠ {} · ", tr("Non cifrato")) } else { String::new() };
+    format!("{security}{} · {}{tags}", q.kind.label(), panes::cut(q.place(), 48))
+}
+
+fn inventory_query(needle: &str) -> bool {
+    needle.split_whitespace().any(|w| w.starts_with('#') || w.to_lowercase().starts_with("env:"))
 }
 
 fn near(q: &Profile, needle: &str) -> bool {
-    format!("{} {} {}", q.name, q.host, q.group).to_lowercase().contains(needle)
+    q.matches_inventory(needle)
 }
 
 /// Una shell si cerca col suo nome o con quello del programma: `pwsh` trova PowerShell.
@@ -174,6 +180,7 @@ impl App {
             leave = ui.input(|i| i.key_pressed(Key::Escape) || i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(beside));
         }
         let (mut deed, mut fresh) = (None, false);
+        let mut batch = Vec::new();
         // La ricerca sta ferma in cima; scorre solo quello che c'è sotto.
         let open = !self.locked();
         if open {
@@ -195,6 +202,9 @@ impl App {
                     ui.add_space(12.0);
                 }
                 let goal = self.goal();
+                if open {
+                    self.inventory(ui, &mut batch);
+                }
                 if let Some(Goal::Address(q)) = &goal {
                     shelf(ui, p, tr("Nuovo indirizzo"), |ui, wide| {
                         let note = tr("Connessione SSH");
@@ -219,7 +229,24 @@ impl App {
                     self.saved_tiles(ui, p, &goal, &mut deed);
                 }
                 ui.add_space(16.0);
-                fresh = duck::soft(ui, tr("Nuova connessione…")).clicked();
+                ui.horizontal_wrapped(|ui| {
+                    fresh = duck::soft(ui, tr("Nuova connessione…")).clicked();
+                    if !duck::PHONE && self.quick.trim().is_empty() {
+                        if duck::soft(ui, tr("Prova due shell locali")).clicked() {
+                            batch = vec![Profile::of(Kind::Local); 2];
+                        }
+                        if duck::soft(ui, tr("Importa")).clicked() { self.import(); }
+                    }
+                });
+                if !duck::PHONE && !self.set.hide_group_hint && self.quick.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(tr("Trascina una scheda su un’altra per creare un gruppo."));
+                        if ui.small_button("×").clicked() {
+                            self.set.hide_group_hint = true;
+                            self.save_settings();
+                        }
+                    });
+                }
                 ui.add_space(20.0);
             });
         });
@@ -230,6 +257,11 @@ impl App {
                 self.go(i);
             }
             return ctx.request_repaint();
+        }
+        if !batch.is_empty() && self.dialog.is_none() {
+            self.open_selection(&ctx, batch);
+            self.quick.clear();
+            return;
         }
         match deed {
             // La pagina diventa la console: non resta indietro vuota.
@@ -300,6 +332,8 @@ impl App {
             return None;
         }
         let all: Vec<Profile> = self.profiles().into_iter().filter(|q| !q.off).collect();
+        // Un filtro non è un indirizzo e Invio non apre il primo host per errore.
+        if inventory_query(&needle) { return None; }
         let same = |s: &str| s.to_lowercase() == needle;
         let saved = |q: &Profile| Goal::Saved(q.name.clone());
         if let Some(q) = all.iter().find(|q| same(&q.name)) {
@@ -323,6 +357,66 @@ impl App {
             return Some(Goal::Shell(String::new()));
         }
         local::shells().iter().find(|s| known(s, &needle)).map(|s| Goal::Shell(if self.first_shell() == Some(s) { String::new() } else { s.1.clone() })).or_else(address)
+    }
+
+    fn inventory(&mut self, ui: &mut Ui, batch: &mut Vec<Profile>) {
+        let Safe::Open(v) = &self.safe else { return };
+        let filter = self.quick.trim().to_owned();
+        if filter.is_empty() {
+            if !v.data.filters.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for (title, query) in &v.data.filters {
+                        if ui.small_button(title).clicked() { self.quick.clone_from(query); }
+                    }
+                });
+            }
+            return;
+        }
+        if !inventory_query(&filter) { return; }
+        let saved = v.data.filters.contains_key(&filter);
+        let mut change = false;
+        let chosen: Vec<_> = v.data.profiles.iter().filter(|q| !q.off && q.matches_inventory(&filter)).collect();
+        ui.horizontal_wrapped(|ui| {
+            change = ui.small_button(if saved { tr("Rimuovi filtro") } else { tr("Salva filtro") }).clicked();
+            ui.label(count(chosen.len()));
+        });
+        if chosen.len() > 1 {
+            let identity: Vec<_> = chosen.iter().map(|q| (&q.name, &q.environment, &q.user, &q.host, q.port)).collect();
+            ui.push_id((&filter, identity), |ui| {
+                ui.collapsing(tr("Anteprima del gruppo temporaneo"), |ui| {
+                    for q in &chosen {
+                        ui.label(format!("{} · {} · {}@{}", q.inventory_label(), q.kind.label(), q.user, q.host));
+                    }
+                    ui.label(tr("L’apertura avvia anche gli script dei profili selezionati."));
+                    if ui.button(tr("Apri gruppo temporaneo")).clicked() {
+                        batch.extend(chosen.iter().map(|q| (*q).clone()));
+                    }
+                });
+            });
+        }
+        if change {
+            self.amend(|c| {
+                if saved { c.filters.remove(&filter); } else { c.filters.insert(filter.clone(), filter); }
+            });
+        }
+    }
+
+    fn open_selection(&mut self, ctx: &egui::Context, profiles: Vec<Profile>) {
+        let mut used = self.groups();
+        used.extend(self.tabs.iter().filter_map(|t| match &t.page { super::Page::Group(g) => Some(g.name.clone()), _ => None }));
+        used.extend(self.closed.iter().map(|q| q.group.clone()));
+        let Some(name) = (1..).map(|i| format!("{} {i}", tr("Gruppo temporaneo"))).find(|s| !used.contains(s)) else { return };
+        let mut ids = Vec::new();
+        for q in profiles {
+            let before = self.next;
+            self.open(ctx, q, None);
+            if self.next != before { ids.push(self.next); }
+            if self.dialog.is_some() { break; }
+        }
+        if ids.len() > 1 {
+            self.group_tab(&name);
+            self.join(ctx.content_rect().size(), &name, &ids);
+        }
     }
 
     fn first_shell(&self) -> Option<&'static (String, String)> {
@@ -417,7 +511,7 @@ impl App {
         for q in all.iter().filter(|q| !q.group.is_empty()) {
             *groups.entry(q.group.clone()).or_default() += 1;
         }
-        groups.retain(|g, _| g.to_lowercase().contains(&needle));
+        groups.retain(|g, _| !inventory_query(&needle) && g.to_lowercase().contains(&needle));
         all.retain(|q| near(q, &needle));
         if !groups.is_empty() {
             shelf(ui, p, tr("Gruppi"), |ui, wide| {
@@ -431,7 +525,7 @@ impl App {
                 }
             });
         }
-        if goal.is_none() && !needle.is_empty() {
+        if goal.is_none() && !needle.is_empty() && all.is_empty() {
             ui.add_space(14.0);
             duck::caption(ui, p, tr("Nessun risultato"));
         }
@@ -442,7 +536,7 @@ impl App {
         shelf(ui, p, tr("Connessioni"), |ui, wide| {
             for q in all {
                 let first = matches!(goal, Some(Goal::Saved(x)) if *x == q.name);
-                let r = Tile { icon: &q.icon, sign: '\u{f0c1}', name: &q.name, note: &place(&q), first }.show(ui, p, wide);
+                let r = Tile { icon: &q.icon, sign: '\u{f0c1}', name: &q.inventory_label(), note: &place(&q), first }.show(ui, p, wide);
                 duck::context(&r, |ui| {
                     if ui.button(tr("Apri")).clicked() {
                         *deed = Some(Deed::Open(q.clone()));
@@ -473,6 +567,19 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inventory_filters_are_exact_and_intersect() {
+        let mut p = Profile { name: "Web".into(), group: "Sistemi".into(), tags: vec!["Roma".into(), "edge".into()], environment: "Prod".into(), ..Profile::default() };
+        assert!(near(&p, "#roma #edge env:prod web"));
+        assert!(!near(&p, "#rom"));
+        assert!(!near(&p, "env:pro"));
+        assert!(!near(&p, "#"));
+        assert!(!near(&p, "env:"));
+        assert!(near(&p, "sistemi"));
+        p.tags.clear();
+        assert!(!near(&p, "#roma"));
+    }
 
     #[test]
     fn a_whole_address_is_not_a_search() {

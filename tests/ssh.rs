@@ -108,6 +108,52 @@ fn huge_paste_does_not_deadlock() {
     until(&s, yes, |s| screen(s).contains(&want));
 }
 
+fn startup_shell(commands: &str, delay: u16) -> Session {
+    let mut p = Profile::of(Kind::Local);
+    p.command = "/bin/sh -i".into();
+    p.name = "saved-local".into();
+    p.env = "PS1=lab~\nENV=".into();
+    let mut saved = serde_json::to_value(p).unwrap();
+    saved["startup"] = serde_json::json!({"enabled":true,"lines":commands,"prompt":"lab~","delay_ms":delay});
+    open(serde_json::from_value(saved).unwrap(), vec![])
+}
+
+#[test]
+fn automatic_prompt_holds_the_session_until_the_last_command_finishes() {
+    let mut p = Profile::of(Kind::Local);
+    p.command = "/bin/bash --noprofile --norc -i".into();
+    p.env = "PS1=lab$ ".into();
+    p.startup.enabled = true;
+    p.startup.lines = "printf 'start-%s\\n' running; sleep 1; printf 'end-%s\\n' finished".into();
+    let s = open(p, vec![]);
+    until(&s, yes, |s| screen(s).contains("start-running"));
+    assert!(s.shared.claim().is_none());
+    until(&s, yes, |s| screen(s).contains("end-finished") && s.shared.claim().is_some());
+}
+
+#[test]
+fn saved_local_startup_runs_once_in_the_same_shell() {
+    let s = startup_shell("cd /\r\n\nexport DUCK_TEST=quack\nprintf 'ok=%s:%s\\n' \"$DUCK_TEST\" \"$PWD\"", 350);
+    until(&s, yes, |s| screen(s).contains("lab~"));
+    assert!(!screen(&s).contains("cd /"));
+    until(&s, yes, |s| screen(s).contains("ok=quack:/"));
+    s.shared.input(b"echo after=$DUCK_TEST\r".to_vec());
+    until(&s, yes, |s| screen(s).contains("after=quack"));
+    assert_eq!(screen(&s).matches("ok=quack:/").count(), 1);
+}
+
+#[test]
+fn local_startup_stops_on_manual_input_or_question() {
+    let s = startup_shell("echo must-not-run", 600);
+    until(&s, yes, |s| screen(s).contains("lab~"));
+    s.shared.input(b"echo manual\r".to_vec());
+    let other = startup_shell("printf 'Password: '; read answer\necho must-not-run", 0);
+    until(&other, yes, |s| screen(s).trim_end().ends_with("Password:"));
+    std::thread::sleep(std::time::Duration::from_millis(850));
+    assert!(screen(&s).contains("manual"));
+    for t in [&s, &other] { assert!(!screen(t).contains("must-not-run")); }
+}
+
 #[test]
 fn local_shell() {
     let mut p = Profile::of(Kind::Local);
@@ -116,6 +162,325 @@ fn local_shell() {
     until(&s, yes, |s| failed(s).is_some());
     assert!(screen(&s).contains("quack"));
     assert_eq!(failed(&s).unwrap(), "Terminato con codice 3");
+}
+
+fn lab_shells(n: usize) -> Vec<Session> {
+    (0..n)
+        .map(|i| {
+            let mut p = Profile::of(Kind::Local);
+            p.command = format!("/usr/bin/env ROLE={i} PS1=sw# ENV= /bin/sh -i");
+            let s = open(p, vec![]);
+            until(&s, yes, |s| screen(s).trim_end().ends_with('#'));
+            s
+        })
+        .collect()
+}
+
+fn lab_members(shells: &[Session]) -> Vec<duckterm::group::Member<'_>> {
+    shells
+        .iter()
+        .enumerate()
+        .map(|(i, s)| duckterm::group::Member {
+            tab: i as u64,
+            name: i.to_string(),
+            s,
+            asking: false,
+        })
+        .collect()
+}
+
+fn lab_wait(g: &mut duckterm::group::Group, ready: impl Fn(&duckterm::group::Group) -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        g.poll();
+        if ready(g) {
+            return;
+        }
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn group_distinct_questions_require_selection() {
+    let shells = lab_shells(3);
+    let members = lab_members(&shells);
+    let mut g = duckterm::group::Group::default();
+    g.run("case $ROLE in 0) printf 'Password: ';; 1) printf 'Confirm? ';; *) printf 'Name? ';; esac; read x; echo got-$x", &members);
+    lab_wait(&mut g, |g| {
+        g.runs[0]
+            .machines
+            .iter()
+            .all(|m| matches!(m.state, duckterm::group::State::Waiting(_)))
+    });
+    assert!(!g.reply("alpha", true));
+    assert!(!g.reply("alpha", false));
+    let before: Vec<_> = shells.iter().map(|s| s.shared.typed()).collect();
+    assert_eq!(g.questions().len(), 3);
+    assert!(g.choose_question(1));
+    assert!(g.reply("alpha", false));
+    until(&shells[1], yes, |s| screen(s).contains("got-alpha"));
+    for i in [0, 2] {
+        assert_eq!(before[i], shells[i].shared.typed());
+    }
+}
+
+#[test]
+fn group_result_prepares_without_sending() {
+    use duckterm::group::{Group, Selection, State};
+    let shells = lab_shells(12);
+    let members = lab_members(&shells);
+    let mut g = Group::default();
+    g.run(
+        "case $ROLE in 0|1) echo 'error: failed';; 2) read x;; *) echo ok;; esac",
+        &members,
+    );
+    g.runs[0].machines[2].deadline = Instant::now();
+    lab_wait(&mut g, |g| {
+        g.runs[0]
+            .machines
+            .iter()
+            .all(|m| !matches!(m.state, State::Running))
+    });
+    let before: Vec<_> = shells.iter().map(|s| s.shared.typed()).collect();
+    assert_eq!(g.prepare_selection(Selection::Failed, &members), 2);
+    assert!(members.iter().all(|m| g.excluded(m.tab) == (m.tab >= 2)));
+    assert_eq!(
+        before,
+        shells.iter().map(|s| s.shared.typed()).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn group_output_without_status_never_unlocks_next_batch() {
+    use duckterm::group::{Group, Procedure};
+    let shells = lab_shells(2);
+    let members = lab_members(&shells);
+    let mut g = Group::default();
+    let before = shells[1].shared.typed();
+    let plan = Procedure { action: "echo controllo; false".into(), ..Default::default() };
+    assert!(g.prepare_plan(&plan, &members));
+    assert!(g.advance(&members));
+    lab_wait(&mut g, |g| !g.busy());
+    assert!(!g.advance(&members));
+    assert_eq!(shells[1].shared.typed(), before);
+}
+
+#[test]
+fn group_batches_stop_before_third() {
+    use duckterm::group::{Group, Procedure};
+    let shells = lab_shells(20);
+    let members = lab_members(&shells);
+    let mut g = Group::default();
+    let plan = Procedure {
+        action: r"if [ $ROLE = 3 ]; then printf 'error: failed\033]133;D;1\007'; else printf 'ok\033]133;D;0\007'; fi".into(),
+        sizes: "4,15".into(),
+        ..Default::default()
+    };
+    assert!(g.prepare_plan(&plan, &members));
+    let before = shells[5].shared.typed();
+    for n in [1, 4] {
+        assert!(g.advance(&members));
+        lab_wait(&mut g, |g| !g.busy());
+        assert_eq!(g.runs.last().unwrap().machines.len(), n);
+    }
+    assert!(!g.advance(&members));
+    assert_eq!(g.untouched().len(), 15);
+    assert_eq!(shells[5].shared.typed(), before);
+}
+
+#[test]
+fn group_uncertain_check_blocks_action() {
+    use duckterm::group::{Group, Procedure};
+    let shells = lab_shells(1);
+    let members = lab_members(&shells);
+    let mut g = Group::default();
+    let plan = Procedure {
+        pre: "read x".into(),
+        action: "echo change".into(),
+        verify: "echo ok".into(),
+        ..Default::default()
+    };
+    assert!(g.prepare_plan(&plan, &members));
+    assert!(g.advance(&members));
+    let before = shells[0].shared.typed();
+    g.runs[0].machines[0].deadline = Instant::now();
+    g.poll();
+    assert!(g.observe(0));
+    assert_eq!(before, shells[0].shared.typed());
+    shells[0].shared.input(*b"late\r");
+    lab_wait(&mut g, |g| !g.busy());
+    assert!(!g.advance(&members));
+    assert!(g.report().contains("read x"));
+    assert_eq!(g.runs.len(), 1);
+}
+
+#[test]
+fn group_procedure_checks_values_and_threshold() {
+    use duckterm::group::{Group, Procedure};
+    let shells = lab_shells(1);
+    let members = lab_members(&shells);
+    let mut g = Group::default();
+    let mut plan = Procedure {
+        pre: "echo {word}".into(),
+        action: r"printf 'action-{n}\033]133;D;0\007'".into(),
+        verify: "echo different".into(),
+        word: "a;b".into(), number: 7, expected: "OK".into(),
+        ..Default::default()
+    };
+    assert!(!g.prepare_plan(&plan, &members));
+    plan.word = "OK".into();
+    assert!(g.prepare_plan(&plan, &members));
+    for cmd in ["echo OK", r"printf 'action-7\033]133;D;0\007'", "echo different"] {
+        assert!(g.advance(&members));
+        lab_wait(&mut g, |g| !g.busy());
+        assert_eq!(g.runs.last().unwrap().command, cmd);
+    }
+    assert!(g.report().contains(duckterm::lang::tr("Verifica fallita")));
+}
+
+#[test]
+fn group_unreached_and_different_are_disjoint() {
+    use duckterm::group::{Group, Selection};
+    let shells = lab_shells(4);
+    let members = lab_members(&shells);
+    let mut g = Group::default();
+    let _claim = shells[3].shared.claim().unwrap();
+    g.run("if [ $ROLE = 1 ]; then echo odd; else echo same; fi", &members);
+    lab_wait(&mut g, |g| !g.busy());
+    assert_eq!(g.prepare_selection(Selection::Unreached, &members), 1);
+    assert!(!g.excluded(3));
+    assert_eq!(g.prepare_selection(Selection::Different, &members), 1);
+    assert!(!g.excluded(1));
+}
+
+#[test]
+fn group_prepared_step_rejects_intervening_input() {
+    use duckterm::group::{Group, Procedure};
+    let shells = lab_shells(1);
+    let members = lab_members(&shells);
+    let mut g = Group::default();
+    let plan = Procedure { action: "echo sample".into(), ..Default::default() };
+    assert!(g.prepare_plan(&plan, &members));
+    shells[0].shared.input(*b"x");
+    assert!(!g.advance(&members));
+    assert!(g.runs.is_empty());
+}
+
+#[test]
+fn group_jump_limit_and_prompt_context() {
+    use duckterm::group::{Group, Procedure, State};
+    let mut shells = lab_shells(4);
+    for s in &mut shells {
+        s.profile.jump = "bridge".into();
+    }
+    shells[0].profile.environment = "production".into();
+    shells[0].profile.tags = vec!["critical".into()];
+    let members = lab_members(&shells);
+    let mut g = Group::default();
+    let label = &g.targets(&members)[0].label;
+    assert!(label.contains("production") && label.contains("critical"));
+    let plan = Procedure { action: r"printf 'ok\033]133;D;0\007'".into(), per_jump: 2, ..Default::default() };
+    assert!(g.prepare_plan(&plan, &members));
+    for n in [1, 2, 1] {
+        assert!(g.advance(&members));
+        lab_wait(&mut g, |g| !g.busy());
+        assert_eq!(g.runs.last().unwrap().machines.len(), n);
+    }
+    g.run("printf 'Confirm? '; read x", &members);
+    lab_wait(&mut g, |g| g.runs.last().unwrap().machines.iter().all(|m| matches!(m.state, State::Waiting(_))));
+    assert_eq!(g.questions().len(), 2);
+    assert!(!g.reply("yes", false));
+}
+
+/// B legge senza una domanda visibile: la risposta per A non deve finire nella sua PTY.
+#[test]
+fn group_reply_only_reaches_waiting_shell() {
+    use duckterm::group::{Group, Member, State};
+    let shells = ["A", "B"].map(|role| {
+        let mut p = Profile::of(Kind::Local);
+        p.command = format!("/usr/bin/env ROLE={role} PS1=sw# ENV= /bin/sh -i");
+        let s = open(p, vec![]);
+        until(&s, yes, |s| screen(s).trim_end().ends_with('#'));
+        s
+    });
+    let members: Vec<_> = shells.iter().enumerate().map(|(i, s)| Member { tab: i as u64, name: i.to_string(), s, asking: false }).collect();
+    let mut g = Group::new("lab".into());
+    // Un agente ha già prenotato la prima sessione. Il comando comune deve restare fuori.
+    let claim = shells[0].shared.claim().unwrap();
+    let before = shells[0].shared.typed();
+    g.run("echo skipped", &members[..1]);
+    assert!(matches!(g.runs[0].machines[0].state, State::Failed(_)));
+    assert_eq!(shells[0].shared.typed(), before);
+    drop(claim);
+    g.runs.clear();
+    let confirmed = g.targets(&members);
+    let mut swapped = members;
+    swapped[0].tab = 99;
+    assert_ne!(g.targets(&swapped), confirmed);
+    swapped[0].tab = 0;
+    let members = swapped;
+    assert_eq!(g.targets(&members), confirmed);
+    g.run("if [ $ROLE = A ]; then printf 'Confirm? '; fi; read x; echo got-$x", &members);
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        g.poll();
+        if matches!(g.runs[0].machines[0].state, State::Waiting(_)) {
+            break;
+        }
+        assert!(Instant::now() < end, "{}", screen(&shells[0]));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(matches!(g.runs[0].machines[1].state, State::Running));
+    let before = shells[1].shared.typed();
+    assert!(!g.reply("secret", true));
+    assert!(g.reply("alpha", false));
+    until(&shells[0], yes, |s| screen(s).contains("got-alpha"));
+    assert_eq!(shells[1].shared.typed(), before);
+    // La domanda è sparita: nemmeno una seconda risposta può diventare input libero.
+    assert!(!g.reply("again", false));
+    assert_eq!(shells[1].shared.typed(), before);
+    shells[1].shared.input(*b"beta\r");
+    until(&shells[1], yes, |s| screen(s).contains("got-beta"));
+    assert!(!screen(&shells[1]).contains("alpha"));
+}
+
+#[test]
+fn group_deadline_is_local_and_observing_does_not_send_input() {
+    use duckterm::group::{Group, Member, State};
+    let shells = [0, 1].map(|_| {
+        let mut p = Profile::of(Kind::Local);
+        p.command = "/usr/bin/env PS1=sw# ENV= /bin/sh -i".into();
+        let s = open(p, vec![]);
+        until(&s, yes, |s| screen(s).trim_end().ends_with('#'));
+        s
+    });
+    let members: Vec<_> = shells.iter().enumerate().map(|(i, s)| Member { tab: i as u64, name: i.to_string(), s, asking: false }).collect();
+    let mut g = Group::new("lab".into());
+    g.run("read x; echo got-$x", &members);
+    let before = shells[0].shared.typed();
+    let other = g.runs[0].machines[1].deadline;
+    g.runs[0].machines[0].deadline = Instant::now();
+    g.poll();
+    assert!(matches!(g.runs[0].machines[0].state, State::Uncertain));
+    assert!(matches!(g.runs[0].machines[1].state, State::Running));
+    assert!(shells[0].shared.claim().is_none());
+    assert!(g.finished().is_none());
+    assert!(!g.observe(1));
+    assert!(g.observe(0));
+    assert_eq!(g.runs[0].machines[1].deadline, other);
+    assert!(g.runs[0].machines[0].deadline > Instant::now());
+    assert_eq!(shells[0].shared.typed(), before);
+    for s in &shells {
+        s.shared.input(*b"late\r");
+    }
+    let end = Instant::now() + Duration::from_secs(5);
+    while g.busy() {
+        g.poll();
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(g.runs[0].machines.iter().all(|m| m.text.contains("got-late")));
 }
 
 /// Tre shell, un comando: chi trova, chi no, chi sbaglia; e un paginatore da far scorrere.
@@ -153,7 +518,7 @@ fn group_runs_everywhere_and_sorts_the_answers() {
             g.poll();
             let waiting = g.runs.last().unwrap().machines.iter().filter(|m| matches!(m.state, State::Waiting(_))).count();
             if let Some(a) = answer.filter(|_| waiting == 3 && !answered) {
-                g.reply(a, false);
+                assert!(g.reply(a, true));
                 answered = true;
             }
             assert!(Instant::now() < end, "{cmd}: {}", screen(&all[0]));
@@ -162,6 +527,12 @@ fn group_runs_everywhere_and_sorts_the_answers() {
         let r = g.runs.last().unwrap();
         r.machines.iter().map(|m| (if let State::Done(o) = m.state { Some(o) } else { None }, m.text.clone())).collect()
     };
+    for cmd in ["echo controllo; true", "echo controllo; false"] {
+        assert_eq!(go(cmd, None)[0], (Some(Outcome::Hit), "controllo".into()));
+    }
+    assert_eq!(go("echo $?", None)[0].1, "1");
+    let osc = r"printf 'ok\033[0m\033]133;D;17\007'";
+    assert_eq!(go(osc, None)[0], (Some(Outcome::Error), "ok".into()));
     let r = go("find . -name x.conf", None);
     assert_eq!(r[0], (Some(Outcome::Nothing), String::new()));
     assert_eq!(r[1], (Some(Outcome::Hit), "./x.conf".into()));
@@ -175,6 +546,11 @@ fn group_runs_everywhere_and_sorts_the_answers() {
     for (o, t) in go(sudo, Some("papera")) {
         assert_eq!((o, t.as_str()), (Some(Outcome::Hit), "Password:\nok-papera"));
     }
+    use duckterm::group::{Completion, as_text};
+    assert_eq!(g.runs[0].machines[0].completion, Some(Completion::Heuristic));
+    let marked = &g.runs[3];
+    assert_eq!(marked.machines[0].completion, Some(Completion::Osc133D(Some(17))));
+    assert!(as_text(marked).contains("OSC 133 D: 17"));
 }
 
 /// Disconnettere è immediato anche con un incolla che nessuno legge, e poi ci si ricollega.

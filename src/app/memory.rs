@@ -80,9 +80,11 @@ impl App {
     }
 
     fn saved(&self) -> Saved {
-        let bare = !Vault::exists(crate::store::dir());
         let mut s = Saved::default();
         for t in &self.tabs {
+            if !t.restorable() || matches!(&t.page, Page::Group(g) if Self::private_group(&self.tabs, &g.name)) {
+                continue;
+            }
             let page = match &t.page {
                 Page::Start => continue,
                 Page::Group(g) => What::Group(g.name.clone()),
@@ -96,15 +98,6 @@ impl App {
                     }
                     // Ciò che sta nella cassaforte torna solo aprendola.
                     s.waiting += usize::from(p.kind != Kind::Local || !p.name.is_empty());
-                    // Senza cassaforte non si scrive nessun segreto.
-                    if bare {
-                        p.password.clear();
-                        p.key_pass.clear();
-                        if p.key.contains('\n') {
-                            p.key.clear();
-                        }
-                        p.steps.clear();
-                    }
                     What::Term { profile: Box::new(p), group: t.group.clone(), log: t.log.as_ref().map_or_else(String::new, |l| l.id.clone()), parked: t.parked }
                 }
             };
@@ -194,7 +187,7 @@ impl App {
                     // Una shell del computer già aperta prende il posto di quella di prima: mai due.
                     if profile.kind == Kind::Local
                         && let Some(t) = self.tabs.iter().find(|x| {
-                            !to.values().any(|id| *id == x.id) && matches!(&x.page, Page::Term(t) if !t.log.as_ref().is_some_and(|l| logs.contains(&l.id)) && t.s.profile == Profile { cwd: t.s.profile.cwd.clone(), ..(*profile).clone() })
+                            !to.values().any(|id| *id == x.id) && matches!(&x.page, Page::Term(t) if !t.private && !t.log.as_ref().is_some_and(|l| logs.contains(&l.id)) && t.s.profile == Profile { cwd: t.s.profile.cwd.clone(), ..(*profile).clone() })
                         })
                     {
                         to.insert(o.id, t.id);
@@ -205,12 +198,14 @@ impl App {
                     if now.as_ref().is_some_and(|p| p.off) {
                         continue;
                     }
+                    // Un profilo omonimo modificato non eredita il consenso della vecchia scheda.
+                    let startup = now.as_ref().is_some_and(|q| Self::allow_restore(&profile, std::slice::from_ref(q)));
                     let mut p = now.unwrap_or(*profile);
                     if p.kind == Kind::Local && !p.cwd.is_empty() && !std::path::Path::new(&p.cwd).is_dir() {
                         p.cwd.clear();
                     }
                     let n = self.tabs.len();
-                    self.open_as(ctx, p, None, Some((log, parked)));
+                    self.open_as(ctx, p, None, Some((log, parked, startup)));
                     if self.tabs.len() > n
                         && let Some(Tab { id, page: Page::Term(t), .. }) = self.tabs.last_mut()
                     {
@@ -281,6 +276,7 @@ impl App {
         let mut wait = |d: Duration| soon = Some(soon.map_or(d, |s| s.min(d)));
         for t in &mut self.tabs {
             let Page::Term(t) = &mut t.page else { continue };
+            if t.private { continue; }
             if t.s.shared.take_wiped()
                 && let Some(l) = &mut t.log
             {
@@ -301,7 +297,7 @@ impl App {
             }
         }
         if self.set.reopen && self.waiting.is_none() {
-            let look = format!("{:?}{:?}{}", self.wins.iter().map(|w| (&w.root, w.focus, w.big)).collect::<Vec<_>>(), self.tabs.iter().map(|t| (t.id, matches!(t.page, Page::Term(_)))).collect::<Vec<_>>(), self.active);
+            let look = format!("{:?}{:?}{}", self.wins.iter().map(|w| (&w.root, w.focus, w.big)).collect::<Vec<_>>(), self.tabs.iter().map(|t| (t.id, matches!(t.page, Page::Term(_)), t.restorable())).collect::<Vec<_>>(), self.active);
             if look != self.look.0 {
                 self.look = (look, Some(Instant::now()));
             }
@@ -322,6 +318,7 @@ impl App {
 
     /// Una scheda che si chiude: il suo testo resta per la prossima volta.
     pub(super) fn retire(&self, t: &super::Term) {
+        if t.private { return; }
         if let (Some(k), Some(l)) = (&self.keep, &t.log)
             && self.set.recall
             && t.s.shared.touched()

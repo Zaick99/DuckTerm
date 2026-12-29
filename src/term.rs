@@ -41,7 +41,14 @@ pub enum Status {
 }
 
 /// Una domanda della sessione all'utente: password, impronta, codice OTP.
+enum PromptKind {
+    Normal,
+    Easy,
+    Command,
+}
+
 pub struct Ask {
+    pub literal: bool,
     pub title: String,
     pub text: String,
     pub danger: bool,
@@ -62,7 +69,13 @@ pub struct Kex {
     pub post_quantum: bool,
 }
 
+fn next_generation() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 pub struct Shared {
+    generation: AtomicU64,
     ctx: egui::Context,
     pending: AtomicBool,
     last_frame: Mutex<Instant>,
@@ -76,6 +89,7 @@ pub struct Shared {
     scheme: Mutex<Arc<Scheme>>,
     clipboard: Mutex<Option<String>>,
     bell: AtomicBool,
+    claimed: AtomicBool,
     capturing: AtomicBool,
     capture: Mutex<Option<Capture>>,
     /// I file della macchina, finché è collegata in SSH.
@@ -86,6 +100,9 @@ pub struct Shared {
     far: Mutex<Option<String>>,
     /// Il gettone di chi ci gira dentro, se è una shell di questo computer.
     token: Mutex<Option<String>>,
+    /// Il blocco della scheda e la versione del permesso per le richieste in corso.
+    pub(crate) agent_blocked: AtomicBool,
+    pub(crate) agent_epoch: AtomicU64,
     /// L'ultima volta che ci ha scritto un agente.
     guest: Mutex<Option<Instant>>,
     /// Quante volte ci si è scritto.
@@ -111,6 +128,16 @@ pub struct Shared {
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// L'esclusiva sopravvive a una riconnessione finché il vecchio proprietario non la rilascia.
+pub struct Claim(Arc<Shared>);
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        self.0.end_capture();
+        self.0.claimed.store(false, Ordering::Release);
+    }
 }
 
 impl Shared {
@@ -214,9 +241,15 @@ impl Shared {
     pub(crate) fn set_token(&self, t: String) {
         *lock(&self.token) = Some(t);
     }
-    /// Prende la sessione per un comando; falso se ce n'è già uno.
-    pub fn claim(&self) -> bool {
-        !self.capturing.swap(true, Ordering::AcqRel)
+    /// Un solo comando attivo per sessione, anche se il futuro viene annullato.
+    pub fn claim(self: &Arc<Self>) -> Option<Claim> {
+        (!self.claimed.swap(true, Ordering::AcqRel)).then(|| Claim(self.clone()))
+    }
+    pub(crate) fn claimed(&self) -> bool {
+        self.claimed.load(Ordering::Acquire)
+    }
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
     }
     pub fn typed(&self) -> u64 {
         self.typed.load(Ordering::Relaxed)
@@ -323,6 +356,7 @@ impl Shared {
     }
     /// Pronta per un altro collegamento, con lo stesso schermo e lo stesso registro.
     pub(crate) fn renew(&self) {
+        self.generation.store(next_generation(), Ordering::Release);
         self.end_capture();
         self.refused.store(false, Ordering::Release);
         *lock(&self.kex) = None;
@@ -379,18 +413,24 @@ impl Shared {
         ok: &'static str,
         danger: bool,
     ) -> Option<Vec<String>> {
-        self.pose(title.into(), text.into(), fields, ok, danger, false).await
+        self.pose(title.into(), text.into(), fields, ok, danger, PromptKind::Normal).await
     }
 
     /// Una domanda senza rischi: basta Invio.
     pub async fn agree(&self, title: String, text: &str, ok: &'static str) -> bool {
-        self.pose(title, text.into(), vec![], ok, false, true).await.is_some()
+        self.pose(title, text.into(), vec![], ok, false, PromptKind::Easy).await.is_some()
     }
 
-    async fn pose(&self, title: String, text: String, fields: Vec<(String, bool)>, ok: &'static str, danger: bool, easy: bool) -> Option<Vec<String>> {
+    pub(crate) async fn confirm_command(&self, title: &str, text: String, ok: &'static str) -> bool {
+        self.pose(title.into(), text, vec![], ok, true, PromptKind::Command).await.is_some()
+    }
+
+    async fn pose(&self, title: String, text: String, fields: Vec<(String, bool)>, ok: &'static str, danger: bool, kind: PromptKind) -> Option<Vec<String>> {
+        let easy = matches!(kind, PromptKind::Easy);
+        let literal = matches!(kind, PromptKind::Command);
         let (reply, answer) = oneshot::channel();
         let wrong = lock(&self.wrong).take();
-        lock(&self.asks).push_back(Ask { title, text, danger, easy, fields, ok, wrong, reply });
+        lock(&self.asks).push_back(Ask { title, text, literal, danger, easy, fields, ok, wrong, reply });
         self.notify();
         struct Out<'a>(&'a AtomicUsize);
         impl Drop for Out<'_> {
@@ -428,9 +468,9 @@ impl EventListener for Proxy {
             }
             Event::ColorRequest(i, f) => {
                 let c = lock(&s.scheme).index(i);
-                s.input(f(c).into_bytes());
+                s.send(Cmd::Input(f(c).into_bytes()));
             }
-            Event::TextAreaSizeRequest(f) => s.input(f(s.size()).into_bytes()),
+            Event::TextAreaSizeRequest(f) => s.send(Cmd::Input(f(s.size()).into_bytes())),
             Event::Bell => {
                 s.bell.store(true, Ordering::Release);
                 s.wake();
@@ -495,13 +535,17 @@ pub fn new(ctx: &egui::Context, scrollback: usize, scheme: Arc<Scheme>) -> (Scre
         scheme: Mutex::new(scheme),
         clipboard: Mutex::new(None),
         bell: AtomicBool::new(false),
+        claimed: AtomicBool::new(false),
         capturing: AtomicBool::new(false),
         capture: Mutex::new(None),
         remote: Mutex::new(None),
         tunnels: Mutex::new(None),
         far: Mutex::new(None),
+        agent_blocked: AtomicBool::new(false),
+        agent_epoch: AtomicU64::new(0),
         token: Mutex::new(None),
         guest: Mutex::new(None),
+        generation: AtomicU64::new(next_generation()),
         typed: AtomicU64::new(0),
         asked: AtomicUsize::new(0),
         moves: Mutex::default(),

@@ -15,7 +15,7 @@ fn help() -> &'static str {
   -l, --local [comando]    shell locale
   -V, --version            versione
 
-Senza argomenti apre una shell locale.",
+Senza argomenti ripristina le schede o mostra la pagina iniziale.",
     )
 }
 
@@ -42,6 +42,38 @@ fn parse(args: &[String]) -> Result<Option<Profile>, String> {
     match p.problem() {
         Some(e) => Err(e.into()),
         None => Ok(Some(p)),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn missing_keyboard(x11: bool, wayland: bool, available: impl Fn(&std::ffi::CStr) -> bool) -> Option<&'static str> {
+    if !available(c"libxkbcommon.so.0") {
+        Some("libxkbcommon.so.0")
+    } else if x11 && !wayland && !available(c"libxkbcommon-x11.so.0") {
+        Some("libxkbcommon-x11.so.0")
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn check_keyboard() {
+    let set = |key| std::env::var_os(key).is_some_and(|s| !s.is_empty());
+    let wayland = set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET");
+    let available = |name: &std::ffi::CStr| {
+        // SAFETY: nomi costanti terminati da NUL; nessun simbolo sopravvive al dlclose.
+        unsafe {
+            let handle = libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
+            if handle.is_null() {
+                return false;
+            }
+            libc::dlclose(handle);
+            true
+        }
+    };
+    if let Some(name) = missing_keyboard(set("DISPLAY"), wayland, available) {
+        eprintln!("DuckTerm: cannot load {name}. Debian/Ubuntu: sudo apt install libxkbcommon0 libxkbcommon-x11-0 libxcb-xkb1");
+        std::process::exit(1);
     }
 }
 
@@ -77,6 +109,8 @@ fn main() -> eframe::Result {
         eprintln!("{e}\n\n{}", help());
         std::process::exit(2);
     });
+    #[cfg(target_os = "linux")]
+    check_keyboard();
     duckterm::store::private();
     duckterm::run(duckterm::app::options(), open)
 }
@@ -89,8 +123,20 @@ mod tests {
         parse(&[s.into()]).unwrap().unwrap()
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn x11_needs_its_keyboard_library_but_wayland_does_not() {
+        assert_eq!(missing_keyboard(true, false, |_| false), Some("libxkbcommon.so.0"));
+        let base_only = |name: &std::ffi::CStr| name == c"libxkbcommon.so.0";
+        assert_eq!(missing_keyboard(true, false, base_only), Some("libxkbcommon-x11.so.0"));
+        assert_eq!(missing_keyboard(true, true, base_only), None);
+        assert_eq!(missing_keyboard(true, false, |_| true), None);
+    }
+
     #[test]
     fn command_line() {
+        assert!(parse(&[]).unwrap().is_none());
+        assert_eq!(p("--local").kind, Kind::Local);
         assert_eq!((p("root@srv").kind, p("root@srv").port), (Kind::Ssh, 22));
         assert_eq!((p("telnet://sw01").port, p("telnet://sw01:2323").port), (23, 2323));
         assert_eq!(p("ssh://a@[::1]:2200/").port, 2200);

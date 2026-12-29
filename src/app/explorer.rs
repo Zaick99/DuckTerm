@@ -21,6 +21,10 @@ use crate::peek::{self, Peek};
 use crate::term::{Shared, lock};
 use crate::tf;
 
+#[cfg(test)]
+#[path = "explorer_selection_test.rs"]
+mod selection_tests;
+
 const ROW: f32 = if duck::PHONE { 36.0 } else { 24.0 };
 const TABS: f32 = 28.0;
 const FOOT: f32 = 28.0;
@@ -51,7 +55,7 @@ pub enum Ask {
     /// Dei file di una macchina: si aprono qui, e salvandoli tornano là.
     Edit(u64, Vec<String>),
     /// La cartella in cui si è scelto, e cosa.
-    Remove { at: Browser, dir: String, entries: Vec<Entry> },
+    Remove { at: Browser, dir: String, entries: Vec<Entry>, forever: bool },
     /// Una copia accanto all'originale.
     Twin(u64, Vec<String>, String),
     /// Negli appunti; vero se incollando si sposta.
@@ -86,7 +90,6 @@ pub struct Drawer {
     at: usize,
     hidden: bool,
     done: Done,
-    next: u64,
     /// Ciò che si sta spostando, mentre si cerca la cartella giusta.
     moving: Option<(u64, Vec<String>)>,
     /// Il nome da mostrare mentre la barra dello spostamento si richiude.
@@ -223,8 +226,6 @@ struct Folder {
     batch: Option<Batch>,
     band: Option<Band>,
     look: bool,
-    /// Quanti se ne stanno andando e quanto resta, anche mentre la striscia si richiude.
-    gone: (usize, f32),
     glance: Option<Glance>,
     /// Da quando il file da guardare è questo: scorrendo in fretta non se ne legge nessuno.
     since: Option<(String, Instant)>,
@@ -252,6 +253,10 @@ struct Desk<'a> {
     out: &'a mut Vec<Ask>,
     steps: &'a mut Vec<Step>,
     spots: &'a mut Spots,
+}
+
+fn confirm_removal(local: bool, forever: bool, entries: &[Entry]) -> bool {
+    forever || entries.len() > 1 || (!local && entries.iter().any(|e| e.dir && !e.link))
 }
 
 fn list_id(folder: u64) -> Id {
@@ -414,8 +419,10 @@ impl Drawer {
     }
 
     fn folder(&mut self, on: u64, path: Option<String>) -> Folder {
-        self.next += 1;
-        Folder { id: self.next, on, first: path, ..Default::default() }
+        // Il focus di egui è condiviso anche fra esploratori di terminali diversi.
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Folder { id: NEXT.fetch_add(1, Ordering::Relaxed), on, first: path, ..Default::default() }
     }
 
     /// Apre l'esplora file su una cartella di quella macchina.
@@ -914,10 +921,12 @@ impl Folder {
             let mut shown = arrange(&list, &self.filter, self.by, self.down, *d.hidden);
             let leaving = &key.7;
             if !leaving.is_empty() {
-                shown.retain(|i| {
-                    let p = join(&path, &list[*i].name);
+                let visible = |name: &str| {
+                    let p = join(&path, name);
                     !leaving.iter().any(|g| p.strip_prefix(g.as_str()).is_some_and(|r| r.is_empty() || r.starts_with('/')))
-                });
+                };
+                shown.retain(|i| visible(&list[*i].name));
+                self.pick.retain(|name| visible(name));
             }
             self.shown = Arc::new(shown);
             self.shown_for = Some(key);
@@ -1260,8 +1269,8 @@ impl Folder {
         if entries.is_empty() {
             return;
         }
-        if forever {
-            return d.out.push(Ask::Remove { at: b.clone(), dir: self.was.clone(), entries });
+        if confirm_removal(matches!(&b.end, Machine::Here(_)), forever, &entries) {
+            return d.out.push(Ask::Remove { at: b.clone(), dir: self.was.clone(), entries, forever });
         }
         // Il cursore passa a chi viene dopo, così si può continuare.
         let at = shown.iter().rposition(|i| self.pick.contains(&list[*i].name)).unwrap_or(0);
@@ -1319,6 +1328,15 @@ impl Folder {
                             }
                         }
                         Key::F2 => self.rename(list, shown),
+                        // Con Ctrl fisico su macOS arrivano tasti, non gli eventi di ⌘.
+                        Key::C | Key::X
+                            if m.ctrl && !m.alt && !m.shift && !self.pick.is_empty() =>
+                        {
+                            d.out.push(Ask::Clip(self.on, self.chosen(), key == Key::X));
+                        }
+                        Key::V if m.ctrl && !m.alt && !m.shift && self.was.starts_with('/') => {
+                            d.out.push(Ask::Paste(self.on, self.was.clone()));
+                        }
                         Key::F5 => b.refresh(),
                         Key::A if cmd => self.pick = shown.iter().map(|i| list[*i].name.clone()).collect(),
                         Key::Z if cmd => if b.going().is_some() { b.restore() } else { b.undo() },
@@ -1600,6 +1618,9 @@ impl Folder {
         } else if resp.middle_clicked() && e.dir {
             d.steps.push(Step::Tab(self.on, full.clone()));
         } else if resp.clicked() {
+            // Il rilascio sulla riga toglie il focus allo sfondo: si ridà alla lista,
+            // così le scorciatoie usano lo stesso pannello del trascinamento.
+            ui.memory_mut(|m| m.request_focus(list_id(self.id)));
             self.select(&e.name, list, shown, if in_box { Modifiers::CTRL } else { m });
         } else if resp.secondary_clicked() && !on {
             self.select(&e.name, list, shown, Modifiers::NONE);
@@ -1783,11 +1804,8 @@ impl Folder {
 
     /// Cosa si è eliminato, e il modo di riaverlo finché si è in tempo.
     fn regret(&mut self, ui: &mut Ui, p: &Palette, b: &Browser, r: Rect) {
-        if let Some((n, left)) = b.going() {
-            self.gone = (n, left);
-            ui.ctx().request_repaint_after(Duration::from_millis(33));
-        }
-        let (n, left) = self.gone;
+        let Some((n, left)) = b.going() else { return };
+        ui.ctx().request_repaint_after(Duration::from_millis(33));
         let clip = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
         clip.hline(r.x_range(), r.top(), Stroke::new(1.0_f32, p.separator));
         clip.hline(r.left()..=r.left() + r.width() * left, r.top() + 1.0, Stroke::new(2.0_f32, p.accent));

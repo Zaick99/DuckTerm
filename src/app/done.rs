@@ -5,7 +5,7 @@ use std::time::Duration;
 use eframe::egui::{Context, UserAttentionType, ViewportCommand};
 
 use super::{App, Page, Tab};
-use crate::tf;
+use crate::{lang::tr, tf};
 
 /// Sotto a questo tempo lo si è aspettato guardando.
 const LONG: Duration = Duration::from_secs(10);
@@ -21,8 +21,8 @@ pub struct Done {
 
 impl Done {
     pub fn text(&self) -> String {
-        let how = if self.bad { tf!("Finito con errori in {}", span(self.took)) } else { tf!("Finito in {}", span(self.took)) };
-        format!("{how}\n{}", super::panes::cut(&self.command, 60))
+        let how = if self.bad { tf!("Possibili errori dopo {}", span(self.took)) } else { tf!("Finito in {}", span(self.took)) };
+        format!("{how} · {}\n{}", tr("Esito non verificato"), super::panes::cut(&self.command, 60))
     }
 }
 

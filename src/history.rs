@@ -21,8 +21,24 @@ struct Entry {
     text: String,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Scope {
+    #[default]
+    Host,
+    Group,
+    Global,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sources {
+    pub scope: Scope,
+    pub local: bool,
+}
+
 #[derive(Default)]
 pub struct History {
+    pub sources: Sources,
     /// Dal più vecchio al più recente.
     list: Vec<Entry>,
     /// La storia della shell di questo computer: si legge e basta.
@@ -30,12 +46,21 @@ pub struct History {
     pub dirty: bool,
 }
 
-/// Dove è stato dato un comando: la connessione, per nome.
+/// Il titolo non identifica la destinazione: può essere riutilizzato per un altro host.
 pub fn place(p: &Profile) -> String {
-    if p.kind == Kind::Local && p.name.is_empty() { "locale".into() } else { p.title() }
+    if p.kind == Kind::Local && p.name.is_empty() {
+        return "locale".into();
+    }
+    format!("{:?}", (p.kind, &p.host, p.port, &p.user, &p.jump, &p.device, &p.name))
 }
 
 impl History {
+    pub fn record(&mut self, private: bool, place: &str, group: &str, text: &str) {
+        if !private {
+            self.add(place, group, text);
+        }
+    }
+
     pub fn add(&mut self, place: &str, group: &str, text: &str) {
         // Uno spazio davanti è il modo solito di dire «questo non ricordarlo».
         if text.starts_with(' ') || text.trim().chars().count() < 2 || text.chars().any(char::is_control) {
@@ -81,6 +106,12 @@ impl History {
         for e in self.list.iter().rev() {
             let Some(rest) = e.text.strip_prefix(typed).filter(|r| !r.is_empty()) else { continue };
             let rank = if e.place == place { 0 } else if !group.is_empty() && e.group == group { 1 } else { 2 };
+            match self.sources.scope {
+                Scope::Host if rank != 0 => continue,
+                Scope::Group if group.is_empty() && rank != 0 => continue,
+                Scope::Group if !group.is_empty() && e.group != group => continue,
+                _ => {}
+            }
             if best.is_none_or(|b| rank < b.0) {
                 best = Some((rank, rest));
             }
@@ -91,7 +122,7 @@ impl History {
         let shell = || self.shell.iter().rev().find_map(|c| c.strip_prefix(typed).filter(|r| !r.is_empty()));
         match best {
             Some((0 | 1, r)) => Some(r),
-            other => (place == "locale").then(shell).flatten().or(other.map(|b| b.1)),
+            other => (self.sources.local && place == "locale").then(shell).flatten().or(other.map(|b| b.1)),
         }
     }
 
@@ -130,6 +161,10 @@ impl History {
     }
 
     pub fn read_shells(&mut self) {
+        self.shell.clear();
+        if !self.sources.local {
+            return;
+        }
         let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default();
         let mut files = vec![home.join(".bash_history"), home.join(".zsh_history"), home.join(".local/share/fish/fish_history")];
         if let Some(d) = std::env::var_os("APPDATA") {
@@ -169,8 +204,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn privato_sentinel_excluded_after_restart() {
+        let mut h = History::default();
+        h.record(true, "node", "prod", "echo SENTINEL");
+        h.record(false, "node", "prod", "pwd");
+        let saved = h.to_bytes();
+        assert!(!String::from_utf8_lossy(&saved).contains("SENTINEL"));
+        let mut restored = History::default();
+        restored.merge(&saved);
+        assert_eq!(restored.complete("node", "prod", "echo "), None);
+        assert_eq!(restored.complete("node", "prod", "pw"), Some("d"));
+    }
+
+    #[test]
+    fn privato_host_default() {
+        let mut h = History::default();
+        h.add("a", "prod", "echo SENTINEL_OTHER");
+        assert_eq!(h.complete("b", "prod", "echo "), None);
+        let mut p = Profile::of(Kind::Ssh);
+        p.name = "same".into();
+        p.host = "alpha".into();
+        let first = place(&p);
+        p.host = "beta".into();
+        assert_ne!(place(&p), first);
+    }
+
+    #[test]
+    fn privato_group_and_local_sources_are_independent() {
+        let mut h = History::default();
+        h.sources.scope = Scope::Group;
+        h.add("a", "lab", "show secrets");
+        assert_eq!(h.complete("a", "prod", "show "), None);
+        assert_eq!(h.complete("b", "lab", "show "), Some("secrets"));
+        h.shell.push("echo external".into());
+        assert_eq!(h.complete("locale", "", "echo "), None);
+        h.sources.local = true;
+        assert_eq!(h.complete("locale", "", "echo "), Some("external"));
+        h.sources.local = false;
+        h.read_shells();
+        assert!(h.shell.is_empty());
+    }
+
+    #[test]
     fn nearest_machine_wins_then_the_most_recent() {
         let mut h = History::default();
+        h.sources.scope = Scope::Global;
         h.add("a", "g", "show version");
         h.add("b", "g", "show vlan");
         h.add("c", "", "show inventory");

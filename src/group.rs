@@ -24,6 +24,8 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// Un'esecuzione vecchia si può sempre ripetere; tenerle tutte no.
 const KEEP: usize = 30;
+mod workflow;
+pub use workflow::{Procedure, Selection};
 
 /// Una sessione del gruppo, come la vede la shell comune.
 pub struct Member<'a> {
@@ -34,7 +36,11 @@ pub struct Member<'a> {
     pub asking: bool,
 }
 
+const WATCH: Duration = Duration::from_secs(120);
+
 pub enum State {
+    /// La scadenza non implica che il programma sia terminato.
+    Uncertain,
     Running,
     Waiting(String),
     Done(Outcome),
@@ -42,7 +48,18 @@ pub enum State {
     Failed(String),
 }
 
+/// Indizi del terminale, non prove di successo né autorizzazioni.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Completion {
+    Heuristic,
+    Osc133D(Option<i32>),
+}
+
 pub struct Machine {
+    sent: bool,
+    context: String,
+    pub completion: Option<Completion>,
+    pub deadline: Instant,
     pub tab: u64,
     pub name: String,
     pub state: State,
@@ -53,6 +70,7 @@ pub struct Machine {
     long: Vec<u32>,
     errors: Vec<usize>,
     shared: Arc<Shared>,
+    claim: Option<crate::term::Claim>,
     /// Il comando esegue qualcosa: conta l'esito.
     act: bool,
     digest: Option<Digest>,
@@ -111,7 +129,7 @@ const PART: usize = 24;
 
 impl Machine {
     pub fn busy(&self) -> bool {
-        matches!(self.state, State::Running | State::Waiting(_))
+        matches!(self.state, State::Running | State::Waiting(_) | State::Uncertain)
     }
 
     fn set(&mut self, text: String) {
@@ -260,12 +278,30 @@ impl Machine {
     /// Cosa dire della macchina oltre al suo testo.
     fn note(&self) -> Option<String> {
         match &self.state {
+            State::Uncertain => Some(tr("Tempo scaduto · esito incerto").into()),
             State::Running => Some(tr("… in corso").into()),
-            State::Waiting(w) => Some(tf!("… aspetta: {}", w)),
+            State::Waiting(w) => Some(tf!("… aspetta: {}", preview(w))),
             State::Failed(e) => Some(e.clone()),
-            State::Done(Outcome::Nothing) => Some(tr("nessun riscontro").into()),
-            State::Done(_) if self.starts.is_empty() => Some(tr("fatto").into()),
-            State::Done(_) => None,
+            State::Done(outcome) => {
+                let source = match self.completion? {
+                    Completion::Osc133D(Some(n)) => format!("OSC 133 D: {n}"),
+                    Completion::Osc133D(None) => tr("OSC 133 D senza codice").into(),
+                    Completion::Heuristic => tr("Fine stimata").into(),
+                };
+                let detail = if self.text.trim().is_empty() {
+                    tr("senza output")
+                } else if *outcome == Outcome::Nothing {
+                    tr("nessun riscontro")
+                } else {
+                    ""
+                };
+                let mut note = format!("{source} · {}", tr("Esito non verificato"));
+                if !detail.is_empty() {
+                    note += " · ";
+                    note += detail;
+                }
+                Some(note)
+            }
         }
     }
 
@@ -285,10 +321,10 @@ impl Machine {
     fn shown(&self, f: Filter) -> (usize, bool) {
         let nothing = matches!(self.state, State::Done(Outcome::Nothing));
         match f {
-            Filter::Useful if nothing => (0, false),
+            Filter::Useful if nothing => (0, matches!(self.completion, Some(Completion::Osc133D(_)))),
             _ if self.brief(f) => (self.rows.len(), self.note().is_some()),
-            Filter::All if nothing => (0, true),
-            Filter::Errors => (self.errors.len(), matches!(self.state, State::Failed(_))),
+            Filter::All if nothing => (self.starts.len(), true),
+            Filter::Errors => (self.errors.len(), matches!(self.state, State::Failed(_) | State::Uncertain)),
             _ => (self.starts.len(), self.note().is_some()),
         }
     }
@@ -318,23 +354,18 @@ impl Run {
         if f == Filter::Compare && self.set.is_none() { Filter::All } else { f }
     }
 
-    fn compare(&mut self) {
+    fn compare(&mut self, mode: compare::Mode) {
         let done: Vec<usize> = (0..self.machines.len()).filter(|i| matches!(self.machines[*i].state, State::Done(_))).collect();
         if done.len() > 1 {
             let list: Vec<(&str, &str)> = done.iter().map(|i| (self.machines[*i].name.as_str(), self.machines[*i].text.as_str())).collect();
-            self.set = Some((compare::compare(&list), done));
+            self.set = Some((compare::using(&list, mode), done));
         }
-    }
-
-    /// Chi non ha finito non si confronta: se ne dice il perché, in fondo.
-    fn failed(&self) -> impl Iterator<Item = (usize, &Machine)> {
-        self.machines.iter().enumerate().filter(|(_, m)| !matches!(m.state, State::Done(_)))
     }
 
     /// Quante righe occupa.
     fn tall(&self, f: Filter, wide: usize) -> usize {
         match (&self.set, self.filter(f)) {
-            (Some((c, _)), Filter::Compare) => c.rows.iter().map(|r| lines(r.long + mark(r.kind).len(), self.set_cols(wide))).sum::<usize>() + self.failed().count(),
+            (Some((c, _)), Filter::Compare) => c.rows.iter().map(|r| lines(r.long + mark(r.kind).len(), self.set_cols(wide))).sum::<usize>() + self.machines.len(),
             (_, f) => self.machines.iter().map(|m| m.tall(f, self.cols(wide))).sum(),
         }
     }
@@ -352,7 +383,7 @@ impl Run {
 
     fn set_pad(&self) -> usize {
         let blocks = self.set.as_ref().map_or(0, |s| s.0.blocks.len());
-        (0..blocks).map(|b| self.speaker(b).chars().count()).chain(self.failed().map(|(_, m)| m.name.chars().count())).max().unwrap_or(0).min(NAME)
+        (0..blocks).map(|b| self.speaker(b).chars().count()).chain(self.machines.iter().map(|m| m.name.chars().count())).max().unwrap_or(0).min(NAME)
     }
 
     fn set_cols(&self, wide: usize) -> usize {
@@ -388,6 +419,8 @@ enum Filter {
 
 #[derive(Default)]
 pub struct Group {
+    choice: Option<Route>,
+    workflow: workflow::Workflow,
     pub name: String,
     pub runs: Vec<Run>,
     /// Quanti, dal primo, `clean` ha fatto scorrere in alto.
@@ -398,6 +431,9 @@ pub struct Group {
     /// Si è appena dato un comando: si torna in fondo, dove arriva la risposta.
     down: bool,
     input: String,
+    // Durante la scrittura resta vincolata la destinazione mostrata prima del primo tasto.
+    displayed: Option<Route>,
+    stale: bool,
     history: Vec<String>,
     recall: usize,
     filter: Filter,
@@ -412,9 +448,19 @@ pub struct Group {
     told: bool,
 }
 
+#[derive(Debug, PartialEq)]
+pub struct Target {
+    tab: u64,
+    generation: u64,
+    typed: u64,
+    pub label: String,
+    pub selected: bool,
+    ready: bool,
+}
+
 pub enum Ask {
     /// Un comando rischioso: l'applicazione chiede conferma e poi chiama `run`.
-    Confirm(String, usize),
+    Confirm(String, Vec<Target>),
     Go(u64),
     Disconnect,
     Connect,
@@ -439,10 +485,28 @@ pub struct Look<'a> {
 
 const QUIET: std::time::Duration = std::time::Duration::from_millis(900);
 
+fn preview(question: &str) -> &str {
+    &question[..question.char_indices().nth(80).map_or(question.len(), |(i, _)| i)]
+}
+
 /// Chiede qualcosa che non si deve vedere.
 fn hides(prompt: &str) -> bool {
     let w = prompt.to_lowercase();
-    ["passw", "passphrase", "pin"].iter().any(|k| w.contains(k))
+    ["passw", "passphrase", "pin", "otp", "token", "secret", "verification code", "contraseña", "mot de passe", "senha"].iter().any(|k| w.contains(k))
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Route {
+    run: Option<Instant>,
+    question: Option<String>,
+    context: String,
+    targets: Vec<(u64, u64)>, // scheda e contatore degli invii
+}
+
+impl Route {
+    fn secret(&self) -> bool {
+        self.question.as_deref().is_some_and(hides)
+    }
 }
 
 impl Group {
@@ -459,24 +523,62 @@ impl Group {
         self.runs.last().is_some_and(|r| r.machines.iter().any(Machine::busy))
     }
 
+    pub fn targets(&self, members: &[Member]) -> Vec<Target> {
+        members.iter().map(|m| {
+            let p = &m.s.profile;
+            let mut label = if p.host.is_empty() { m.name.clone() } else {
+                format!("{} · {}@{}:{}", m.name, p.user, p.host, p.port)
+            };
+            if !p.environment.is_empty() || !p.tags.is_empty() {
+                label.push_str(&format!(" · {} [{}]", p.environment, p.tags.join(", ")));
+            }
+            Target {
+                tab: m.tab,
+                generation: m.s.shared.generation(),
+                typed: m.s.shared.typed(),
+                label,
+                selected: !self.off.contains(&m.tab),
+                ready: !m.asking && m.s.shared.status() == Status::Open,
+            }
+        }).collect()
+    }
+
     pub fn run(&mut self, command: &str, members: &[Member]) {
+        if self.busy() {
+            return;
+        }
+        self.workflow.reset_run();
+        self.dispatch(command, members, None);
+    }
+
+    fn dispatch(&mut self, command: &str, members: &[Member], batch: Option<&[u64]>) {
+        self.choice = None;
         let act = digest::acts(command);
         let machines = members
             .iter()
-            .filter(|m| !self.off.contains(&m.tab))
+            .filter(|m| batch.map_or_else(|| !self.off.contains(&m.tab), |tabs| tabs.contains(&m.tab)))
             .map(|m| {
                 let shared = m.s.shared.clone();
                 let full = m.s.screen.lock().mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN);
+                let mut claim = None;
                 let state = match shared.status() {
+                    Status::Open if m.asking => State::Failed(tr("aspetta una risposta").into()),
                     Status::Open if full => State::Failed(tr("Occupata da un programma a tutto schermo").into()),
                     Status::Open => {
-                        shared.run(&m.s.screen, command);
-                        State::Running
+                        claim = shared.claim();
+                        if claim.is_some() {
+                            shared.run(&m.s.screen, command);
+                            State::Running
+                        } else {
+                            State::Failed(tr("Sessione occupata da un altro comando").into())
+                        }
                     }
                     Status::Connecting => State::Failed(tr("Non ancora connessa").into()),
                     Status::Closed(_) => State::Failed(tr("Sessione chiusa").into()),
                 };
-                Machine { tab: m.tab, name: m.name.clone(), state, text: String::new(), starts: vec![], long: vec![], errors: vec![], shared, act, digest: None, rows: vec![], open: Open::Shut, more: false, turn: None }
+                let p = &m.s.profile;
+                let context = format!("{:?} · {} · {} · {:?} · {}", p.kind, p.user, p.environment, p.tags, p.jump);
+                Machine { sent: claim.is_some(), context, deadline: Instant::now() + WATCH, completion: None, tab: m.tab, name: m.name.clone(), state, text: String::new(), starts: vec![], long: vec![], errors: vec![], shared, claim, act, digest: None, rows: vec![], open: Open::Shut, more: false, turn: None }
             })
             .collect();
         self.down = true;
@@ -498,23 +600,37 @@ impl Group {
     pub fn poll(&mut self) {
         let Some(run) = self.runs.last_mut() else { return };
         for m in run.machines.iter_mut().filter(|m| m.busy()) {
+            let expired = Instant::now() >= m.deadline;
             let closed = matches!(m.shared.status(), Status::Closed(_));
             let step = m.shared.with_capture(|c| {
                 let s = c.step();
                 let text = if s == Step::Done || closed { c.text(s == Step::Done) } else { c.tail() };
-                if s == Step::Pager {
+                if !expired && s == Step::Pager {
                     c.touch();
                 }
-                (s, text)
+                let source = if c.osc_ended() { Completion::Osc133D(c.exit_code()) } else { Completion::Heuristic };
+                (s, text, source)
             });
-            let Some((step, text)) = step else {
+            let Some((step, text, source)) = step else {
+                m.claim = None;
                 m.state = State::Failed(tr("Interrotta da un altro comando").into());
                 continue;
             };
             m.set(text);
             m.state = match step {
-                Step::Done => State::Done(capture::judge(&run.command, &m.text)),
+                Step::Done => {
+                    m.completion = Some(source);
+                    // Un codice non nullo segnala un'anomalia anche senza testo.
+                    // Zero non cancella le anomalie testuali e non certifica il successo.
+                    if matches!(source, Completion::Osc133D(Some(n)) if n != 0) {
+                        State::Done(Outcome::Error)
+                    } else {
+                        State::Done(capture::judge(&run.command, &m.text))
+                    }
+                }
                 _ if closed => State::Failed(tr("La sessione si è chiusa durante il comando").into()),
+                // Conserva cattura e prenotazione per un risultato tardivo, senza scrivere.
+                _ if expired => State::Uncertain,
                 Step::Waiting(w) => State::Waiting(w),
                 Step::Pager => {
                     m.shared.input(*b" ");
@@ -523,15 +639,16 @@ impl Group {
                 Step::Running => State::Running,
             };
             if !m.busy() {
-                m.shared.end_capture();
+                m.claim = None;
                 m.finish(&run.command);
             }
             m.arrange();
         }
         if run.took.is_none() && !run.machines.iter().any(Machine::busy) {
             run.took = Some(run.started.elapsed());
-            run.compare();
+            run.compare(compare::Mode::Table);
         }
+        self.workflow.record(run);
     }
 
     /// Il comando appena finito, quanto è durato e se qualcuna ha avuto errori. Una volta sola.
@@ -542,30 +659,115 @@ impl Group {
         Some((r.command.clone(), took, tally(r)[2] > 0))
     }
 
-    /// Una riga alle sole macchine ancora in corso: la password di sudo, una conferma.
-    /// `secret`: solo a quelle che stanno chiedendo una password.
-    pub fn reply(&mut self, text: &str, secret: bool) {
-        let Some(run) = self.runs.last_mut() else { return };
-        for m in run.machines.iter_mut().filter(|m| m.busy() && (!secret || matches!(&m.state, State::Waiting(w) if hides(w)))) {
-            m.shared.with_capture(|c| c.touch());
-            m.shared.input(format!("{text}\r"));
-            m.state = State::Running;
+    fn routes(&self) -> Vec<Route> {
+        let Some(run) = self.runs.last().filter(|_| self.busy()) else { return vec![] };
+        let mut routes: Vec<Route> = vec![];
+        for m in run.machines.iter().filter(|m| !self.off.contains(&m.tab)) {
+            let State::Waiting(w) = &m.state else {continue};
+            let context = format!("{}\n{}", m.context, m.text);
+            let target = (m.tab, m.shared.typed());
+            if let Some(r) = routes.iter_mut().find(|r| r.question.as_ref()==Some(w) && r.context==context) {
+                r.targets.push(target);
+            } else {
+                routes.push(Route {run:Some(run.started), question:Some(w.clone()),context,targets:vec![target]});
+            }
         }
+        routes
+    }
+
+    pub fn questions(&self) -> Vec<String> {
+        self.routes().iter().map(|r| self.question_label(r)).collect()
+    }
+
+    fn question_label(&self, route: &Route) -> String {
+        let names = self.runs.last().into_iter().flat_map(|r| &r.machines)
+            .filter(|m| route.targets.iter().any(|t| t.0 == m.tab)).map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ");
+        let q = route.question.as_deref().unwrap_or_default();
+        let kind = if hides(q) { tr("Credenziali") } else if q.ends_with('?') || q.contains("[y") { tr("Conferma") } else { "CLI" };
+        format!("{kind} · {} ({names}) · {q}",route.targets.len())
+    }
+
+    pub fn choose_question(&mut self, tab: u64) -> bool {
+        self.choice = self.routes().into_iter().find(|r| r.targets.iter().any(|t| t.0 == tab));
+        self.choice.is_some()
+    }
+
+    fn route(&self) -> Route {
+        let Some(run) = self.runs.last().filter(|_| self.busy()) else { return Route::default() };
+        let routes = self.routes();
+        if routes.len() == 1 {return routes[0].clone()}
+        if !routes.is_empty() {
+            return routes.into_iter().find(|r| self.choice.as_ref()==Some(r))
+                .unwrap_or(Route {run:Some(run.started), ..Default::default()});
+        }
+        let targets = run.machines.iter().filter(|m| !self.off.contains(&m.tab) && matches!(m.state,State::Running))
+            .map(|m| (m.tab,m.shared.typed())).collect();
+        Route {run:Some(run.started), targets, ..Default::default()}
+    }
+
+    /// Una risposta non diventa mai input libero se la domanda scompare.
+    pub fn reply(&mut self, text: &str, secret: bool) -> bool {
+        let route = self.route();
+        route.question.is_some() && route.secret() == secret && self.deliver(text, &route)
+    }
+
+    fn deliver(&mut self, text: &str, expected: &Route) -> bool {
+        if expected.targets.is_empty() || self.route() != *expected {
+            return false;
+        }
+        let Some(run) = self.runs.last_mut() else { return false };
+        // Ricontrolla anche le catture aggiornate dopo l'ultimo fotogramma, prima di scrivere.
+        for m in run.machines.iter().filter(|m| m.busy()) {
+            if matches!(m.state, State::Uncertain) {
+                continue;
+            }
+            if Instant::now() >= m.deadline {
+                return false;
+            }
+            let step = match &m.state {
+                State::Waiting(w) => Step::Waiting(w.clone()),
+                _ => Step::Running,
+            };
+            if m.shared.status() != Status::Open || m.shared.with_capture(|c| c.step() == step && (expected.question.is_none() || !expected.targets.iter().any(|t| t.0 == m.tab) || c.tail() == m.text)) != Some(true) {
+                return false;
+            }
+        }
+        for m in &mut run.machines {
+            if expected.targets.iter().any(|&(tab, _)| tab == m.tab) {
+                m.shared.with_capture(|c| c.touch());
+                m.shared.input(format!("{text}\r"));
+                m.state = State::Running;
+            }
+        }
+        true
+    }
+
+    /// Prolunga solo l'osservazione della stessa cattura, senza reinviare il comando.
+    pub fn observe(&mut self, tab: u64) -> bool {
+        let Some(run) = self.runs.last_mut() else { return false };
+        let Some(m) = run.machines.iter_mut().find(|m| m.tab == tab && matches!(m.state, State::Uncertain)) else { return false };
+        m.deadline = Instant::now() + WATCH;
+        m.state = State::Running;
+        true
     }
 
     fn interrupt(&mut self) {
+        self.workflow.stop();
         if let Some(run) = self.runs.last_mut() {
             for m in run.machines.iter_mut().filter(|m| m.busy()) {
-                m.shared.input(*b"\x03");
+                if Instant::now() < m.deadline {
+                    m.shared.input(*b"\x03");
+                }
             }
         }
     }
 
     /// Smette di aspettare senza toccare le macchine.
     fn abandon(&mut self) {
+        self.workflow.stop();
         if let Some(run) = self.runs.last_mut() {
             for m in run.machines.iter_mut().filter(|m| m.busy()) {
-                m.shared.end_capture();
+                m.claim = None;
                 m.state = State::Failed(tr("Non più seguita da qui: il comando può essere ancora in corso").into());
             }
         }
@@ -592,7 +794,7 @@ impl Group {
                 }
                 self.who(ui, p, members);
                 let hit = self.runs.last().map_or(0, |r| tally(r)[0]);
-                let bad = self.runs.last().map_or(0, |r| r.machines.iter().filter(|m| !m.errors.is_empty() || matches!(m.state, State::Failed(_))).count());
+                let bad = self.runs.last().map_or(0, |r| r.machines.iter().filter(|m| !m.errors.is_empty() || matches!(m.state, State::Failed(_) | State::Done(Outcome::Error) | State::Uncertain)).count());
                 let count = |l: &str, n: usize| if n > 0 { format!("{l} {n}") } else { l.into() };
                 let odd = self.runs.last().and_then(|r| r.set.as_ref()).map_or(0, |s| s.0.odd());
                 let all = [Filter::Useful, Filter::All, Filter::Errors, Filter::Compare];
@@ -621,13 +823,49 @@ impl Group {
                     }
                 });
             });
+            if self.filter == Filter::Compare && let Some(run) = self.runs.last_mut()
+                && let Some((c, _)) = &run.set {
+                let mut mode = c.mode;
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(tr("Ultimo confronto"));
+                    for choice in [compare::Mode::Table, compare::Mode::Exact, compare::Mode::Fields] {
+                        ui.selectable_value(&mut mode, choice, mode_name(choice));
+                    }
+                    if c.approximate {
+                        ui.colored_label(p.accent, tr("Allineamento approssimato"));
+                    }
+                });
+                if mode != c.mode {
+                    run.compare(mode);
+                }
+            }
+            self.workflow_ui(ui, members);
+            if let Some(run) = self.runs.last() && run.machines.iter().any(|m| matches!(m.state, State::Uncertain)) {
+                let mut resume = None;
+                ui.horizontal(|ui| {
+                    ui.colored_label(p.accent, tr("Tempo scaduto · esito incerto"));
+                    duck::menu_button(ui, egui::Button::new(tr("Continua a osservare")), |ui| {
+                        for m in run.machines.iter().filter(|m| matches!(m.state, State::Uncertain)) {
+                            if ui.button(&m.name).clicked() {
+                                resume = Some(m.tab);
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+                if let Some(tab) = resume {
+                    self.observe(tab);
+                }
+            }
         });
 
         let busy = self.busy();
-        let waiting: Vec<String> = match self.runs.last() {
-            Some(r) => r.machines.iter().filter_map(|m| if let State::Waiting(w) = &m.state { Some(w.clone()) } else { None }).collect(),
-            None => vec![],
-        };
+        let route = self.route();
+        let changed = self.displayed.as_ref().is_some_and(|last| *last != route);
+        let detached = self.runs.last().is_some_and(|run| run.machines.iter().any(|m| {
+            m.busy() && !self.off.contains(&m.tab) && !members.iter().any(|member| member.tab == m.tab && Arc::ptr_eq(&member.s.shared, &m.shared))
+        }));
+        self.displayed = Some(route.clone());
         // La riga dei comandi è l'ultima della console: stesso fondo, stesso carattere, Invio la manda.
         let ground = duck::ground(ui, rgb(k.scheme.bg));
         let font = FontId::monospace(k.size);
@@ -636,16 +874,13 @@ impl Group {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.spacing_mut().interact_size.y = 0.0;
             ui.horizontal(|ui| {
-                let secret = waiting.iter().any(|w| hides(w));
+                let secret = route.secret();
                 // Chi aspettava la password non l'aspetta più: ciò che si stava scrivendo non deve
                 // diventare un comando. Finché le dita non si fermano si butta via tutto.
-                if self.secret && !secret {
+                if self.secret && changed {
                     self.deaf = Some(Instant::now());
                 }
                 self.secret = secret;
-                if secret {
-                    self.deaf = None;
-                }
                 if let Some(since) = &mut self.deaf {
                     if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { pressed: true, .. } | egui::Event::Paste(_)))) {
                         *since = Instant::now();
@@ -659,28 +894,42 @@ impl Group {
                         ui.ctx().request_repaint_after(left);
                     }
                 }
-                let hint = if !waiting.is_empty() {
-                    tf!("Rispondi a chi aspetta ({}): {}", waiting.len(), waiting[0])
+                if self.stale || detached || (changed && !self.input.is_empty()) {
+                    ui.colored_label(p.red, tr("Destinatari cambiati: svuota la bozza"));
+                }
+                let hint = if let Some(question) = &route.question {
+                    tf!("Rispondi a chi aspetta ({}): {}", route.targets.len(), preview(question))
+                } else if busy && route.targets.is_empty() {
+                    tr("Scegli una domanda").into()
                 } else if busy {
                     tr("In corso: quello che scrivi va alle macchine non ancora finite").into()
                 } else {
                     String::new()
                 };
-                ui.label(RichText::new(if busy { "… " } else { "❯ " }).font(font.clone()).color(p.accent));
-                let edit = TextEdit::singleline(&mut self.input).hint_text(RichText::new(hint).font(font.clone())).password(secret).desired_width(f32::INFINITY);
+                let prefix = if busy { format!("… {} ❯ ", route.targets.len()) } else { "❯ ".into() };
+                let prompt = ui.label(RichText::new(prefix).font(font.clone()).color(p.accent));
+                if busy {
+                    let names = members.iter().filter(|m| route.targets.iter().any(|&(tab, _)| tab == m.tab))
+                        .map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ");
+                    prompt.on_hover_text(format!("{hint}\n{names}"));
+                }
+                let edit = TextEdit::singleline(&mut self.input).interactive(!busy || !route.targets.is_empty()).hint_text(RichText::new(hint).font(font.clone())).password(secret).desired_width(f32::INFINITY);
                 let o = edit.frame(Frame::NONE).margin(Margin::ZERO).font(font.clone()).text_color(rgb(k.scheme.fg)).show(ui);
                 let r = o.response.response.clone();
                 if secret || self.deaf.is_some() {
                     duck::forget_undo(ui.ctx(), r.id);
                 }
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Comando per tutte le macchine")));
-                if k.suggest && !busy {
+                // Anche il primo tasto o incolla di questo fotogramma era per la vecchia destinazione.
+                self.stale |= changed;
+                let recall = !busy && !self.stale && self.deaf.is_none();
+                if k.suggest && recall {
                     self.suggest(ui, k, &o, &r);
                 }
                 if grab {
                     r.request_focus();
                 }
-                if r.has_focus() && !busy {
+                if r.has_focus() && recall {
                     self.walk_history(ui);
                 }
                 // Come in un terminale, se non c'è testo scelto da copiare.
@@ -691,9 +940,16 @@ impl Group {
                 if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     r.request_focus();
                     // Una risposta può essere vuota (un Invio); un comando no.
-                    if busy {
-                        let t = zeroize::Zeroizing::new(std::mem::take(&mut self.input));
-                        self.reply(&t, secret);
+                    if self.stale || detached || self.deaf.is_some() {
+                        self.stale = !self.input.is_empty();
+                    } else if busy {
+                        let mut t = std::mem::take(&mut self.input);
+                        if self.deliver(&t, &route) {
+                            zeroize::Zeroize::zeroize(&mut t);
+                        } else {
+                            self.input = t;
+                            self.stale = true;
+                        }
                     } else if let Some((keep, all)) = wipes(&self.input) {
                         self.input.clear();
                         if !keep {
@@ -706,12 +962,15 @@ impl Group {
                         }
                     } else if !self.input.trim().is_empty() && !members.is_empty() {
                         let t = std::mem::take(&mut self.input);
-                        if capture::risky(&t) {
-                            out = Some(Ask::Confirm(t, members.iter().filter(|m| !self.off.contains(&m.tab)).count()));
+                        if capture::risky(&t) || self.workflow.confirm_selection {
+                            out = Some(Ask::Confirm(t, self.targets(members)));
                         } else {
                             self.run(&t, members);
                         }
                     }
+                }
+                if self.input.is_empty() {
+                    self.stale = false;
                 }
                 r.id
             })
@@ -720,7 +979,7 @@ impl Group {
 
         CentralPanel::default().frame(Frame::new().fill(ground).inner_margin(Margin { left: 14, right: 14, top: 2, bottom: 0 })).show(ui, |ui| {
             // Un clic sulla console, filtri compresi, porta a scrivere, come in un terminale.
-            if ui.input(|i| i.pointer.primary_clicked()) && ui.rect_contains_pointer(whole) {
+            if ui.input(|i| i.pointer.primary_clicked()) && ui.rect_contains_pointer(whole) && ui.memory(|m| m.focused().is_none()) {
                 ui.memory_mut(|m| m.request_focus(prompt.inner));
             }
             if members.is_empty() && unopened.is_empty() {
@@ -996,13 +1255,14 @@ fn is_interrupt(e: &egui::Event) -> bool {
     }
 }
 
-fn tally(r: &Run) -> [usize; 4] {
-    let mut n = [0; 4];
+fn tally(r: &Run) -> [usize; 5] {
+    let mut n = [0; 5];
     for m in &r.machines {
         n[match m.state {
             State::Done(Outcome::Hit) => 0,
             State::Done(Outcome::Nothing) => 1,
             State::Done(Outcome::Error) | State::Failed(_) => 2,
+            State::Uncertain => 4,
             _ => 3,
         }] += 1;
     }
@@ -1055,40 +1315,43 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
     let (mut owner, mut names, mut sign, mut tap, mut back) = (None, None, None, None, Back::Plain);
     let (mut who, mut fade) = (usize::MAX, 1.0);
     if at == 0 {
-        // Verde se è andata bene ovunque, rosso se da qualche parte no.
-        let [hit, _, bad, run] = tally(r);
-        let c = if run > 0 || hit + bad == 0 { k.p.accent_text } else if bad > 0 { red } else { green };
-        if c != k.p.accent_text {
-            sign = Some((usize::MAX, if bad > 0 { Sign::Cross } else { Sign::Tick }, c));
+        let [_, _, bad, run, uncertain] = tally(r);
+        let run = run + uncertain;
+        let c = if bad > 0 && run == 0 { red } else { k.p.accent_text };
+        if bad > 0 && run == 0 {
+            sign = Some((usize::MAX, Sign::Cross, c));
         }
         put!(if sign.is_some() { "  " } else { "❯ " }, c);
         put!(&r.command, c);
     } else if at == n - 2 && f == Filter::Compare {
-        let (c, bad) = (&r.set.as_ref().expect("lo dice il filtro").0, r.failed().count());
+        let (c, bad) = (&r.set.as_ref().expect("lo dice il filtro").0, tally(r)[2]);
         let (all, odd) = (c.blocks.iter().map(|b| b.who.len()).sum::<usize>(), c.odd());
         let first = if all - odd > 1 { tf!("{} uguali", all - odd) } else { tr("tutte diverse").into() };
-        put!(&first, if all > odd { rgb(k.scheme.ansi[2]) } else { dim });
+        put!(mode_name(c.mode), dim);
+        if c.approximate { put!(" ≈", k.p.accent_text); }
+        put!(" · ", dim);
+        put!(&first, dim);
         if odd > 0 && all - odd > 1 {
             put!(" · ", dim);
             put!(&if odd == 1 { tr("1 diversa").into() } else { tf!("{} diverse", odd) }, k.p.accent_text);
         }
         if bad > 0 {
             put!(" · ", dim);
-            put!(&format!("{bad} {}", tr("con errori")), rgb(k.scheme.ansi[1]));
+            put!(&format!("{bad} {}", tr("con anomalie")), rgb(k.scheme.ansi[1]));
         }
         if let Some(t) = r.took {
-            put!(&format!(" · {:.1} s", t.as_secs_f32()), dim);
+            put!(&format!(" · {} · {:.1} s", tr("Esito non verificato"), t.as_secs_f32()), dim);
         }
     } else if at == n - 2 {
-        let [hit, none, bad, run] = tally(r);
-        // Dove qualcuna non ha trovato niente era una ricerca; altrimenti il comando è riuscito.
-        let good = if none > 0 { format!("{hit} {}", tr("con riscontro")) } else if hit == 1 { tr("1 riuscita").into() } else { tf!("{} riuscite", hit) };
+        let [hit, none, bad, run, uncertain] = tally(r);
+        let output = format!("{hit} {}", tr("con output"));
         let mut sep = "";
         for (n, l, c, full) in [
-            (hit, good, green, true),
-            (none, format!("{none} {}", tr("senza")), dim, false),
-            (bad, format!("{bad} {}", tr("con errori")), red, true),
+            (hit, output, k.p.accent_text, false),
+            (none, format!("{none} {}", tr("senza riscontro")), dim, false),
+            (bad, format!("{bad} {}", tr("con anomalie")), red, true),
             (run, format!("{run} {}", tr("in corso")), k.p.accent_text, false),
+            (uncertain, format!("{uncertain} {}", tr("Tempo scaduto · esito incerto")), k.p.accent_text, false),
         ] {
             if n > 0 {
                 put!(if full && !sep.is_empty() { " " } else { sep }, dim);
@@ -1097,7 +1360,7 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
             }
         }
         if let Some(t) = r.took {
-            put!(&format!("{sep}{:.1} s", t.as_secs_f32()), dim);
+            put!(&format!("{sep}{} · {:.1} s", tr("Esito non verificato"), t.as_secs_f32()), dim);
         }
     } else if at < n - 2 && f == Filter::Compare {
         let (c, done) = r.set.as_ref().expect("lo dice il filtro");
@@ -1132,11 +1395,12 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
                 ref all if head => names = Some((all.iter().map(|w| r.machines[done[*w]].name.as_str()).collect::<Vec<_>>().join("\n"), pad)),
                 _ => {}
             }
-        } else if let Some((_, m)) = r.failed().nth(left) {
+        } else if let Some(m) = r.machines.get(left) {
             put!(&format!("{:pad$}", m.name.chars().take(NAME).collect::<String>()), k.p.accent_text);
             put!(" │ ", dim);
             let note: String = m.note().unwrap_or_default().chars().take(cols).collect();
-            put!(&note, rgb(k.scheme.ansi[1]));
+            let bad = matches!(m.state, State::Done(Outcome::Error) | State::Failed(_));
+            put!(&note, if bad { red } else { dim });
             owner = Some((m.tab, pad));
         }
     } else if at < n - 2 {
@@ -1166,8 +1430,7 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
             if first {
                 let opens = m.opens() && m.brief(f);
                 sign = match m.state {
-                    _ if opens && (bad || m.digest.is_some() || m.open != Open::Shut) => Some((i, Sign::Arrow, if bad { red } else if m.act { green } else { dim })),
-                    State::Done(Outcome::Hit) => Some((i, Sign::Tick, green)),
+                    _ if opens => Some((i, Sign::Arrow, if bad { red } else { dim })),
                     _ if bad => Some((i, Sign::Cross, red)),
                     _ => None,
                 };
@@ -1245,7 +1508,7 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
             } else {
                 let c = match m.state {
                     State::Failed(_) => red,
-                    State::Running | State::Waiting(_) => k.p.accent_text,
+                    State::Running | State::Waiting(_) | State::Uncertain => k.p.accent_text,
                     State::Done(_) => dim,
                 };
                 put!(&m.note().unwrap_or_default(), c);
@@ -1264,6 +1527,9 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
     let (top, across) = (ui.cursor().min, ui.available_width());
     let label = matches!(tap, Some(Tap::More | Tap::All));
     let line = ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend).selectable(!label));
+    if at == n - 2 && r.took.is_some() {
+        line.clone().on_hover_text(tr("Testo e codici del terminale non sono prove per autorizzare azioni"));
+    }
     if back != Back::Plain {
         let (c, a) = if back == Back::Hit { (red, 0.20) } else if sign.is_none() && matches!(r.machines.get(who).map(|m| &m.state), Some(State::Done(Outcome::Error))) { (red, 0.08) } else { (fg, 0.05) };
         let area = egui::Rect::from_min_max(top, egui::pos2(top.x + across, line.rect.bottom() + 1.0));
@@ -1293,9 +1559,6 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
         let size = (cell * 0.5).min(5.0);
         let pen = egui::Stroke::new(1.5_f32, c);
         match sign {
-            Sign::Tick if !hot => {
-                ui.painter().line([(-0.9, 0.0), (-0.3, 0.7), (0.9, -0.7)].map(|(x, y)| at + egui::vec2(x, y) * size).to_vec(), pen);
-            }
             Sign::Cross => {
                 let d = egui::vec2(size, size) * 0.7;
                 ui.painter().line_segment([at - d, at + d], pen);
@@ -1323,7 +1586,6 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
 
 #[derive(Clone, Copy)]
 enum Sign {
-    Tick,
     Cross,
     Arrow,
 }
@@ -1332,25 +1594,36 @@ enum Sign {
 pub fn as_text(r: &Run) -> String {
     let mut s = format!("❯ {}\n", r.command);
     for m in &r.machines {
-        let note = m.note().is_some() && !matches!(m.state, State::Done(Outcome::Nothing));
         for i in 0..if matches!(m.state, State::Done(Outcome::Nothing)) { 0 } else { m.starts.len() } {
             s += &format!("{} │ {}\n", m.name, m.line(i));
         }
-        if note {
-            s += &format!("{} │ {}\n", m.name, m.note().unwrap_or_default());
+        if let Some(note) = m.note() {
+            s += &format!("{} │ {note}\n", m.name);
         }
     }
     s
+}
+
+fn mode_name(mode: compare::Mode) -> &'static str {
+    match mode {
+        compare::Mode::Table => tr("Tabellare"),
+        compare::Mode::Exact => tr("Letterale"),
+        compare::Mode::Fields => tr("Campi chiave=valore"),
+    }
 }
 
 /// Il confronto per gli appunti.
 fn set_text(r: &Run) -> String {
     let mut s = format!("❯ {}\n", r.command);
     let Some((c, _)) = &r.set else { return s };
+    s += mode_name(c.mode);
+    if c.approximate { s += " · "; s += tr("Allineamento approssimato"); }
+    s.push('\n');
     for x in &c.rows {
         s += &format!("{} │ {}{}\n", r.speaker(x.block), mark(x.kind), x.text);
     }
-    for (_, m) in r.failed() {
+    // Testi uguali possono avere codici diversi.
+    for m in &r.machines {
         s += &format!("{} │ {}\n", m.name, m.note().unwrap_or_default());
     }
     s
@@ -1360,6 +1633,44 @@ fn set_text(r: &Run) -> String {
 mod tests {
     use super::{NAME, short, wipes};
     use unicode_width::UnicodeWidthStr;
+
+    #[test]
+    fn route_change_blocks_new_drafts_and_history() {
+        use super::{Group, History, Key, Look, Route, duck, egui};
+        use egui::Event;
+
+        let mut hist = History::default();
+        hist.add("❯ test", "test", "show run");
+        let look = Look {
+            p: &duck::palette(true), scheme: &crate::schemes::all()[0], hist: &hist,
+            size: 14.0, tint: false, suggest: true, grid: false,
+        };
+        let key = |key| Event::Key {
+            key, physical_key: None, pressed: true, repeat: false, modifiers: Default::default(),
+        };
+        for (events, expected) in [
+            (vec![Event::Text("s".into())], "s"),
+            (vec![Event::Paste("show".into()), key(Key::ArrowRight)], "show"),
+            (vec![key(Key::ArrowUp)], ""),
+        ] {
+            let ctx = egui::Context::default();
+            let mut group = Group {
+                name: "test".into(), history: vec!["ls".into()], recall: 1, ..Default::default()
+            };
+            let frame = |g: &mut Group, events| {
+                ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+                    g.show(ui, &look, 1, &[], &[], true);
+                }).textures_delta.clear();
+            };
+            frame(&mut group, vec![]);
+            group.displayed = Some(Route { question: Some("Continue?".into()), ..Default::default() });
+            frame(&mut group, events);
+            assert_eq!(group.input, expected);
+            assert_eq!(group.stale, !expected.is_empty());
+            frame(&mut group, vec![key(Key::Enter)]);
+            assert_eq!(group.stale, !expected.is_empty());
+        }
+    }
 
     #[test]
     fn names_are_cut_by_columns() {

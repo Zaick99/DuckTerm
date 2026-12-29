@@ -313,7 +313,7 @@ impl App {
                 }
             }
             Ask::Download(on, paths) => self.land(ctx, Load::There(on, paths), Haven::Downloads, false),
-            Ask::Remove { at, dir, entries } => self.dialog = Some(Dialog::Remove { at, dir, entries }),
+            Ask::Remove { at, dir, entries, forever } => self.dialog = Some(Dialog::Remove { at, dir, entries, forever }),
             Ask::Leave => self.grab = true,
             Ask::Put { from, paths, on, dir } => self.land(ctx, Load::There(from, paths), Haven::Folder(tab, on, dir), true),
             Ask::Twin(on, paths, dir) => self.land(ctx, Load::There(on, paths), Haven::Folder(tab, on, dir), false),

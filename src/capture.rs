@@ -2,7 +2,7 @@
 //!
 //! Non si usa un canale `exec`: uno switch perderebbe `enable`, un server perderebbe `sudo` e
 //! la cartella corrente. Si osserva invece la sessione: la risposta è completa quando torna
-//! il prompt che c'era prima.
+//! il prompt che c'era prima (stima) o quando arriva OSC 133 D (dichiarazione non autenticata).
 
 use std::time::{Duration, Instant};
 
@@ -26,6 +26,9 @@ pub struct Capture {
     /// La riga piena sopra al prompt: bash, se è lungo, lo spezza con un a capo vero.
     pub above: String,
     last: Instant,
+    marker: Vec<u8>,
+    ended: bool,
+    exit: Option<i32>,
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -77,7 +80,8 @@ pub fn cursor_line<T>(t: &Term<T>) -> String {
     let mut s = String::new();
     let mut l = top;
     while l <= at.line {
-        let end = if l == at.line { at.column.0 } else { t.columns() };
+        // Al margine destro il cursore resta sull’ultimo carattere già scritto.
+        let end = if l == at.line && !t.grid().cursor.input_needs_wrap { at.column.0 } else { t.columns() };
         push(t, l, end, &mut s);
         l += 1;
     }
@@ -140,6 +144,9 @@ impl Capture {
             prompt,
             above: String::new(),
             last: Instant::now(),
+            marker: Vec::new(),
+            ended: false,
+            exit: None,
         };
         let p = c.prompt.clone();
         c.parser.advance(&mut c.term, p.as_bytes());
@@ -147,8 +154,59 @@ impl Capture {
     }
 
     pub fn feed(&mut self, bytes: &[u8]) {
-        self.parser.advance(&mut self.term, bytes);
+        if self.ended {
+            return;
+        }
+        // OSC 133;D[;status] termina con BEL o ST, anche a cavallo di due letture.
+        // Solo la copia di cattura si ferma qui: il terminale continua a ricevere il prompt.
         self.last = Instant::now();
+        const PREFIX: &[u8] = b"\x1b]133;D";
+        let mut end = bytes.len();
+        for (i, &b) in bytes.iter().enumerate() {
+            if self.marker.is_empty() && b != 27 {
+                continue;
+            }
+            // ESC ricomincia la ricerca anche dopo CSI o un altro OSC.
+            let pending = self.marker.len() > 1 && self.marker.last() == Some(&27);
+            if pending && b != b'\\' {
+                self.marker.clear();
+                self.marker.push(27);
+            }
+            if b == 7 || (pending && b == b'\\') {
+                if pending {
+                    self.marker.pop();
+                }
+                if let Some(tail) = self.marker.strip_prefix(PREFIX) {
+                    self.exit = tail.strip_prefix(b";")
+                        .filter(|s| s.iter().all(u8::is_ascii_digit))
+                        .and_then(|s| std::str::from_utf8(s).ok()?.parse().ok());
+                    if tail.is_empty() || self.exit.is_some() {
+                        self.ended = true;
+                        end = i + 1;
+                        break;
+                    }
+                }
+                self.marker.clear();
+            } else if b == 27 && !self.marker.starts_with(PREFIX) {
+                self.marker.clear();
+                self.marker.push(b);
+            } else {
+                self.marker.push(b);
+                if self.marker.len() > 32 || !(PREFIX.starts_with(&self.marker) || self.marker.starts_with(PREFIX)) {
+                    self.marker.clear();
+                }
+            }
+        }
+        self.parser.advance(&mut self.term, &bytes[..end]);
+    }
+
+    /// Il terminale può simulare OSC 133 D: mai usarlo per autorizzare azioni.
+    pub fn osc_ended(&self) -> bool {
+        self.ended
+    }
+
+    pub fn exit_code(&self) -> Option<i32> {
+        self.exit
     }
 
     /// Dopo una risposta il silenzio ricomincia da zero.
@@ -165,6 +223,9 @@ impl Capture {
     }
 
     fn step_after(&self, quiet: Duration) -> Step {
+        if self.ended {
+            return Step::Done;
+        }
         let line = cursor_line(&self.term);
         let now = line.trim();
         if self.term.mode().contains(TermMode::ALT_SCREEN) {
@@ -194,7 +255,7 @@ impl Capture {
                 return Step::Done;
             }
             if started && !now.is_empty() {
-                return Step::Waiting(now.chars().take(80).collect());
+                return Step::Waiting(now.to_owned());
             }
         }
         Step::Running
@@ -241,7 +302,7 @@ impl Capture {
             }
             l += 1;
         }
-        if done {
+        if done && !self.ended {
             out.pop();
             // La prima metà di un prompt spezzato comincia come prima: `utente@host`.
             let start = |s: &str| s.chars().take(4).collect::<String>();
@@ -275,7 +336,10 @@ pub enum Outcome {
 /// Una risposta contiene qualcosa, o solo l'intestazione di una tabella vuota?
 pub fn judge(command: &str, text: &str) -> Outcome {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    // Chi installa o riavvia non trova niente: o riesce, anche in silenzio, o no.
+    // Il silenzio non è prova di riuscita, nemmeno per un comando di modifica.
+    if lines.is_empty() {
+        return Outcome::Nothing;
+    }
     if crate::digest::acts(command) {
         let warns = |l: &str| ["w:", "warning", "avviso"].iter().any(|k| l.to_lowercase().starts_with(k));
         return if lines.iter().any(|l| is_error(l) && !warns(l)) { Outcome::Error } else { Outcome::Hit };
@@ -407,6 +471,38 @@ mod tests {
     const CMD: &str = "show mac address-table address 0011.22aa.bbcc";
 
     #[test]
+    fn osc_after_color_keeps_last_line_and_first_status() {
+        let mut c = Capture::new("$ ".into(), 80);
+        for b in b"cmd\r\nlast\x1b[0m\x1b]133;D;17\x07prompt\x1b]133;D;0\x07" {
+            c.feed(&[*b]);
+        }
+        assert_eq!(c.exit_code(), Some(17));
+        assert_eq!(c.text(true), "last");
+    }
+
+    #[test]
+    fn osc_without_status_is_distinct_from_prompt_and_bad_codes() {
+        let mut c = Capture::new("$ ".into(), 80);
+        c.feed(b"cmd\r\n\x1b]133;D;bad\x07\x1b]133;D;99999999999\x07");
+        assert!(!c.osc_ended());
+        c.feed(b"last\x1b]133;D\x07$ ");
+        assert!(c.osc_ended());
+        assert_eq!(c.exit_code(), None);
+        assert_eq!(c.text(true), "last");
+    }
+
+    #[test]
+    fn osc_end_without_prompt() {
+        let mut c = Capture::new("$ ".into(), 80);
+        c.feed(b"false\r\noutput\r\n\x1b]133;D;1\x1b");
+        assert_eq!(c.step_after(Duration::from_millis(100)), Step::Running);
+        c.feed(b"\\");
+        assert_eq!(c.exit_code(), Some(1));
+        assert_eq!(c.step_after(Duration::from_millis(100)), Step::Done);
+        assert_eq!(c.text(true), "output");
+    }
+
+    #[test]
     fn two_line_prompt_is_not_an_answer() {
         let run = |answer: &str| {
             let mut c = Capture::new("❯ ".into(), 80);
@@ -445,7 +541,7 @@ mod tests {
 
     #[test]
     fn commands_that_act() {
-        assert_eq!(judge("systemctl restart nginx", ""), Outcome::Hit);
+        assert_eq!(judge("systemctl restart nginx", ""), Outcome::Nothing);
         let job = "Job for nginx.service failed because the control process exited with error code.\nSee \"systemctl status nginx.service\" for details.";
         assert_eq!(judge("systemctl restart nginx", job), Outcome::Error);
         assert_eq!(judge("apt upgrade -y", "Unpacking x\ndpkg: error processing archive x.deb\n cannot copy extracted data: No space left on device"), Outcome::Error);
@@ -470,6 +566,16 @@ mod tests {
         let mut c = Capture::new(prompt.into(), cols);
         c.feed(out.as_bytes());
         c
+    }
+
+    #[test]
+    fn waiting_keeps_the_whole_wrapped_question_only() {
+        let prefix = "a".repeat(86);
+        for suffix in ["Password:", "Password:A", "Password: B"] {
+            let question = format!("{prefix}{suffix}");
+            let c = cap("$ ", 16, &format!("cmd\r\noutput\r\n{question}"));
+            assert_eq!(c.step_after(Duration::from_secs(3)), Step::Waiting(question.trim_end().into()));
+        }
     }
 
     #[test]

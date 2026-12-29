@@ -175,12 +175,26 @@ pub struct Team {
     pub agents: Reach,
 }
 
+/// Separato da `script`: passare da SSH a Locale non deve eseguire comandi del server.
+#[derive(Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Startup {
+    pub enabled: bool,
+    pub lines: String,
+    pub prompt: String,
+    pub delay_ms: u16,
+    pub restore: bool,
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
+    pub startup: Startup,
     pub name: String,
     /// Le connessioni con lo stesso gruppo si aprono e si comandano insieme.
     pub group: String,
+    pub tags: Vec<String>,
+    pub environment: String,
     /// Il nome di un'icona da mostrare davanti alla scheda.
     pub icon: String,
     pub kind: Kind,
@@ -248,6 +262,8 @@ impl Default for Profile {
         Self {
             name: String::new(),
             group: String::new(),
+            tags: vec![],
+            environment: String::new(),
             icon: String::new(),
             kind: Kind::Ssh,
             host: String::new(),
@@ -274,6 +290,7 @@ impl Default for Profile {
             cwd: String::new(),
             steps: vec![],
             script: String::new(),
+            startup: Startup::default(),
             way: Way::Direct,
             proxy: Proxy::default(),
             algs: Algs::default(),
@@ -301,6 +318,24 @@ impl std::fmt::Debug for Profile {
 }
 
 impl Profile {
+    pub(crate) fn matches_inventory(&self, query: &str) -> bool {
+        let fields = format!("{} {} {} {} {}", self.name, self.host, self.group, self.environment, self.tags.join(" ")).to_lowercase();
+        query.split_whitespace().all(|word| {
+            let key = word.to_lowercase();
+            if let Some(tag) = key.strip_prefix('#') {
+                !tag.is_empty() && self.tags.iter().any(|t| t.to_lowercase() == tag)
+            } else if let Some(env) = key.strip_prefix("env:") {
+                !env.is_empty() && self.environment.to_lowercase() == env
+            } else {
+                fields.contains(&key)
+            }
+        })
+    }
+
+    pub(crate) fn inventory_label(&self) -> String {
+        if self.environment.is_empty() { self.name.clone() } else { format!("[{}] {}", self.environment, self.name) }
+    }
+
     pub fn of(kind: Kind) -> Self {
         Self { kind, port: kind.default_port(), ..Default::default() }
     }
@@ -365,6 +400,16 @@ impl Profile {
     /// Cosa manca per aprire la connessione, se manca qualcosa.
     pub fn problem(&self) -> Option<&'static str> {
         match self.kind {
+            Kind::Local if self.startup.enabled => {
+                let a = &self.startup;
+                if !crate::session::local::interactive(&self.command) {
+                    Some(tr("Lo script richiede una shell interattiva, senza comandi aggiuntivi."))
+                } else if a.lines.trim().is_empty() || a.lines.lines().any(|l| l.chars().any(char::is_control)) || a.prompt.chars().any(char::is_control) {
+                    Some(tr("Inserisci comandi senza caratteri di controllo oppure disattiva lo script."))
+                } else {
+                    None
+                }
+            }
             Kind::Local => None,
             Kind::Serial if self.device.trim().is_empty() => Some(tr("Scegli la porta seriale")),
             Kind::Serial => None,
@@ -468,6 +513,7 @@ pub struct Settings {
     pub shell: String,
     /// Aprendo un gruppo, tutte le sue console insieme.
     pub grid: bool,
+    pub hide_group_hint: bool,
     /// Prompt di due righe e icone dei file nelle shell locali.
     pub dress: bool,
     /// Una goccia quando si apre una scheda e quando ci si collega.
@@ -510,6 +556,7 @@ impl Default for Settings {
             suggest: true,
             shell: String::new(),
             grid: true,
+            hide_group_hint: false,
             dress: true,
             sounds: true,
             update: true,

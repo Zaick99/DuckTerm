@@ -35,7 +35,17 @@ pub struct Block {
     pub apart: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mode {
+    #[default]
+    Table,
+    Exact,
+    Fields,
+}
+
 pub struct Compared {
+    pub approximate: bool,
+    pub mode: Mode,
     /// La risposta più comune sta per prima.
     pub blocks: Vec<Block>,
     pub rows: Vec<Row>,
@@ -66,23 +76,46 @@ fn key(l: &str) -> String {
 
 struct Answer<'a> {
     lines: Vec<&'a str>,
-    keys: Vec<String>,
+    keys: std::sync::Arc<Vec<String>>,
     who: Vec<usize>,
 }
 
 /// `list`: il nome e la risposta di ognuna.
+#[cfg(test)]
 pub fn compare(list: &[(&str, &str)]) -> Compared {
+    using(list, Mode::Table)
+}
+
+fn fields(line: &str) -> String {
+    let mut parts: Vec<_> = line.split_whitespace().collect();
+    let mut names = std::collections::HashSet::new();
+    // Non riordinare assegnazioni ripetute, espressioni o testo tra virgolette.
+    if parts.len() > 1 && parts.iter().all(|p| p.split_once('=').is_some_and(|(k, v)| {
+        !k.is_empty() && !v.is_empty() && names.insert(k) && p.chars().all(|c| c.is_alphanumeric() || "_-.=:/".contains(c))
+    })) {
+        parts.sort_unstable();
+        parts.join(" ")
+    } else { line.into() }
+}
+
+pub fn using(list: &[(&str, &str)], mode: Mode) -> Compared {
     let mut all: Vec<Answer> = vec![];
-    let mut seen: HashMap<Vec<String>, usize> = HashMap::new();
+    let mut seen = HashMap::new();
     for (i, (_, text)) in list.iter().enumerate() {
-        let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
-        let keys: Vec<String> = lines.iter().map(|l| key(l)).collect();
+        let lines: Vec<&str> = match mode {
+            Mode::Table => text.lines().map(str::trim_end).collect(),
+            _ => text.split('\n').collect(),
+        };
+        let keys = std::sync::Arc::new(lines.iter().map(|l| match mode {
+            Mode::Exact => (*l).to_owned(), Mode::Table => key(l), Mode::Fields => fields(l),
+        }).collect::<Vec<_>>());
         let at = *seen.entry(keys.clone()).or_insert_with(|| {
             all.push(Answer { lines, keys, who: vec![] });
             all.len() - 1
         });
         all[at].who.push(i);
     }
+    drop(seen);
     // Fra due risposte ugualmente comuni fa da metro quella con le righe più condivise.
     let mut shared: HashMap<&str, usize> = HashMap::new();
     for a in &all {
@@ -94,7 +127,7 @@ pub fn compare(list: &[(&str, &str)]) -> Compared {
     let first = (0..all.len()).rev().max_by_key(|i| rank(&all[*i])).unwrap_or(0);
     let mut order: Vec<usize> = (0..all.len()).filter(|i| *i != first).collect();
     order.sort_by_key(|i| std::cmp::Reverse(all[*i].who.len()));
-    let mut out = Compared { blocks: vec![], rows: vec![] };
+    let mut out = Compared { mode, approximate: false, blocks: vec![], rows: vec![] };
     for i in std::iter::once(first).chain(order).filter(|i| *i < all.len()) {
         let a = &all[i];
         let block = out.blocks.len();
@@ -102,7 +135,7 @@ pub fn compare(list: &[(&str, &str)]) -> Compared {
         if a.who.len() > 1 {
             put(Kind::Names, &a.who.iter().map(|w| list[*w].0).collect::<Vec<_>>().join(", "));
         }
-        let changes = if i == first { None } else { changes(&all[first], a) };
+        let changes = if i == first { None } else { changes(&all[first], a, &mut out.approximate) };
         match &changes {
             Some(c) => c.iter().for_each(|(k, l)| put(*k, l)),
             None => a.lines.iter().for_each(|l| put(Kind::Text, l)),
@@ -117,8 +150,8 @@ pub fn compare(list: &[(&str, &str)]) -> Compared {
 }
 
 /// Cosa cambia in `b` rispetto ad `a`. Nulla se hanno poco in comune: allora si legge meglio intera.
-fn changes<'a>(a: &Answer<'a>, b: &Answer<'a>) -> Option<Vec<(Kind, &'a str)>> {
-    let pairs = common(&a.keys, &b.keys);
+fn changes<'a>(a: &Answer<'a>, b: &Answer<'a>, approximate: &mut bool) -> Option<Vec<(Kind, &'a str)>> {
+    let pairs = common(&a.keys, &b.keys, approximate);
     // Una riga vuota ce l'hanno tutti: non fa somigliare niente.
     let full = |k: &[String]| k.iter().filter(|k| !k.is_empty()).count();
     let same = pairs.iter().filter(|x| !a.keys[x.0].is_empty()).count();
@@ -152,12 +185,13 @@ fn section<'a>(lines: &[&'a str], at: usize) -> Option<&'a str> {
 }
 
 /// Le righe in comune, a coppie di posti e nell'ordine.
-fn common(a: &[String], b: &[String]) -> Vec<(usize, usize)> {
+fn common(a: &[String], b: &[String], approximate: &mut bool) -> Vec<(usize, usize)> {
     let head = a.iter().zip(b).take_while(|(x, y)| x == y).count();
     let tail = a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(x, y)| x == y).count();
     let (ma, mb) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
     let mut out: Vec<_> = (0..head).map(|i| (i, i)).collect();
     if ma.len().saturating_mul(mb.len()) > CELLS {
+        *approximate = true;
         // Ogni riga si accoppia con la prima uguale che viene dopo l'ultima presa.
         let mut at: HashMap<&str, Vec<usize>> = HashMap::new();
         mb.iter().enumerate().for_each(|(j, k)| at.entry(k).or_default().push(j));
@@ -196,6 +230,21 @@ fn common(a: &[String], b: &[String]) -> Vec<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comparison_modes_keep_original_and_signal_approximation() {
+        let answer = [("a", "up   4"), ("b", "up 4")];
+        assert_eq!(compare(&answer).blocks.len(), 1);
+        assert_eq!(using(&answer, Mode::Exact).blocks.len(), 2);
+        assert_eq!(using(&[("a", "left=1  right=2"), ("b", "right=2 left=1")], Mode::Fields).blocks.len(), 1);
+        assert_eq!(using(&[("a", "a b"), ("b", "b a")], Mode::Fields).blocks.len(), 2);
+        let c = using(&[("a", "test "), ("b", "test")], Mode::Exact);
+        assert_eq!(c.blocks.len(), 2);
+        assert!(c.rows.iter().any(|r| r.text == "test "));
+        let big = "a\n".repeat(1010);
+        let other = "b\n".repeat(1010);
+        assert!(compare(&[("a", &big), ("b", &other)]).approximate);
+    }
 
     fn rows(c: &Compared) -> Vec<(usize, Kind, &str)> {
         c.rows.iter().map(|r| (r.block, r.kind, r.text.as_str())).collect()

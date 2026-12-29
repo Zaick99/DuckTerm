@@ -241,10 +241,13 @@ impl Remote {
     }
 
     /// Grandezza, data, e se è una cartella.
-    pub(crate) async fn stamp(&self, path: &str) -> Res<(Option<u64>, Option<u32>, bool)> {
+    pub(crate) async fn stamp(&self, path: &str) -> Res<Option<(Option<u64>, Option<u32>, bool)>> {
         let s = self.awake().await?;
-        let a = s.raw.stat(path).await.map_err(|e| format!("{path}: {}", s.why(e)))?.attrs;
-        Ok((a.size, a.mtime, a.file_type().is_dir()))
+        match s.raw.stat(path).await {
+            Ok(a) => Ok(Some((a.attrs.size, a.attrs.mtime, a.attrs.file_type().is_dir()))),
+            Err(e) if missing(&e) => Ok(None),
+            Err(e) => Err(format!("{path}: {}", s.why(e))),
+        }
     }
 
     pub(crate) async fn exists(&self, path: &str) -> bool {
@@ -561,14 +564,32 @@ impl Browser {
     pub fn discard(&self, dir: String, entries: Vec<Entry>) {
         let id = changed();
         let paths = entries.iter().map(|e| join(&dir, &e.name)).collect();
-        lock(&GOING).push(Going { id, end: self.end.clone(), paths, since: Instant::now(), sure: false });
+        let mut deadline = {
+            let mut all = lock(&GOING);
+            let since = Instant::now();
+            // Il pulsante Rimetti agisce sull'intera macchina: anche il timer è unico.
+            for g in all.iter_mut().filter(|g| !g.sure && g.end.alike(&self.end)) {
+                g.since = since;
+            }
+            all.push(Going { id, end: self.end.clone(), paths, since, sure: false });
+            since + REGRET
+        };
         let me = self.clone();
         runtime().spawn(async move {
-            tokio::time::sleep(REGRET).await;
-            let go = lock(&GOING).iter_mut().find(|g| g.id == id).map(|g| g.sure = true).is_some();
-            if go {
-                me.act(me.here(), Job::Remove(dir, entries, false));
+            loop {
+                tokio::time::sleep_until(deadline.into()).await;
+                let mut all = lock(&GOING);
+                let Some(g) = all.iter().find(|g| g.id == id) else { return };
+                deadline = g.since + REGRET;
+                if Instant::now() >= deadline {
+                    // Una sola decisione per tutti i lotti, anche se i task si svegliano sfalsati.
+                    for g in all.iter_mut().filter(|g| g.end.alike(&me.end) && g.since + REGRET <= deadline) {
+                        g.sure = true;
+                    }
+                    break;
+                }
             }
+            me.act(me.here(), Job::Remove(dir, entries, false));
         });
         self.shared.notify();
     }
@@ -1160,6 +1181,8 @@ impl Move {
 #[derive(Clone)]
 pub struct Answer {
     vote: Arc<Vote>,
+    // Per i salvataggi dall'editor: ricontrollare anche prima della sostituzione.
+    expected: Option<Expected>,
     who: String,
 }
 
@@ -1177,21 +1200,95 @@ impl Default for Answer {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EditMeta {
+    pub mode: Option<u32>,
+    pub uid: Option<u32>,
+    pub gid: Option<u32>,
+}
+
+impl EditMeta {
+    fn from_attrs(a: &FileAttributes) -> Self {
+        Self { mode: a.permissions, uid: a.uid, gid: a.gid }
+    }
+
+    pub fn regular(self) -> bool {
+        self.mode.is_some_and(|m| m & 0o170000 == 0o100000)
+    }
+}
+
+pub(crate) fn digest(bytes: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).into()
+}
+
+fn matches_content(bytes: &[u8], hash: &[u8; 32]) -> bool {
+    digest(bytes) == *hash
+}
+
+#[derive(Clone, Copy)]
+struct Expected {
+    size: u64,
+    time: u32,
+    meta: EditMeta,
+    base: [u8; 32],
+    local: [u8; 32],
+}
+
+impl Remote {
+    pub(crate) async fn edit_meta(&self, path: &str) -> Res<(EditMeta, String)> {
+        let s = self.awake().await?;
+        let a = s.raw.lstat(path).await.map_err(|e| s.why(e))?.attrs;
+        Ok((EditMeta::from_attrs(&a), real(&s, path).await?))
+    }
+
+    pub(crate) async fn edit_matches(self: &Arc<Self>, path: &str, size: u64, hash: &[u8; 32]) -> Res<bool> {
+        let mut src = Source::open(&Spot::There(self.clone(), path.into()), size).await?;
+        let mut bytes = vec![];
+        while let Some(chunk) = src.chunk().await? {
+            bytes.extend(chunk);
+            if bytes.len() as u64 > size { return Ok(false); }
+        }
+        Ok(bytes.len() as u64 == size && matches_content(&bytes, hash))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn edit_guard_checks_content_permissions_and_links() {
+    let mut a = FileAttributes::empty();
+    a.permissions = Some(0o100640);
+    a.uid = Some(1);
+    a.gid = Some(2);
+    let original = EditMeta::from_attrs(&a);
+    assert!(original.regular());
+    a.permissions = Some(0o100600);
+    assert_ne!(original, EditMeta::from_attrs(&a));
+    a.permissions = Some(0o120777);
+    assert!(!EditMeta::from_attrs(&a).regular());
+    assert!(!matches_content(b"abc", &digest(b"xyz")));
+}
+
 impl Answer {
     /// Una per macchina, coi loro nomi.
     pub fn all(who: Vec<String>) -> Vec<Self> {
         let vote = Arc::new(Vote { left: watch::channel(who.len()).0, found: Mutex::default(), said: OnceCell::new() });
-        who.into_iter().map(|who| Self { vote: vote.clone(), who }).collect()
+        who.into_iter().map(|who| Self { vote: vote.clone(), expected: None, who }).collect()
     }
 
     /// Già risposto di sì.
     pub fn yes() -> Self {
         let vote = Arc::new(Vote { left: watch::channel(1).0, found: Mutex::default(), said: OnceCell::new_with(Some((true, usize::MAX))) });
-        Self { vote, who: String::new() }
+        Self { vote, expected: None, who: String::new() }
+    }
+
+    pub(crate) fn checked(size: u64, time: u32, meta: EditMeta, base: [u8; 32], local: [u8; 32]) -> Self {
+        Self { expected: Some(Expected { size, time, meta, base, local }), ..Self::yes() }
     }
 
     async fn ask(shared: &Shared, text: String) -> bool {
-        shared.ask(tr("Sostituire?"), text, vec![], tr("Sostituisci"), true).await.is_some()
+        let warning = tr("I collegamenti possono indirizzare la copia al bersaglio. Permessi, proprietario, date e ACL possono cambiare.");
+        shared.ask(tr("Sostituire?"), format!("{text}\n\n{warning}"), vec![], tr("Sostituisci"), true).await.is_some()
     }
 
     async fn replace(self, shared: &Shared, place: &str, taken: &[String], mut seen: Seen) -> bool {
@@ -1379,6 +1476,10 @@ async fn run(m: &Move, shared: &Shared, from: Vec<Spot>, to: Dest, answer: Answe
             taken.push(i.rel[0].clone());
         }
     }
+    let expected = answer.expected;
+    if expected.is_some() && (items.len() != 1 || items[0].dir || items[0].rel.len() != 1) {
+        return Err(tf!("«{}» intanto è cambiato", place));
+    }
     if !answer.replace(shared, &place, &taken, seen).await {
         return Ok(End::Stopped);
     }
@@ -1395,7 +1496,7 @@ async fn run(m: &Move, shared: &Shared, from: Vec<Spot>, to: Dest, answer: Answe
             let up = i.rel.join("/");
             let name = (1..).map(|n| numbered(&last, n)).find(|n| written.insert(same(&to, &format!("{up}/{n}")))).expect("prima o poi è libero");
             i.rel.push(name);
-            one(m, i, at(&to, &i.rel)?).await
+            one(m, i, at(&to, &i.rel)?, expected).await
         }
         .await;
         match r {
@@ -1673,7 +1774,7 @@ async fn folder(at: &Spot) -> Res<()> {
 
 /// Un file. Si scrive accanto con un altro nome e si mette al suo posto solo alla fine: chi lo sta
 /// usando non lo vede mai a metà, e fermandosi quello di prima è ancora lì.
-async fn one(m: &Move, i: &Item, to: Spot) -> Res<()> {
+async fn one(m: &Move, i: &Item, to: Spot, expected: Option<Expected>) -> Res<()> {
     let mut src = Source::open(&i.from, i.size).await?;
     match to {
         Spot::Here(to) => {
@@ -1712,12 +1813,29 @@ async fn one(m: &Move, i: &Item, to: Spot) -> Res<()> {
             let s = r.sftp().await?;
             let bad = |e| format!("{to}: {}", s.why(e));
             // Attraverso un collegamento si sostituisce il file a cui porta, non il collegamento.
-            let old = s.raw.stat(to.clone()).await.ok().map(|a| a.attrs);
-            let to = if old.is_some() { real(&s, &to).await? } else { to.clone() };
+            let old = match s.raw.stat(to.clone()).await {
+                Ok(a) => Some(a.attrs),
+                Err(e) if missing(&e) && expected.is_none() => None,
+                Err(e) => return Err(bad(e)),
+            };
+            let verify = |a: &FileAttributes| {
+                if expected.is_some_and(|e| a.size != Some(e.size) || a.mtime != Some(e.time) || !e.meta.regular() || EditMeta::from_attrs(a) != e.meta) {
+                    return Err(tf!("«{}» intanto è cambiato", to));
+                }
+                Ok(())
+            };
+            if let Some(a) = &old {
+                verify(a)?;
+            }
+            let resolved = if old.is_some() { real(&s, &to).await? } else { to.clone() };
+            if expected.is_some() && resolved != to {
+                return Err(tf!("«{}» intanto è cambiato", to));
+            }
+            let to = resolved;
             let part = join(parent(&to), &aside());
             let mut new = FileAttributes::empty();
             new.permissions = i.mode.map(|m| m & 0o777);
-            let h = s.raw.open(part.clone(), OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE, new).await.map_err(bad)?.handle;
+            let h = s.raw.open(part.clone(), OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE, new).await.map_err(bad)?.handle;
             lock(&LIVE).insert(part.clone());
             *lock(&m.half) = Some(Spot::There(r.clone(), part.clone()));
             // Di una copia lunga si prende nota subito: l'app può chiudersi a metà.
@@ -1753,6 +1871,19 @@ async fn one(m: &Move, i: &Item, to: Spot) -> Res<()> {
                 let _ = s.raw.fsetstat(h.clone(), a).await;
             }
             s.raw.close(h).await.map_err(bad)?;
+            if let Some(e) = expected {
+                // Verifica anche il contenuto realmente trasferito e gli attributi
+                // effettivi: fsetstat può fallire o essere ignorato dal server.
+                let staged = s.raw.lstat(part.clone()).await.map_err(bad)?.attrs;
+                if EditMeta::from_attrs(&staged) != e.meta || staged.size != Some(i.size)
+                    || !r.edit_matches(&part, i.size, &e.local).await?
+                    || !r.edit_matches(&to, e.size, &e.base).await?
+                    || real(&s, &to).await? != to
+                {
+                    return Err(tf!("«{}» intanto è cambiato", to));
+                }
+                verify(&s.raw.lstat(to.clone()).await.map_err(bad)?.attrs)?;
+            }
             // Da qui non ci si ferma a metà: il file di prima potrebbe essere già da parte.
             *lock(&m.half) = None;
             let key = r.key.clone();
@@ -2001,6 +2132,24 @@ pub fn size(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undo_deadline_is_shared_by_the_whole_selection() {
+        let (_, shared) = crate::term::new(&eframe::egui::Context::default(), 50, crate::schemes::pick("", true));
+        let b = Browser::new(Machine::Here(shared.clone()), shared);
+        let start = Instant::now() - Duration::from_secs(4);
+        let id = changed();
+        lock(&GOING).push(Going { id, end: b.end.clone(), paths: vec!["/one".into()], since: start, sure: false });
+        let sandbox = std::env::temp_dir().join(format!("duck-regret-{}", std::process::id()));
+        b.discard(sandbox.display().to_string(), vec![Entry { name: "two".into(), size: 0, dir: false, link: false, odd: false, mode: None, mtime: None }]);
+        let times: Vec<_> = lock(&GOING).iter().filter(|g| g.end.alike(&b.end)).map(|g| g.since).collect();
+        let shown = b.going().unwrap();
+        b.restore();
+        assert_eq!(times.len(), 2);
+        assert_eq!(times[0], times[1]);
+        assert_eq!(shown.0, 2);
+        assert!(b.leaving().is_empty());
+    }
 
     #[test]
     fn names_that_pass_from_one_to_the_next() {

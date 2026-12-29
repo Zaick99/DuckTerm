@@ -15,6 +15,7 @@ use crate::model::{Auth, Forward, ForwardKind, Kind, Profile, Step, Way};
 pub struct Form {
     pub p: Profile,
     filter: String,
+    tags: String,
     more: bool,
     /// Quale pagina delle altre opzioni.
     page: usize,
@@ -42,12 +43,15 @@ fn copy_name(name: &str, taken: &[Profile]) -> String {
 
 impl Form {
     pub fn new(p: Profile) -> Self {
-        Form { p, filter: String::new(), more: false, page: 0, keep: false, ports: None, error: None, copied: None, tried: None, from: None, focus: false, open: false }
+        Form { tags: p.tags.join(", "), p, filter: String::new(), more: false, page: 0, keep: false, ports: None, error: None, copied: None, tried: None, from: None, focus: false, open: false }
     }
 
     /// Una connessione già fatta come modello: stessi campi, nome nuovo.
     fn copy(&mut self, q: &Profile, all: &[Profile]) {
+        self.tags = q.tags.join(", ");
         self.p = Profile { name: copy_name(&q.name, all), ..q.clone() };
+        self.p.startup.enabled = false;
+        self.p.startup.restore = false;
         self.copied = Some(q.name.clone());
         self.from = None;
         self.error = None;
@@ -63,6 +67,7 @@ impl Form {
     /// Mostra una connessione salvata.
     pub fn show(&mut self, q: Profile) {
         self.from = Some(q.name.clone());
+        self.tags = q.tags.join(", ");
         self.p = q;
         self.error = None;
         self.copied = None;
@@ -199,7 +204,7 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look, own: bool) -> Option<Want> {
         ui.add(duck::field(&mut f.filter).hint_text(tr("Filtra")).desired_width(f32::INFINITY));
     }
     let needle = f.filter.to_lowercase();
-    let mut list: Vec<&Profile> = k.profiles.iter().filter(|q| format!("{} {} {}", q.name, q.host, q.group).to_lowercase().contains(&needle)).collect();
+    let mut list: Vec<&Profile> = k.profiles.iter().filter(|q| q.matches_inventory(&needle)).collect();
     list.sort_by_key(|q| (q.group.is_empty(), q.group.to_lowercase(), q.group.clone()));
     let named = list.iter().any(|q| !q.group.is_empty());
     // La barra ha una corsia sua: sopra alle righe coprirebbe testo e interruttori.
@@ -317,7 +322,7 @@ fn entry(ui: &mut Ui, f: &mut Form, k: &mut Look, q: &Profile) -> Option<Want> {
     }
     let mut at = dim.new_child(egui::UiBuilder::new().max_rect(text).layout(Layout::top_down(Align::Min)));
     at.spacing_mut().item_spacing.y = 0.0;
-    at.add(egui::Label::new(RichText::new(&q.name).size(12.5)).truncate().selectable(false));
+    at.add(egui::Label::new(RichText::new(q.inventory_label()).size(12.5)).truncate().selectable(false));
     at.add(egui::Label::new(RichText::new(format!("{} · {}", q.kind.label(), q.place())).size(11.0).color(p.label_2)).truncate().selectable(false));
     // Un clic la mostra, due la aprono: come l'elenco di PuTTY. Il dito ne fa uno solo.
     if resp.clicked() {
@@ -401,6 +406,10 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
     let before = f.p.kind;
     if duck::pills(ui, p, &labels, &mut i) {
         f.p.kind = Kind::ALL[i];
+        if f.p.kind != before {
+            f.p.startup.enabled = false;
+            f.p.startup.restore = false;
+        }
         if f.p.port == before.default_port() || f.p.port == 0 {
             f.p.port = f.p.kind.default_port();
         }
@@ -444,9 +453,30 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
                 enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             });
             line(ui, p, tr("Cartella iniziale"), |ui| drop(ui.add(edit(&mut f.p.cwd, tr("la tua cartella personale")))));
+            let a = &mut f.p.startup;
+            if ui.checkbox(&mut a.enabled, tr("Script all’avvio")).changed() && !a.enabled {
+                a.restore = false;
+            }
+            if a.enabled || !a.lines.is_empty() {
+                line(ui, p, tr("Un comando per riga. Non inserire segreti: la shell può registrarli."), |ui| {
+                    ui.add(TextEdit::multiline(&mut a.lines).hint_text("pwd\ngit status").desired_rows(4).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
+                });
+                ui.add_enabled_ui(a.enabled, |ui| {
+                    line(ui, p, tr("Fine del prompt (vuoto: automatica)"), |ui| drop(ui.add(edit(&mut a.prompt, "❯"))));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(tr("Ritardo iniziale"));
+                        ui.add(DragValue::new(&mut a.delay_ms).range(0..=60_000).suffix(" ms").speed(25));
+                    });
+                    ui.checkbox(&mut a.restore, tr("Esegui anche al ripristino delle schede salvate"));
+                    ui.label(tr("Attende il prompt prima di ogni riga. Se digiti, le righe successive vengono annullate."));
+                });
+            }
         }
     }
 
+    if matches!(f.p.kind, Kind::Telnet | Kind::Raw) {
+        ui.label(RichText::new(format!("⚠ {} · {}", tr("Non cifrato"), tr("Comandi e credenziali sono leggibili in rete."))).color(p.label));
+    }
     if f.p.kind == Kind::Ssh {
         enter |= access(ui, p, &mut f.p);
     }
@@ -483,6 +513,21 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
         });
     });
 
+    ui.columns(2, |c| {
+        line(&mut c[0], p, tr("Ambiente"), |ui| {
+            if ui.add(edit(&mut f.p.environment, "prod")).changed() {
+                f.p.environment.retain(|c| !c.is_whitespace() && !c.is_control());
+            }
+        });
+        line(&mut c[1], p, tr("Tag separati da virgole"), |ui| {
+            if ui.add(edit(&mut f.tags, "roma, edge")).changed() {
+                let mut seen = std::collections::BTreeSet::new();
+                f.p.tags = f.tags.split([',', ';']).flat_map(str::split_whitespace).map(|t| t.trim_start_matches('#'))
+                    .filter(|t| !t.is_empty() && seen.insert(t.to_lowercase())).map(str::to_owned).collect();
+            }
+        });
+    });
+
     if f.p.kind != Kind::Local {
         let turn = duck::more(ui, p, tr("Altre opzioni"), &mut f.more);
         let team = k.teams.get(&f.p.group);
@@ -496,6 +541,7 @@ fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
             let base = team.filter(|_| !f.p.alone).map(|t| (group.as_str(), &t.base));
             let jumps = k.profiles.iter().filter(|s| s.kind == Kind::Ssh).map(|s| s.name.clone()).collect();
             options(ui, p, &mut f.p, &mut Options { page: &mut f.page, jumps, base });
+            ui.collapsing(tr("Impostazioni effettive"), |ui| effective(ui, &mut f.p, base.map(|(_, b)| b)));
         });
     }
 
@@ -722,6 +768,36 @@ pub fn options(ui: &mut Ui, p: &Palette, q: &mut Profile, o: &mut Options) {
     });
 }
 
+fn effective(ui: &mut Ui, q: &mut Profile, base: Option<&Profile>) {
+    let actual = base.map_or_else(|| q.clone(), |g| q.clone().under(g));
+    let blank = Profile::default();
+    macro_rules! field {
+        ($label:expr, $field:ident) => {{
+            let inherited = base.is_some_and(|g| q.$field == blank.$field && g.$field != blank.$field);
+            let source = if inherited { tr("Gruppo") } else if q.$field == blank.$field { tr("Predefinito") } else { tr("Profilo") };
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!("{}: {} · {}", $label, actual.$field, source));
+                if q.$field != blank.$field && ui.small_button(tr("Ripristina")).clicked() { q.$field = blank.$field; }
+            });
+        }};
+    }
+    if matches!(q.kind, Kind::Ssh | Kind::Telnet | Kind::Raw) {
+        ui.label(format!("{} · {}:{}", q.kind.label(), q.host, q.port));
+        field!(tr("Utente"), user);
+        field!(tr("Attesa massima perché il server risponda"), patience);
+        field!("Keepalive (s)", keepalive);
+    }
+    if q.kind == Kind::Ssh {
+        field!(tr("Nome del terminale"), term);
+        let way = match actual.way() {
+            Way::Jump => tr("Salto"), Way::Direct => tr("Diretta"), Way::Command => tr("Comando"),
+            Way::Socks => "SOCKS5", Way::Http => "HTTP",
+        };
+        ui.label(format!("{}: {way} · {}: {}", tr("Strada"), tr("Autenticazione"), actual.auth.label()));
+        ui.label(format!("{}: {}", tr("Tunnel"), actual.forwards.len()));
+    }
+}
+
 fn road(ui: &mut Ui, p: &Palette, q: &mut Profile, o: &Options) {
     let way = q.way();
     let mut i = Way::ALL.iter().position(|w| *w == way).unwrap_or(0);
@@ -932,6 +1008,24 @@ fn steps(ui: &mut Ui, p: &Palette, list: &mut Vec<Step>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_startup_validation_and_copy() {
+        let mut f = Form::new(Profile::of(Kind::Local));
+        f.p.startup.enabled = true;
+        assert!(!f.ready());
+        f.p.startup.lines = "echo ok\necho \x1b".into();
+        assert!(!f.ready());
+        f.p.startup.lines = "pwd".into();
+        f.p.command = "bash -c date".into();
+        assert!(!f.ready());
+        f.p.command = "/bin/bash -l".into();
+        f.p.startup.restore = true;
+        assert!(f.ready());
+        f.copy(&f.p.clone(), &[]);
+        assert_eq!(f.p.startup.lines, "pwd");
+        assert!(!f.p.startup.restore && !f.p.startup.enabled);
+    }
 
     #[test]
     fn a_test_is_about_the_door_not_the_name() {

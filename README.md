@@ -7,8 +7,10 @@
 **A free, open source SSH, Telnet, SFTP and serial terminal written in Rust.**<br>
 As simple as PuTTY, with tabs, split panes, one command on many servers and a post-quantum vault.
 
-<a href="https://github.com/Zaick99/DuckTerm/releases/latest"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.3.15"></a>
+<a href="https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.16"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.3.16"></a>
 <a href="LICENSE"><img src="assets/readme/badge-license.svg" height="28" alt="MIT license"></a>
+
+**0.3.16 is a source-only pre-release.** Downloads below are for the latest stable version.
 
 <a href="#download"><img src="assets/readme/badge-download.svg" height="28" alt="Download"></a>
 <a href="docs/guide.md"><img src="assets/readme/badge-guide.svg" height="28" alt="Guide"></a>
@@ -45,7 +47,7 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 
 <img src="assets/readme/linux.png" width="828" alt="DuckTerm on Linux: ten switches in one window and, below, one shell that commands them all and lists only the errors, with the name of each machine">
 
-<sub><b>Linux</b>: ten switches, one prompt, only the errors.</sub>
+<sub><b>Linux</b>: ten simulated switches and one prompt. Check the exit status separately.</sub>
 
 <br>
 
@@ -58,7 +60,7 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 
 <img src="assets/readme/ios.png" width="828" alt="DuckTerm on iPhone: the locked vault, the saved SSH connections, and the console of a switch">
 
-<sub><b>iPhone and iPad</b>: the same vault, the same consoles.</sub>
+<sub><b>iPhone and iPad</b>: vault and network consoles; no local shell or serial port.</sub>
 
 <br>
 
@@ -70,6 +72,12 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 
 </div>
 
+## Availability and verification
+
+[Operational guide / Guida operativa (EN · IT)](docs/operations.md) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md)
+
+The screenshots are demonstrations, not a feature guarantee. Desktop `DuckTerm` without arguments restores eligible tabs or opens the chooser. `DuckTerm --local` requests a local shell. Restored text is not a running process. A prompt or an agent’s `[done]` is not proof of success. See the [platform and signature tables](docs/operations.md) before installing.
+
 ## Download
 
 | System | File from the [latest release](https://github.com/Zaick99/DuckTerm/releases/latest) |
@@ -80,10 +88,15 @@ As simple as PuTTY, with tabs, split panes, one command on many servers and a po
 | **Android** 8+ | `.apk` |
 | **iPhone, iPad** iOS 15+ | `.ipa`, unsigned: install it with AltStore or Sideloadly and your own Apple ID |
 
-There is no commercial certificate, so Windows and macOS warn on the first run. Check the file against `SHA256SUMS.txt`.
-It updates itself, except on phones. On Android, for now, a new version installs only after removing the old one, **which deletes its vault**.
+Windows has no Authenticode signature in this pipeline. macOS signing depends on build configuration. Verify the manifest signature before trusting `SHA256SUMS.txt`.
+New desktop builds require a trusted signature as well as a matching checksum. See [release signing](docs/signing.md).
+On Android, **do not uninstall to update**: this can delete your vault. If signatures differ, first verify an external backup
+by restoring it elsewhere. See [Android migration](docs/android-migration.md).
 
-## What it does
+For the Linux tarball, install the runtime libraries listed in [the Debian package](packaging/linux/build.sh).
+On X11 this includes `libxkbcommon-x11.so.0` and its dependencies (Debian/Ubuntu: `libxkbcommon-x11-0` and `libxcb-xkb1`).
+
+## Desktop features
 
 - **SSH** with passwords, keys, agent, jump hosts, proxies and X11, and post-quantum key exchange where the server has it. **Tunnels** open and close while you work.
 - **Telnet, raw TCP and serial** consoles for switches, routers and everything older than you.
@@ -113,10 +126,10 @@ choose a long one: there is no recovery. [More](docs/guide.md#encryption).
 Stable Rust, plus `libudev-dev` on Linux.
 
 ```bash
-cargo build --release
+cargo build --release --locked
 ```
 
-Packages: `packaging/linux/build.sh`, `packaging/macos/build.sh`, `packaging/ios/build.sh` and `android/build.sh`.
+Packages: `packaging/linux/build.sh`, `packaging/macos/build.sh`, `packaging/ios/build.sh`. Android: `android/build.sh --preview` for an isolated emulator only; see [signing](docs/signing.md) for production requirements.
 
 ## License
 

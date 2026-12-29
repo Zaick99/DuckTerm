@@ -108,7 +108,44 @@ pub fn set_clipboard(text: &str) {
     });
 }
 
+/// Chiamare solo dal worker: il selettore di sistema può rimanere aperto a lungo.
+pub struct Document(String);
+
+impl Document {
+    pub fn pick(create: bool) -> Result<Option<Self>, String> {
+        with_activity(|env, act| {
+            let uri = env.call_method(act, jni_str!("pickDocument"), jni_sig!("(Z)Ljava/lang/String;"), &[create.into()])?.l()?;
+            if uri.is_null() {
+                return Ok(None);
+            }
+            let uri = env.cast_local::<JString>(uri)?;
+            Ok(Some(Self(uri.try_to_string(env)?)))
+        })
+        .ok_or_else(|| crate::lang::tr("Selettore documenti non disponibile").into())
+    }
+
+    pub fn open(&self, write: bool) -> std::io::Result<std::fs::File> {
+        use std::os::fd::FromRawFd;
+        let fd = with_activity(|env, act| {
+            let uri = env.new_string(&self.0)?;
+            env.call_method(act, jni_str!("openDocument"), jni_sig!("(Ljava/lang/String;Z)I"), &[(&uri).into(), write.into()])?.i()
+        })
+        .filter(|fd| *fd >= 0)
+        .ok_or_else(|| std::io::Error::other(crate::lang::tr("Documento non accessibile")))?;
+        // SAFETY: openDocument trasferisce un nuovo fd con detachFd(), una volta sola.
+        Ok(unsafe { std::fs::File::from_raw_fd(fd) })
+    }
+}
+
 fn with_manager<R>(f: impl FnOnce(&mut jni::Env, &JObject, &JObject) -> jni::errors::Result<R>) -> Option<R> {
+    with_activity(|env, act| {
+        let name = env.new_string("clipboard")?;
+        let cm = env.call_method(act, jni_str!("getSystemService"), jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"), &[(&name).into()])?.l()?;
+        f(env, act, &cm)
+    })
+}
+
+fn with_activity<R>(f: impl FnOnce(&mut jni::Env, &JObject) -> jni::errors::Result<R>) -> Option<R> {
     let app = APP.get()?;
     // SAFETY: i puntatori li fornisce l'attività e restano validi finché il processo è vivo.
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
@@ -116,11 +153,7 @@ fn with_manager<R>(f: impl FnOnce(&mut jni::Env, &JObject, &JObject) -> jni::err
         let raw = app.activity_as_ptr().cast();
         // SAFETY: riferimento globale dell'attività, di cui non si prende possesso.
         let act = unsafe { env.as_cast_raw::<JObject>(&raw)? };
-        let name = env.new_string("clipboard")?;
-        let cm = env
-            .call_method(&*act, jni_str!("getSystemService"), jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"), &[(&name).into()])?
-            .l()?;
-        let r = f(env, &act, &cm);
+        let r = f(env, &act);
         if r.is_err() {
             env.exception_clear();
         }

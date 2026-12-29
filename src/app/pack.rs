@@ -7,27 +7,47 @@ use eframe::egui::{Context, Key, RichText, Ui};
 use zeroize::Zeroizing;
 
 use super::{App, Safe};
-use crate::bundle::{self, Count};
+use crate::bundle;
 use crate::duck::{self, Palette};
 use crate::lang::tr;
 use crate::vault::{self, Vault};
 use crate::{store, tf};
 
+#[cfg(any(test, target_os = "android"))]
+mod document;
+
+#[cfg(target_os = "android")]
+const MAX_DOCUMENT: u64 = 64 * 1024 * 1024;
+
+#[cfg(target_os = "android")]
+type Destination = ();
+#[cfg(not(target_os = "android"))]
+type Destination = PathBuf;
+
 /// Un lavoro che la finestra non aspetta ferma: la password si allunga apposta lentamente.
 type Job<T> = Option<Receiver<Result<T, String>>>;
 
 pub struct Export {
+    shared: bool,
     pw: String,
     focus: bool,
-    job: Job<PathBuf>,
+    preparing: Job<bundle::Prepared>,
+    ready: Option<bundle::Prepared>,
+    job: Job<Option<Destination>>,
     error: Option<String>,
 }
 
 pub struct Import {
+    preview: Option<(bundle::Open, [bundle::Count; 2])>,
     path: String,
+    #[cfg(target_os = "android")]
+    picker: Job<Option<Vec<u8>>>,
+    #[cfg(target_os = "android")]
+    external: Option<std::sync::Arc<Vec<u8>>>,
     pw: String,
     over: bool,
     prefs: bool,
+    trust: bool,
     focus: bool,
     job: Job<bundle::Open>,
     error: Option<String>,
@@ -54,8 +74,15 @@ fn done<T>(job: &mut Job<T>) -> Option<Result<T, String>> {
 }
 
 /// Un nome libero nella cartella degli scaricati: un'esportazione non ne copre un'altra.
+#[cfg(any(test, not(target_os = "android")))]
 fn free(dir: &Path) -> PathBuf {
-    let nth = |n: u32| dir.join(if n == 1 { format!("DuckTerm.{}", bundle::EXT) } else { format!("DuckTerm {n}.{}", bundle::EXT) });
+    let nth = |n: u32| {
+        dir.join(if n == 1 {
+            format!("DuckTerm.{}", bundle::EXT)
+        } else {
+            format!("DuckTerm {n}.{}", bundle::EXT)
+        })
+    };
     (1..).map(nth).find(|p| !p.exists()).unwrap_or_else(|| nth(1))
 }
 
@@ -65,19 +92,46 @@ pub fn is_ours(p: &Path) -> bool {
 
 impl Export {
     pub fn new() -> Self {
-        Self { pw: String::new(), focus: true, job: None, error: None }
+        Self {
+            shared: false,
+            pw: String::new(),
+            focus: true,
+            preparing: None,
+            ready: None,
+            job: None,
+            error: None,
+        }
     }
 }
 
 impl Import {
     /// Senza un file detto, propone l'ultimo esportato che si trova.
     pub fn new(path: Option<PathBuf>) -> Self {
-        let last = || {
-            let all = std::fs::read_dir(crate::files::downloads()).ok()?.flatten().map(|e| e.path()).filter(|p| is_ours(p));
+        #[cfg(not(target_os = "android"))]
+        let path = path.or_else(|| {
+            let all = std::fs::read_dir(crate::files::downloads())
+                .ok()?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| is_ours(p));
             all.max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok())
-        };
-        let path = path.or_else(last).map(|p| p.display().to_string()).unwrap_or_default();
-        Self { path, pw: String::new(), over: false, prefs: true, focus: true, job: None, error: None }
+        });
+        let path = path.map(|p| p.display().to_string()).unwrap_or_default();
+        Self {
+            #[cfg(target_os = "android")]
+            picker: None,
+            #[cfg(target_os = "android")]
+            external: None,
+            preview: None,
+            path,
+            pw: String::new(),
+            over: false,
+            prefs: true,
+            trust: false,
+            focus: !cfg!(target_os = "android"),
+            job: None,
+            error: None,
+        }
     }
 }
 
@@ -94,49 +148,153 @@ impl App {
     /// Falso quando il dialogo ha finito.
     pub(super) fn export_dialog(&mut self, ui: &mut Ui, p: &Palette, d: &mut Export) -> bool {
         ui.heading(tr("Esporta la configurazione"));
-        ui.label(tr("Connessioni, gruppi, password, chiavi private, chiavi degli agenti e preferenze in un file cifrato. Per aprirlo servirà la password che questa cassaforte ha adesso: se la perdi non c'è recupero."));
-        duck::caption(ui, p, tr("Password della cassaforte"));
-        ui.add_space(-6.0);
-        let enter = password(ui, &mut d.pw, &mut d.focus);
+        ui.add_enabled_ui(d.ready.is_none() && d.preparing.is_none() && d.job.is_none(), |ui| {
+            if ui.checkbox(&mut d.shared, tr("Squadra: solo profili SSH senza credenziali")).changed() {
+                d.pw.clear();
+                d.error = None;
+                d.focus = true;
+            }
+        });
+        if d.shared {
+            ui.label(tr(
+                "Controlla alias, host, gruppi, icone, tag, ambienti e percorsi. Usa una nuova password da condividere, non quella della cassaforte.",
+            ));
+        } else {
+            ui.label(tr("Connessioni, gruppi, password, chiavi private, chiavi degli agenti e preferenze in un file cifrato. Per aprirlo servirà la password che questa cassaforte ha adesso: se la perdi non c'è recupero."));
+        }
+        if !matches!(self.safe, Safe::Open(_)) {
+            return false;
+        }
+        if let Some(result) = done(&mut d.preparing) {
+            match result {
+                Ok(plan) => d.ready = Some(plan),
+                Err(e) => {
+                    d.error = Some(e);
+                    d.focus = true;
+                }
+            }
+        }
+        let mut enter = false;
+        if let Some((_, inventory)) = &d.ready {
+            use bundle::KeyState::*;
+            if !d.shared {
+                ui.label(tf!("Chiavi dei profili e dei gruppi: {}", inventory.len()));
+            }
+            eframe::egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+                for (name, state) in inventory {
+                    let label = match state {
+                        LocalIdentity => tr("Identità locale"),
+                        Inline => tr("Chiave incorporata"),
+                        Attached => tr("File allegato"),
+                        Missing => tr("File assente: solo riferimento"),
+                        External => tr("File illeggibile: solo riferimento"),
+                        Excluded => tr("File escluso (vuoto, non regolare o ≥ 64 KiB): solo riferimento"),
+                    };
+                    let text = RichText::new(format!("{name}: {label}"));
+                    ui.label(if matches!(state, Inline | Attached | LocalIdentity) {
+                        text
+                    } else {
+                        text.color(p.red)
+                    });
+                }
+            });
+        } else if d.preparing.is_none() && d.job.is_none() {
+            duck::caption(
+                ui,
+                p,
+                if d.shared {
+                    tr("Password del pacchetto")
+                } else {
+                    tr("Password della cassaforte")
+                },
+            );
+            ui.add_space(-6.0);
+            enter = password(ui, &mut d.pw, &mut d.focus);
+        }
         if let Some(e) = &d.error {
             ui.label(RichText::new(e).color(p.red));
         }
         match done(&mut d.job) {
-            Some(Ok(at)) => {
+            Some(Ok(None)) => d.focus = true,
+            #[cfg(target_os = "android")]
+            Some(Ok(Some(()))) => {
+                self.info(
+                    tr("Configurazione esportata"),
+                    tr("File riletto e verificato. Prima di rimuovere l’app, prova l’importazione su un altro profilo o dispositivo."),
+                );
+                return false;
+            }
+            #[cfg(not(target_os = "android"))]
+            Some(Ok(Some(at))) => {
                 if !cfg!(handheld)
                     && let Some(d) = at.parent()
                 {
                     crate::opened::launch(d);
                 }
-                self.info(tr("Configurazione esportata"), tf!("Il file è {}.\n\nSu un altro computer: Impostazioni, Cassaforte, Importa.", at.display()));
+                self.info(
+                    tr("Configurazione esportata"),
+                    tf!("Il file è {}.\n\nSu un altro computer: Impostazioni, Cassaforte, Importa.", at.display()),
+                );
                 return false;
             }
             Some(Err(e)) => {
                 d.error = Some(e);
                 d.focus = true;
+                ui.ctx().request_repaint();
             }
             None => {}
         }
         let mut keep = true;
         ui.horizontal(|ui| {
-            if d.job.is_some() {
+            if d.job.is_some() || d.preparing.is_some() {
                 ui.spinner();
-            } else if (duck::primary(ui, p, tr("Esporta")).clicked() || enter) && !d.pw.is_empty() {
-                let Safe::Open(v) = &self.safe else {
-                    keep = false;
-                    return;
-                };
-                let (data, set, pw) = (v.data.clone(), self.set.clone(), Zeroizing::new(std::mem::take(&mut d.pw)));
-                d.error = None;
+            } else if d.ready.is_none() {
+                if (duck::primary(ui, p, tr("Continua")).clicked() || enter) && !d.pw.is_empty() {
+                    let Safe::Open(v) = &self.safe else { return };
+                    let (data, set, pw) = (v.data.clone(), self.set.clone(), Zeroizing::new(std::mem::take(&mut d.pw)));
+                    d.error = None;
+                    let shared = d.shared;
+                    d.preparing = start(ui.ctx(), move || {
+                        if shared {
+                            match Vault::check(store::dir(), &pw) {
+                                Err(vault::Error::WrongPassword) => {}
+                                Err(e) => return Err(e.to_string()),
+                                Ok(()) => {
+                                    return Err(tr("Scegli una password diversa da quella della cassaforte").into());
+                                }
+                            }
+                            return bundle::prepare_shared(&data, &pw).map_err(|e| e.to_string());
+                        }
+                        Vault::check(store::dir(), &pw).map_err(|e| e.to_string())?;
+                        bundle::prepare(&data, &set, &pw).map_err(|e| e.to_string())
+                    });
+                }
+            } else if duck::primary(ui, p, tr("Esporta")).clicked()
+                && let Some((raw, _)) = d.ready.take()
+            {
                 d.job = start(ui.ctx(), move || {
-                    Vault::check(store::dir(), &pw).map_err(|e| e.to_string())?;
-                    let raw = bundle::write(&data, &set, &pw).map_err(|e| e.to_string())?;
-                    let at = free(&crate::files::downloads());
-                    vault::write_atomic(&at, &raw).map_err(|e| format!("{}: {e}", at.display()))?;
-                    Ok(at)
+                    #[cfg(target_os = "android")]
+                    {
+                        if raw.len() as u64 > MAX_DOCUMENT {
+                            return Err(tr("File troppo grande (massimo 64 MiB)").into());
+                        }
+                        let Some(doc) = crate::handset::Document::pick(true)? else {
+                            return Ok(None);
+                        };
+                        doc.open(true)
+                            .and_then(|file| document::write_verified(file, &raw, || doc.open(false)))
+                            .map_err(|_| tr("Scrittura o verifica non riuscita. Non usare questa copia."))?;
+                        Ok(Some(()))
+                    }
+                    #[cfg(not(target_os = "android"))]
+                    {
+                        let at = free(&crate::files::downloads());
+                        vault::write_atomic(&at, &raw).map_err(|e| format!("{}: {e}", at.display()))?;
+                        Ok(Some(at))
+                    }
                 });
             }
-            if duck::soft(ui, tr("Annulla")).clicked() {
+            if (!cfg!(target_os = "android") || d.job.is_none()) && duck::soft(ui, tr("Annulla")).clicked() {
                 keep = false;
             }
         });
@@ -145,22 +303,36 @@ impl App {
 
     pub(super) fn import_dialog(&mut self, ui: &mut Ui, p: &Palette, d: &mut Import) -> bool {
         ui.heading(tr("Importa una configurazione"));
-        duck::caption(ui, p, tr("Il file .duckterm: scrivi il percorso, o trascinalo sulla finestra"));
-        ui.add_space(-6.0);
-        ui.add(duck::field(&mut d.path).desired_width(f32::INFINITY));
-        duck::caption(ui, p, tr("Password della cassaforte da cui viene"));
-        ui.add_space(-6.0);
-        let enter = password(ui, &mut d.pw, &mut d.focus);
-        ui.checkbox(&mut d.over, tr("Sostituisci le connessioni e i gruppi con lo stesso nome"));
-        ui.checkbox(&mut d.prefs, tr("Prendi anche le preferenze"));
-        if matches!(self.safe, Safe::None) {
-            duck::caption(ui, p, tr("Qui non c'è ancora una cassaforte: nascerà con questa stessa password."));
-        }
-        if let Some(e) = &d.error {
-            ui.label(RichText::new(e).color(p.red));
-        }
-        match done(&mut d.job) {
-            Some(Ok(o)) => {
+        if let Some((o, counts)) = &d.preview {
+            ui.heading(tr("Prova di importazione: nessuna modifica"));
+            if o.shared {
+                ui.label(tr("Squadra: solo profili SSH senza credenziali"));
+                ui.checkbox(&mut d.over, tr("Aggiungi tag e completa i campi vuoti solo a parità di host e porta"));
+            } else {
+                ui.checkbox(&mut d.over, tr("Sostituisci le connessioni e i gruppi con lo stesso nome"));
+                if o.settings.is_some() {
+                    ui.checkbox(&mut d.prefs, tr("Prendi anche le preferenze"));
+                }
+            }
+            let n = &counts[usize::from(d.over)];
+            ui.label(tf!("Connessioni nuove: {}\nSostituite: {}\nLasciate com'erano: {}", n.new, n.replaced, n.kept));
+            eframe::egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+                use bundle::KeyState::*;
+                for (name, state) in &o.inventory {
+                    let label = match state {
+                        LocalIdentity => tr("Identità locale"),
+                        Inline | Attached => tr("Credenziali incluse"),
+                        Missing => tr("File assente: solo riferimento"),
+                        External | Excluded => tr("Riferimento esterno"),
+                    };
+                    ui.label(format!("{name}: {label}"));
+                }
+            });
+            if o.shared && matches!(self.safe, Safe::None) {
+                ui.label(tr("Crea una cassaforte personale prima di importare profili di squadra."));
+            } else if duck::primary(ui, p, tr("Importa")).clicked()
+                && let Some((o, _)) = d.preview.take()
+            {
                 let prefs = d.prefs.then(|| o.settings.clone()).flatten();
                 match self.safe {
                     Safe::Open(_) => self.unpack(ui.ctx(), o, d.over, prefs),
@@ -170,13 +342,89 @@ impl App {
                         let pw = Zeroizing::new(std::mem::take(&mut d.pw));
                         self.work(ui.ctx(), move || Vault::create(store::dir(), &pw));
                     }
-                    _ => self.info(tr("Cassaforte chiusa"), tr("Sblocca o crea la cassaforte prima di importare: le connessioni finiscono lì.")),
+                    _ => self.info(
+                        tr("Cassaforte chiusa"),
+                        tr("Sblocca o crea la cassaforte prima di importare: le connessioni finiscono lì."),
+                    ),
                 }
                 return false;
+            }
+            return !duck::soft(ui, tr("Annulla")).clicked();
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            duck::caption(ui, p, tr("Il file .duckterm: scrivi il percorso, o trascinalo sulla finestra"));
+            ui.add_space(-6.0);
+            ui.add_enabled(d.job.is_none(), duck::field(&mut d.path).desired_width(f32::INFINITY));
+        }
+        #[cfg(target_os = "android")]
+        {
+            if let Some(result) = done(&mut d.picker) {
+                match result {
+                    Ok(Some(raw)) => {
+                        d.external = Some(std::sync::Arc::new(raw));
+                        d.focus = true;
+                    }
+                    Ok(None) => {}
+                    Err(e) => d.error = Some(e),
+                }
+            }
+            ui.horizontal(|ui| {
+                ui.label(if d.external.is_some() {
+                    "✓ .duckterm"
+                } else if d.path.is_empty() {
+                    ".duckterm"
+                } else {
+                    &d.path
+                });
+                if d.picker.is_some() {
+                    ui.spinner();
+                } else if d.job.is_none() && ui.button(tr("Scegli…")).clicked() {
+                    d.error = None;
+                    d.external = None;
+                    d.path.clear();
+                    d.picker = start(ui.ctx(), || {
+                        let Some(doc) = crate::handset::Document::pick(false)? else {
+                            return Ok(None);
+                        };
+                        document::read_limited(doc.open(false).map_err(|e| e.to_string())?, MAX_DOCUMENT)
+                            .map(Some)
+                            .map_err(|_| tr("File illeggibile, vuoto o più grande di 64 MiB").into())
+                    });
+                }
+            });
+        }
+        duck::caption(ui, p, tr("Password del pacchetto"));
+        ui.add_space(-6.0);
+        let enter = ui.add_enabled_ui(d.job.is_none(), |ui| password(ui, &mut d.pw, &mut d.focus)).inner;
+        let ready = !d.path.trim().is_empty();
+        #[cfg(target_os = "android")]
+        let ready = ready || d.external.is_some();
+        ui.add_enabled_ui(d.job.is_none(), |ui| {
+            ui.checkbox(&mut d.trust, tr("Accetta le impronte SSH sconosciute solo se ti fidi della fonte"));
+        });
+        if matches!(self.safe, Safe::None) {
+            duck::caption(ui, p, tr("Qui non c'è ancora una cassaforte: nascerà con questa stessa password."));
+        }
+        if let Some(e) = &d.error {
+            ui.label(RichText::new(e).color(p.red));
+        }
+        match done(&mut d.job) {
+            Some(Ok(o)) => {
+                let empty = vault::Contents::default();
+                let mine = match &self.safe {
+                    Safe::Open(v) => &v.data,
+                    _ => &empty,
+                };
+                let counts = [o.trial(mine, false), o.trial(mine, true)];
+                d.preview = Some((o, counts));
+                ui.ctx().request_repaint();
+                return true;
             }
             Some(Err(e)) => {
                 d.error = Some(e);
                 d.focus = true;
+                ui.ctx().request_repaint();
             }
             None => {}
         }
@@ -184,12 +432,21 @@ impl App {
         ui.horizontal(|ui| {
             if d.job.is_some() {
                 ui.spinner();
-            } else if (duck::primary(ui, p, tr("Importa")).clicked() || enter) && !d.pw.is_empty() && !d.path.trim().is_empty() {
+            } else if (ui.add_enabled_ui(ready, |ui| duck::primary(ui, p, tr("Prova importazione"))).inner.clicked() || enter) && !d.pw.is_empty() && ready {
+                #[cfg(target_os = "android")]
+                let external = d.external.clone();
                 let (path, pw) = (crate::session::expand(d.path.trim()), Zeroizing::new(d.pw.clone()));
                 d.error = None;
+                let trust = std::mem::take(&mut d.trust);
                 d.job = start(ui.ctx(), move || {
+                    #[cfg(target_os = "android")]
+                    let raw = match external {
+                        Some(bytes) => bytes,
+                        None => std::sync::Arc::new(bundle::load(&path)?),
+                    };
+                    #[cfg(not(target_os = "android"))]
                     let raw = bundle::load(&path)?;
-                    bundle::read(&raw, &pw).map_err(|e| match e {
+                    bundle::read_with_consent(&raw, &pw, trust).map_err(|e| match e {
                         vault::Error::WrongPassword => tr("Password errata, oppure il file è stato alterato").into(),
                         vault::Error::Damaged(_) => tr("Non è una configurazione di DuckTerm").into(),
                         e => e.to_string(),
@@ -205,29 +462,46 @@ impl App {
 
     /// Mette nella cassaforte aperta ciò che è arrivato.
     pub(super) fn unpack(&mut self, ctx: &Context, o: bundle::Open, over: bool, prefs: Option<crate::model::Settings>) {
-        let Safe::Open(v) = &mut self.safe else { return };
-        let before = v.data.clone();
-        o.trust();
-        let n: Count = o.into(&mut v.data, over);
-        if let Err(e) = v.save() {
-            v.data = before;
-            return self.info(tr("Importazione non riuscita"), e.to_string());
-        }
+        let Safe::Open(v) = &mut self.safe else {
+            return;
+        };
+        let (n, hosts) = match o.commit(v, over) {
+            Ok(result) => result,
+            Err(e) => return self.info(tr("Importazione non riuscita"), e.to_string()),
+        };
+        let trust = store::import_hosts(&hosts);
+        let mut prefs_error = None;
         if let Some(s) = prefs {
             // La shell scelta là può non esserci qui.
-            self.set = crate::model::Settings { shell: self.set.shell.clone(), ..s };
+            self.set = crate::model::Settings {
+                shell: self.set.shell.clone(),
+                ..s
+            };
             crate::lang::set(&self.set.language);
             duck::set_glass(self.set.transparency);
             self.apply_theme(ctx);
-            self.save_settings();
+            prefs_error = store::save_settings(&self.set).err();
         }
-        self.info(tr("Configurazione importata"), tf!("Connessioni nuove: {}\nSostituite: {}\nLasciate com'erano: {}", n.new, n.replaced, n.kept));
+        let mut summary = tf!("Connessioni nuove: {}\nSostituite: {}\nLasciate com'erano: {}", n.new, n.replaced, n.kept);
+        if let Some(e) = prefs_error {
+            summary.push_str(&format!("\n{}: {e}", tr("Preferenze non salvate")));
+        }
+        if let Err(e) = trust {
+            summary.push_str(&tf!("\nImpronte SSH non importate: {}", e));
+        }
+        self.info(tr("Configurazione importata"), summary);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn impronte_solo_con_consenso() {
+        let d = Import::new(Some("file.duckterm".into()));
+        assert!(!d.trust);
+    }
 
     #[test]
     fn an_export_never_covers_another() {

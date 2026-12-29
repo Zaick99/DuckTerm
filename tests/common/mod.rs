@@ -38,9 +38,43 @@ pub fn keygen(path: &Path, pass: &str) {
     assert!(ok.success());
 }
 
+#[test]
+#[should_panic(expected = "sshd obbligatorio")]
+fn required_server_cannot_be_skipped() {
+    require_server(false, true);
+}
+
+fn require_server(exists: bool, required: bool) {
+    assert!(exists || !required, "sshd obbligatorio per i test di integrazione: {SSHD}");
+}
+
+#[test]
+fn refusing_unknown_host_ends_handshake() {
+    #[cfg(unix)]
+    let Some(srv) = server("refuse", "") else { return };
+    #[cfg(unix)]
+    let port = srv.port;
+    #[cfg(windows)]
+    let port = {
+        let port = std::env::var("DUCKTERM_TEST_PORT").unwrap().parse().unwrap();
+        let dir = std::env::temp_dir().join(format!("duckterm-refuse-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        duckterm::store::set_dir(dir);
+        assert!(greets(port), "missing Windows SSH test host");
+        eprintln!("SSH_STARTED refusing_unknown_host_ends_handshake");
+        port
+    };
+    let p = Profile { host: "127.0.0.1".into(), port, user: "fixture".into(), ..Profile::of(Kind::Ssh) };
+    let s = open(p, vec![]);
+    let prompts = until(&s, |_| None, |s| failed(s).is_some());
+    assert_eq!(prompts, ["Host mai visto"]);
+}
+
 pub fn server(name: &str, extra: &str) -> Option<Server> {
-    if !Path::new(SSHD).exists() {
-        eprintln!("sshd non installato: test saltato");
+    let exists = Path::new(SSHD).is_file();
+    require_server(exists, std::env::var_os("DUCKTERM_REQUIRE_SSHD").is_some() || std::env::var_os("GITHUB_ACTIONS").is_some());
+    if !exists {
+        eprintln!("SSH_SKIPPED {} sshd non installato: test saltato", std::thread::current().name().unwrap_or(name));
         return None;
     }
     static HOME: Once = Once::new();
@@ -76,6 +110,8 @@ pub fn server(name: &str, extra: &str) -> Option<Server> {
             assert!(Instant::now() < end, "sshd non parte");
             std::thread::sleep(Duration::from_millis(50));
             if greets(port) && srv.child.try_wait().unwrap().is_none() {
+                // One test may start several hosts. The CI report counts test names, not connections.
+                eprintln!("SSH_STARTED {}", std::thread::current().name().unwrap_or(name));
                 return Some(srv);
             }
         }

@@ -16,7 +16,7 @@ pub const PAGE: &str = "https://github.com/Zaick99/DuckTerm/releases/latest";
 const EVERY: Duration = Duration::from_secs(24 * 3600);
 /// Nessun pacchetto ci si avvicina: oltre, non è uno dei nostri.
 const LIMIT: u64 = 200 * 1024 * 1024;
-/// Le chiavi pubbliche di chi firma le release, una per riga. Finché il file è vuoto non si chiede la firma.
+/// Le chiavi pubbliche di chi firma le release, una per riga. Un file vuoto blocca gli aggiornamenti.
 const SIGNERS: &str = include_str!("../assets/signers.pub");
 /// Lo scopo scritto nella firma (`ssh-keygen -Y sign -n duckterm`): una fatta per altro non vale.
 const PURPOSE: &str = "duckterm";
@@ -192,7 +192,13 @@ fn signed(sums: &str, sig: &str, signers: &str, v: Version) -> Result<(), String
         return Err(tr("la firma della versione nuova non è valida: non la installo").into());
     }
     let mine = format!("DuckTerm-{v}-");
-    let mut names = sums.lines().filter_map(|l| l.split_whitespace().nth(1)).filter(|n| n.as_bytes().get(9).is_some_and(u8::is_ascii_digit)).peekable();
+    // Solo i quattro file Windows hanno un nome fisso. Anche le righe binarie
+    // di sha256sum (con '*') devono riferirsi alla stessa versione.
+    let mut names = sums.lines()
+        .filter_map(|l| l.split_whitespace().nth(1))
+        .map(|n| n.trim_start_matches('*'))
+        .filter(|n| !matches!(*n, "DuckTerm.exe" | "DuckTerm-arm64.exe" | "DuckTerm-Setup.exe" | "DuckTerm-Setup-arm64.exe"))
+        .peekable();
     if names.peek().is_some() && names.all(|n| n.starts_with(&mine)) { Ok(()) } else { Err(tr("la firma è di un'altra versione: non la installo").into()) }
 }
 
@@ -323,14 +329,12 @@ fn look(from: &Source, how: How, mine: Version, dir: &Path, tell: &dyn Fn(State)
     tell(State::Downloading(v));
     let base = format!("{}/v{v}", from.files);
     let sums = text(&a, &format!("{base}/SHA256SUMS.txt"))?;
-    if !from.signers.trim().is_empty() {
-        let sig = match a.get(format!("{base}/SHA256SUMS.txt.sig")).call() {
-            Err(ureq::Error::StatusCode(404)) => return Err(tf!("DuckTerm {} c'è, ma non è ancora firmato: si installa quando lo sarà", v)),
-            Err(e) => return Err(e.to_string()),
-            Ok(mut r) => r.body_mut().with_config().limit(64 * 1024).read_to_string().map_err(|e| e.to_string())?,
-        };
-        signed(&sums, &sig, &from.signers, v)?;
-    }
+    let sig = match a.get(format!("{base}/SHA256SUMS.txt.sig")).call() {
+        Err(ureq::Error::StatusCode(404)) => return Err(tf!("DuckTerm {} c'è, ma non è ancora firmato: si installa quando lo sarà", v)),
+        Err(e) => return Err(e.to_string()),
+        Ok(mut r) => r.body_mut().with_config().limit(64 * 1024).read_to_string().map_err(|e| e.to_string())?,
+    };
+    signed(&sums, &sig, &from.signers, v)?;
     let want = expected(&sums, &name).ok_or(tr("manca l'impronta del file"))?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let got = dir.join(&name);
@@ -450,6 +454,8 @@ mod tests {
         assert!(signed(&list, "", &mine, v).is_err());
         // Una release vecchia, firmata davvero, spacciata per nuova.
         assert!(signed(&list, &sign(&list), &mine, Version(1, 2, 4)).is_err());
+        let mixed = format!("{list}{} *DuckTerm-1.2.2-android.apk\n", "ab".repeat(32));
+        assert!(signed(&mixed, &sign(&mixed), &mine, v).is_err());
         let bare = format!("{}  DuckTerm.exe\n", "ab".repeat(32));
         assert!(signed(&bare, &sign(&bare), &mine, v).is_err());
     }
@@ -530,6 +536,11 @@ mod tests {
         assert!(none.unwrap_err().contains("firmato"));
         let fake = look(&serve(good.clone(), Some(signer(8).1(&format!("{good}  {name}\n")))), how.clone(), old, &dir.join("d"), &|_| {});
         assert!(fake.unwrap_err().contains("firma"));
+        let mut untrusted = serve(good.clone(), ok(&good));
+        untrusted.signers = " \n".into();
+        let blocked = dir.join("blocked");
+        assert!(look(&untrusted, how.clone(), old, &blocked, &|_| {}).is_err());
+        assert!(!blocked.exists());
         let from = serve(good.clone(), ok(&good));
         assert_eq!(look(&from, how.clone(), Version(9, 0, 0), &dir.join("d"), &|_| {}), Ok(State::Latest));
         let Ok(State::Ready(v, how, next)) = look(&from, how, old, &dir.join("d"), &|_| {}) else { panic!("non pronto") };

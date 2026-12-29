@@ -11,10 +11,18 @@ use crate::sshconfig;
 
 /// Da dove vengono, e cosa c'è.
 pub fn all() -> Vec<(&'static str, Vec<Profile>)> {
-    [("~/.ssh/config", sshconfig::load()), ("PuTTY", putty()), ("Tabby", tabby_file().map(|t| tabby(&t)).unwrap_or_default())]
+    review().0
+}
+
+pub type Sources = Vec<(&'static str, Vec<Profile>)>;
+
+pub fn review() -> (Sources, Vec<String>) {
+    let (ssh, skipped) = sshconfig::review();
+    let sources = [("~/.ssh/config", ssh), ("PuTTY", putty()), ("Tabby", tabby_file().map(|t| tabby(&t)).unwrap_or_default())]
         .into_iter()
         .filter(|x| !x.1.is_empty())
-        .collect()
+        .collect();
+    (sources, skipped)
 }
 
 fn var(k: &str) -> Option<PathBuf> {

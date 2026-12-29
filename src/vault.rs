@@ -72,6 +72,7 @@ const KDF: (u32, u32, u32) = (64, 1, 1);
 #[serde(default)]
 pub struct Contents {
     pub profiles: Vec<Profile>,
+    pub filters: std::collections::BTreeMap<String, String>,
     /// L'icona scelta per un gruppo: nome del gruppo, nome dell'icona.
     pub groups: std::collections::BTreeMap<String, String>,
     /// I gruppi chiusi nell'elenco delle connessioni.
@@ -254,6 +255,7 @@ fn merge(base: &Contents, mine: &Contents, other: Contents) -> Contents {
     }
     out.profiles.retain(|x| named(base, &x.name).is_none() || named(mine, &x.name).is_some());
     out.profiles.sort_by_key(|p| p.name.to_lowercase());
+    blend(&base.filters, &mine.filters, &mut out.filters);
     blend(&base.groups, &mine.groups, &mut out.groups);
     blend(&base.teams, &mine.teams, &mut out.teams);
     blend(&base.folders, &mine.folders, &mut out.folders);
@@ -753,6 +755,26 @@ mod tests {
         let names: Vec<_> = b.data.profiles.iter().map(|p| (p.name.as_str(), p.port)).collect();
         assert_eq!(names, [("cambiata", 2222), ("di a", 22), ("di b", 22)]);
         assert!(Vault::unlock(&d, "x").unwrap().data == b.data);
+    }
+
+    #[test]
+    fn local_startup_survives_vault_reopen() {
+        let d = dir("local-startup");
+        let mut v = Vault::create(&d, "a").unwrap();
+        let mut p = crate::model::Profile::of(crate::model::Kind::Local);
+        p.name = "lab".into();
+        p.startup.enabled = true;
+        p.startup.lines = "echo STARTUP_SENTINEL".into();
+        p.startup.prompt = "test~".into();
+        p.startup.delay_ms = 700;
+        v.data.profiles.push(p.clone());
+        v.save().unwrap();
+        drop(v);
+        let raw = std::fs::read(d.join("vault.duck")).unwrap();
+        assert!(!String::from_utf8_lossy(&raw).contains("STARTUP_SENTINEL"));
+        let restored = Vault::unlock(&d, "a").unwrap();
+        assert!(restored.data.profiles[0] == p);
+        assert!(!restored.data.profiles[0].startup.restore);
     }
 
     #[test]

@@ -30,7 +30,7 @@ const AGE: Duration = Duration::from_secs(90 * 24 * 3600);
 
 // ---- le schede ----
 
-#[derive(Serialize, Deserialize, Default, Clone)]
+#[derive(Deserialize, Default, Clone)]
 #[serde(default)]
 pub struct Saved {
     pub tabs: Vec<Old>,
@@ -40,13 +40,13 @@ pub struct Saved {
     pub waiting: usize,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Deserialize, Clone)]
 pub struct Old {
     pub id: u64,
     pub page: What,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Deserialize, Clone)]
 pub enum What {
     Group(String),
     Term { profile: Box<Profile>, group: String, log: String, parked: bool },
@@ -58,6 +58,68 @@ pub struct OldWin {
     pub focus: u64,
     pub big: Option<u64>,
     pub fit: bool,
+}
+
+// Il formato completo resta leggibile anche per le schede delle versioni precedenti.
+// Per scriverlo serve invece una scelta esplicita, solo sul percorso cifrato.
+#[derive(Serialize)]
+struct Snapshot<'a> {
+    tabs: Vec<TabView<'a>>,
+    wins: &'a [OldWin],
+    active: usize,
+    waiting: usize,
+}
+
+#[derive(Serialize)]
+struct TabView<'a> {
+    id: u64,
+    page: PageView<'a>,
+}
+
+#[derive(Serialize)]
+enum PageView<'a> {
+    Group(&'a str),
+    Term { profile: ProfileView<'a>, group: &'a str, log: &'a str, parked: bool },
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ProfileView<'a> {
+    Full(&'a Profile),
+    Network { kind: Kind, host: &'a str, port: u16, user: &'a str },
+    Local { kind: Kind, port: u16, cwd: &'a str },
+    Serial { kind: Kind, port: u16, device: &'a str, baud: u32, data_bits: u8, stop_bits: u8, parity: char, flow: char },
+}
+
+impl Saved {
+    fn snapshot(&self, sealed: bool) -> Snapshot<'_> {
+        let tabs = self.tabs.iter().map(|t| {
+            let page = match &t.page {
+                What::Group(g) => PageView::Group(g),
+                What::Term { profile: p, group, log, parked } => {
+                    let kind = p.kind;
+                    let profile = match kind {
+                        _ if sealed => ProfileView::Full(p),
+                        Kind::Local => ProfileView::Local { kind, port: p.port, cwd: &p.cwd },
+                        Kind::Serial => ProfileView::Serial {
+                            kind, port: p.port, device: &p.device, baud: p.baud, data_bits: p.data_bits,
+                            stop_bits: p.stop_bits, parity: p.parity, flow: p.flow,
+                        },
+                        Kind::Ssh | Kind::Telnet | Kind::Raw => ProfileView::Network { kind, host: &p.host, port: p.port, user: &p.user },
+                    };
+                    PageView::Term { profile, group, log, parked: *parked }
+                }
+            };
+            TabView { id: t.id, page }
+        }).collect();
+        Snapshot { tabs, wins: &self.wins, active: self.active, waiting: self.waiting }
+    }
+}
+
+impl Serialize for Saved {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.snapshot(false).serialize(serializer)
+    }
 }
 
 // ---- i testi ----
@@ -204,7 +266,7 @@ impl Keeper {
 
     pub fn save_tabs(&self, s: &Saved) {
         if (self.lid.is_some() || !Vault::exists(store::dir()))
-            && let Ok(b) = serde_json::to_vec(s)
+            && let Ok(b) = serde_json::to_vec(&s.snapshot(self.lid.is_some()))
         {
             let _ = self.jobs.send(Job::Tabs(b, s.waiting, self.lid.clone()));
         }
@@ -450,6 +512,54 @@ mod tests {
     use super::*;
     use alacritty_terminal::event::VoidListener;
     use alacritty_terminal::term::{Config, test::TermSize};
+
+    #[test]
+    fn schede_in_chiaro_solo_campi_ammessi() {
+        let mut p = Profile::of(Kind::Ssh);
+        p.host = "server".into();
+        p.password = "SENTINELLA".into();
+        p.key = p.password.clone();
+        p.proxy.password = p.password.clone();
+        p.proxy.command = p.password.clone();
+        p.script = p.password.clone();
+        p.env = p.password.clone();
+        p.group = p.password.clone();
+        let page = What::Term { profile: Box::new(p), group: "gruppo".into(), log: "abcd".into(), parked: false };
+        let s = Saved { tabs: vec![Old { id: 1, page }, Old { id: 2, page: What::Group("gruppo".into()) }], ..Default::default() };
+        let full = serde_json::to_vec(&s.snapshot(true)).unwrap();
+        let s: Saved = serde_json::from_slice(&full).unwrap();
+        assert!(matches!(&s.tabs[0].page, What::Term { profile, .. } if profile.proxy.password == "SENTINELLA" && profile.script == "SENTINELLA"));
+        let raw = serde_json::to_string(&s).unwrap();
+        assert!(!raw.contains("SENTINELLA"));
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(v["tabs"][0]["page"]["Term"]["profile"], serde_json::json!({"kind":"Ssh","host":"server","port":22,"user":""}));
+        let back: Saved = serde_json::from_str(&raw).unwrap();
+        assert!(matches!(&back.tabs[1].page, What::Group(g) if g == "gruppo"));
+    }
+
+    #[test]
+    fn ripristino_locale_e_seriale_senza_comandi() {
+        for kind in [Kind::Local, Kind::Serial] {
+            let mut p = Profile::of(kind);
+            if kind == Kind::Local {
+                p.cwd = "/home/example".into();
+            } else {
+                p.device = "ttyS0".into();
+                p.baud = 115200;
+            }
+            let mut saved = p.clone();
+            saved.command = "SENTINELLA".into();
+            saved.startup.enabled = true;
+            saved.startup.lines = "SENTINELLA".into();
+            saved.startup.restore = true;
+            let page = What::Term { profile: Box::new(saved), group: "g".into(), log: "id".into(), parked: true };
+            let win = OldWin { root: Node::Pane(3), focus: 3, big: Some(3), fit: true };
+            let s = Saved { tabs: vec![Old { id: 3, page }], wins: vec![win], ..Default::default() };
+            let back: Saved = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+            assert!(back.wins[0].root.has(3));
+            assert!(matches!(&back.tabs[0].page, What::Term { profile, group, log, parked: true } if **profile == p && group == "g" && log == "id"));
+        }
+    }
 
     fn term(b: &[u8]) -> Term<VoidListener> {
         let mut t = Term::new(Config::default(), &TermSize::new(20, 5), VoidListener);

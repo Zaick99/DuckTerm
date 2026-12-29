@@ -40,6 +40,10 @@ pub enum Safe {
     Open(Box<Vault>),
 }
 
+fn privacy_notice() -> &'static str {
+    tr("DuckTerm può salvare il testo delle console in chiaro senza cassaforte. Attiva Sessione privata prima di aprire schede o gruppi per escludere testo, cronologia e registrazione. La shell può conservare la propria cronologia.")
+}
+
 mod done;
 mod explorer;
 mod files;
@@ -64,6 +68,7 @@ enum Page {
 }
 
 struct Term {
+    private: bool,
     s: Session,
     v: View,
     ask: Option<(Ask, Vec<String>, bool)>,
@@ -99,6 +104,12 @@ impl Back {
     const STEADY: Duration = Duration::from_secs(60);
 }
 
+impl Tab {
+    fn restorable(&self) -> bool {
+        matches!(&self.page, Page::Group(_)) || matches!(&self.page, Page::Term(t) if !t.private)
+    }
+}
+
 struct Tab {
     id: u64,
     page: Page,
@@ -120,7 +131,7 @@ enum Dialog {
     ChangePassword { a: String, b: String, focus: bool },
     Paste { tab: u64, text: String },
     Delete(String),
-    Broadcast { tab: u64, command: String, count: usize },
+    Broadcast { tab: u64, command: String, targets: Vec<group::Target> },
     Disconnect(String),
     Icon { of: Whose, filter: String, focus: bool },
     NewGroup { tab: u64, name: String, focus: bool },
@@ -133,9 +144,15 @@ enum Dialog {
     Info(String, String),
     Update { version: String, admin: bool },
     /// Chiudere una scheda (il suo numero), o tutto: quante sessioni e quante copie si fermano.
-    Close { win: Option<u64>, live: usize, copies: usize },
+    Close { target: Closing, live: usize, copies: usize, active: bool },
     /// Togliere dei file dalla macchina di quella scheda.
-    Remove { at: crate::files::Browser, dir: String, entries: Vec<crate::files::Entry> },
+    Remove { at: crate::files::Browser, dir: String, entries: Vec<crate::files::Entry>, forever: bool },
+}
+
+enum Closing {
+    Pane(u64),
+    Window(u64),
+    App,
 }
 
 pub struct App {
@@ -163,6 +180,8 @@ pub struct App {
     motion: Motion,
     pending_save: Option<Profile>,
     hist: History,
+    private_new: bool,
+    screen_locked: bool,
     /// Da quando la storia ha comandi non ancora scritti.
     unsaved: Option<Instant>,
     /// Preferenze cambiate e non ancora scritte.
@@ -356,6 +375,8 @@ impl App {
             motion: Motion::default(),
             pending_save: None,
             hist: History::default(),
+            private_new: false,
+            screen_locked: false,
             unsaved: None,
             settle: false,
             tabs: vec![],
@@ -391,7 +412,16 @@ impl App {
             #[cfg(handheld)]
             crate::handset::watch_insets(cc.egui_ctx.clone());
         }
-        app.hist.read_shells();
+        let sources = store::dir().join("suggestions.json");
+        if let Some(s) = std::fs::read(&sources).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+            app.hist.sources = s;
+        } else {
+            app.info(tr("Sessione privata"), privacy_notice());
+            app.save_sources();
+        }
+        if app.hist.sources.local {
+            app.hist.read_shells();
+        }
         if app.set.stay != Stay::No && matches!(app.safe, Safe::Locked) {
             let how = app.set.stay;
             app.work(&cc.egui_ctx, move || Vault::reopen(store::dir(), &stay::take(store::dir(), how).ok_or(vault::Error::Shut)?));
@@ -463,8 +493,21 @@ impl App {
         self.open_as(ctx, p, at, None);
     }
 
-    /// `old`: il testo da riprendere, e se resta scollegata.
-    fn open_as(&mut self, ctx: &Context, mut p: Profile, at: Option<usize>, old: Option<(String, bool)>) {
+    /// Il ripristino automatico richiede il consenso del profilo locale salvato.
+    fn allow_restore(p: &Profile, saved: &[Profile]) -> bool {
+        p.kind == Kind::Local && p.startup.enabled && p.startup.restore && !p.name.is_empty()
+            && saved.iter().any(|q| q.kind == Kind::Local && q.name == p.name && !q.off && q.startup == p.startup
+                && q.cwd == p.cwd && (q.command.trim().is_empty() || q.command == p.command))
+    }
+
+    /// `old`: testo, scheda scollegata e consenso all’avvio della scheda precedente.
+    fn open_as(&mut self, ctx: &Context, mut p: Profile, at: Option<usize>, old: Option<(String, bool, bool)>) {
+        let private = old.is_none() && (self.private_new
+            || at.is_some_and(|i| matches!(&self.tabs[i].page, Page::Term(t) if t.private))
+            || (!p.group.is_empty() && Self::private_group(&self.tabs, &p.group)));
+        if private && let Some(Page::Term(t)) = at.map(|i| &mut self.tabs[i].page) {
+            Self::make_private(t);
+        }
         self.closed.retain(|x| *x != p);
         if p.kind == Kind::Local && p.command.trim().is_empty() {
             p.command.clone_from(&self.set.shell);
@@ -478,7 +521,12 @@ impl App {
         // Ciò che la connessione non dice lo dice il suo gruppo. La scheda tiene i dati della
         // connessione com'è: salvandoli non ci devono finire quelli del gruppo.
         let own = p.clone();
-        let p = self.dressed(p);
+        let mut p = self.dressed(p);
+        if old.is_some() && p.kind == Kind::Local {
+            // Non usare mai il consenso di una vecchia scheda o di un profilo ormai eliminato.
+            p.startup.enabled = old.as_ref().is_some_and(|o| o.2)
+                && matches!(&self.safe, Safe::Open(v) if Self::allow_restore(&own, &v.data.profiles));
+        }
         let chain = match known.map_or_else(|| self.chain(&p), Ok) {
             Ok(c) => c,
             Err(e) => return self.info(tr("Salto SSH"), e),
@@ -503,11 +551,15 @@ impl App {
         });
         let (group, same) = was.unzip();
         let parked = old.as_ref().is_some_and(|o| o.1);
-        let (log, text) = self.recall(&own, old.map(|o| o.0).or(same.flatten()).as_deref());
+        let (log, text) = if private {
+            (None, vec![])
+        } else {
+            self.recall(&own, old.map(|o| o.0).or(same.flatten()).as_deref())
+        };
         let group = group.unwrap_or_else(|| own.group.clone());
         let mut s = Session::resume(ctx, p, chain.clone(), self.set.scrollback, scheme, &text, parked);
         s.profile = own;
-        let page = Page::Term(Box::new(Term { s, v: View::default(), ask: None, group, chain, parked, files: Default::default(), links: Default::default(), back: Back::default(), log, kept: Instant::now(), wipe: None }));
+        let page = Page::Term(Box::new(Term { private, s, v: View::default(), ask: None, group, chain, parked, files: Default::default(), links: Default::default(), back: Back::default(), log, kept: Instant::now(), wipe: None }));
         match at {
             Some(i) => {
                 self.tabs[i].page = page;
@@ -547,6 +599,7 @@ impl App {
             .iter()
             .filter_map(|t| {
                 let Page::Term(t) = &t.page else { return None };
+                if t.private { return None; }
                 let (far, key) = (t.s.shared.far()?, t.s.profile.door_name());
                 (v.data.folders.get(&key) != Some(&far)).then_some((key, far))
             })
@@ -557,10 +610,10 @@ impl App {
     }
 
     /// Cosa possono fare gli agenti in un gruppo.
-    fn reach(&self, group: &str) -> crate::model::Reach {
-        match &self.safe {
+    fn reach(safe: &Safe, group: &str) -> crate::model::Reach {
+        match safe {
             Safe::Open(v) => v.data.teams.get(group).map(|t| t.agents).unwrap_or_default(),
-            _ => Default::default(),
+            _ => crate::model::Reach::Never,
         }
     }
 
@@ -701,8 +754,31 @@ impl App {
         (live.len(), off.into_iter().filter(|t| !self.asleep(t)).count())
     }
 
-    /// Ricollega le sessioni chiuse nella loro scheda, apre quelle che mancano, poi la shell comune.
+    /// Il passaggio è irreversibile: lo schermo contiene ormai anche testo privato.
+    fn make_private(t: &mut Term) {
+        if !t.private {
+            t.private = true;
+            t.log = None;
+            t.s.shared.record(None);
+        }
+    }
+
+    fn privatize(tabs: &mut [Tab], name: &str) {
+        for tab in tabs {
+            if Self::in_group(tab, name) && let Page::Term(t) = &mut tab.page {
+                Self::make_private(t);
+            }
+        }
+    }
+
+    fn private_group(tabs: &[Tab], name: &str) -> bool {
+        tabs.iter().any(|t| Self::in_group(t, name) && !t.restorable())
+    }
+
     fn open_group(&mut self, ctx: &Context, name: &str) {
+        if self.private_new || Self::private_group(&self.tabs, name) {
+            Self::privatize(&mut self.tabs, name);
+        }
         for i in 0..self.tabs.len() {
             if !Self::in_group(&self.tabs[i], name) || self.asleep(&self.tabs[i]) {
                 continue;
@@ -741,12 +817,31 @@ impl App {
         n
     }
 
-    /// Una sessione sola si chiude e basta: riaprendola c'è ancora il suo testo.
+    fn at_risk(tab: &Tab) -> bool {
+        match &tab.page {
+            Page::Term(t) => t.s.shared.status() == Status::Open && (t.v.job_age().is_some() || t.s.shared.claimed()),
+            Page::Group(g) => g.busy(),
+            Page::Start => false,
+        }
+    }
+
+    fn ask_pane(&mut self, i: usize) {
+        let Some(t) = self.tabs.get(i) else { return };
+        let (live, copies) = self.at_stake(|id| id == t.id);
+        let active = Self::at_risk(t);
+        if active || copies > 0 {
+            self.dialog = Some(Dialog::Close { target: Closing::Pane(t.id), live, copies, active });
+        } else {
+            self.close(i);
+        }
+    }
+
     fn ask_close(&mut self, w: usize) {
         let Some(win) = self.wins.get(w) else { return };
         let (live, copies) = self.at_stake(|id| win.root.has(id));
-        if live > 1 || copies > 0 {
-            self.dialog = Some(Dialog::Close { win: Some(win.id), live, copies });
+        let active = self.tabs.iter().any(|t| win.root.has(t.id) && Self::at_risk(t));
+        if live > 1 || copies > 0 || active {
+            self.dialog = Some(Dialog::Close { target: Closing::Window(win.id), live, copies, active });
         } else {
             self.close_win(w);
         }
@@ -758,11 +853,10 @@ impl App {
             return;
         }
         let (live, copies) = self.at_stake(|_| true);
-        let busy = self.tabs.iter().any(|t| matches!(&t.page, Page::Group(g) if g.busy()));
-        let lost = live > 1 && (busy || !self.set.reopen);
-        if copies > 0 || lost {
+        let active = self.tabs.iter().any(Self::at_risk);
+        if copies > 0 || active || (live > 1 && !self.set.reopen) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.dialog = Some(Dialog::Close { win: None, live: if lost { live } else { 0 }, copies });
+            self.dialog = Some(Dialog::Close { target: Closing::App, live, copies, active });
         }
     }
 
@@ -808,6 +902,10 @@ impl App {
         let grab = self.take_grab(i);
         // La scheda si toglie un momento: serve modificabile insieme alle altre in lettura.
         let Page::Group(mut g) = std::mem::replace(&mut self.tabs[i].page, Page::Group(Box::default())) else { return };
+        let private = Self::private_group(&self.tabs, &g.name);
+        if private {
+            Self::privatize(&mut self.tabs, &g.name);
+        }
         let unopened = self.unopened(&g.name);
         let names: Vec<String> = unopened.iter().map(Profile::title).collect();
         let scheme = schemes::pick(&self.set.scheme, ui.visuals().dark_mode);
@@ -817,7 +915,7 @@ impl App {
         let want = {
             let m = Self::members(&self.tabs, &g.name);
             let size = self.set.font_size.min(if grid { 12.0 } else { f32::MAX });
-            let k = group::Look { p, scheme: &scheme, hist: &self.hist, size, tint: self.set.tint, suggest: self.set.suggest, grid };
+            let k = group::Look { p, scheme: &scheme, hist: &self.hist, size, tint: self.set.tint, suggest: self.set.suggest && !private, grid };
             g.show(ui, &k, id, &m, &names, grab)
         };
         let name = g.name.clone();
@@ -831,7 +929,7 @@ impl App {
         match want {
             Some(group::Ask::Grid) => self.grid(ui.ctx().content_rect().size(), &name),
             Some(group::Ask::Apart) => self.ungrid(id, &name),
-            Some(group::Ask::Confirm(command, count)) => self.dialog = Some(Dialog::Broadcast { tab: self.tabs[i].id, command, count }),
+            Some(group::Ask::Confirm(command, targets)) => self.dialog = Some(Dialog::Broadcast { tab: self.tabs[i].id, command, targets }),
             Some(group::Ask::Go(tab)) => {
                 if let Some(j) = self.tabs.iter().position(|t| t.id == tab) {
                     self.go(j);
@@ -861,14 +959,14 @@ impl App {
     /// Aperta da chi usa l'app: sta fra le recenti. Senza un nome salvato si ritrova solo un indirizzo SSH.
     /// Chi non vuole che si ricordino i comandi non vuole nemmeno queste.
     fn used(&mut self, p: &Profile) {
-        if self.set.suggest && p.kind != Kind::Local && (!p.name.is_empty() || p.kind == Kind::Ssh) {
+        if !self.private_new && (p.group.is_empty() || !Self::private_group(&self.tabs, &p.group)) && self.set.suggest && p.kind != Kind::Local && (!p.name.is_empty() || p.kind == Kind::Ssh) {
             self.hist.opened(&p.title());
         }
     }
 
     fn remember_group(&mut self, name: &str, command: &str) {
         if self.set.suggest {
-            self.hist.add(&format!("❯ {name}"), name, command);
+            self.hist.record(Self::private_group(&self.tabs, name), &format!("❯ {name}"), name, command);
         }
     }
 
@@ -885,10 +983,19 @@ impl App {
         }
     }
 
-    fn broadcast(&mut self, tab: u64, command: &str) {
+    fn broadcast(&mut self, tab: u64, command: &str, expected: &[group::Target]) {
         let Some(i) = self.tabs.iter().position(|t| t.id == tab) else { return };
         let Page::Group(mut g) = std::mem::replace(&mut self.tabs[i].page, Page::Group(Box::default())) else { return };
-        g.run(command, &Self::members(&self.tabs, &g.name));
+        if Self::private_group(&self.tabs, &g.name) {
+            Self::privatize(&mut self.tabs, &g.name);
+        }
+        let members = Self::members(&self.tabs, &g.name);
+        if g.busy() || g.targets(&members) != expected {
+            self.tabs[i].page = Page::Group(g);
+            self.info(tr("Riprova"), tr("Destinatari cambiati: invio annullato"));
+            return;
+        }
+        g.run(command, &members);
         g.ran = None;
         let name = g.name.clone();
         self.tabs[i].page = Page::Group(g);
@@ -907,6 +1014,7 @@ impl App {
         }
         let shell = |g: &str| self.tabs.iter().any(|t| matches!(&t.page, Page::Group(x) if x.name.is_empty() || x.name == g));
         if let Page::Term(t) = &gone.page
+            && !t.private
             && shell(&t.group)
         {
             self.closed.push(Profile { group: t.group.clone(), ..t.s.profile.clone() });
@@ -1023,6 +1131,7 @@ impl App {
     }
 
     fn lock(&mut self) {
+        crate::agents::publish(Self::seats(&self.tabs, |_| crate::model::Reach::Never));
         stay::set(store::dir(), None, Stay::No);
         self.save_history();
         self.hist.lock();
@@ -1187,10 +1296,10 @@ impl App {
 
     #[cfg(not(handheld))]
     fn import(&mut self) {
-        let found = import::all();
         let Safe::Open(v) = &mut self.safe else {
             return self.info(tr("Cassaforte chiusa"), tr("Sblocca o crea la cassaforte prima di importare: le connessioni finiscono lì."));
         };
+        let (found, skipped) = import::review();
         let before = v.data.clone();
         let mut lines = vec![];
         for (from, list) in found {
@@ -1207,6 +1316,9 @@ impl App {
             v.data = before;
             return self.info(tr("Importazione non riuscita"), e.to_string());
         }
+        if !skipped.is_empty() {
+            lines.push(format!("{}\n{}", tr("OpenSSH: direttive non importate (file:riga)"), skipped.join("\n")));
+        }
         if lines.is_empty() {
             return self.info(tr("Importazione"), tr("Non ho trovato connessioni di OpenSSH, PuTTY o Tabby su questo computer."));
         }
@@ -1222,7 +1334,7 @@ impl App {
                 self.open(ctx, p, None);
             }
             Deed::Gather(g) => {
-                if self.set.suggest {
+                if self.set.suggest && !self.private_new && !Self::private_group(&self.tabs, &g) {
                     self.hist.opened(&format!("❯ {g}"));
                 }
                 self.open_group(ctx, &g);
@@ -1261,6 +1373,7 @@ impl App {
             Deed::Keep(q) => self.keep_connection(q),
             Deed::Record(tab) => {
                 let Some(Page::Term(t)) = self.tabs.iter().find(|t| t.id == tab).map(|t| &t.page) else { return };
+                if t.private { return; }
                 if t.s.shared.recording().is_some() {
                     t.s.shared.record(None);
                     return;
@@ -1352,11 +1465,18 @@ impl App {
             out = Some(Deed::Tunnels(tab.id));
             ui.close();
         }
+        if t.s.shared.token().is_some() {
+            let blocked = crate::agents::blocked(&t.s.shared);
+            if ui.button(if blocked { tr("Sblocca l'agente") } else { tr("Blocca l'agente") }).clicked() {
+                crate::agents::block(&t.s.shared, !blocked);
+                ui.close();
+            }
+        }
         if crate::agents::active(&t.s.shared).is_some() && ui.button(tr("Togli il permesso all'agente")).clicked() {
             out = Some(Deed::Revoke(tab.id));
             ui.close();
         }
-        if !cfg!(handheld) && ui.button(if t.s.shared.recording().is_some() { tr("Smetti di registrare") } else { tr("Registra in un file") }).clicked() {
+        if !t.private && !cfg!(handheld) && ui.button(if t.s.shared.recording().is_some() { tr("Smetti di registrare") } else { tr("Registra in un file") }).clicked() {
             out = Some(Deed::Record(tab.id));
             ui.close();
         }
@@ -1401,6 +1521,77 @@ impl App {
     }
 
     /// L'unica barra: le schede e i gruppi aperti, e a destra menu e impostazioni.
+    fn save_sources(&mut self) {
+        let path = store::dir().join("suggestions.json");
+        if let Err(e) = serde_json::to_vec(&self.hist.sources).map_err(std::io::Error::other)
+            .and_then(|bytes| vault::write_atomic(&path, &bytes))
+        {
+            self.info(tr("Sessione privata"), e.to_string());
+        }
+    }
+
+    fn shielded(screen_locked: bool, safe: &Safe) -> bool {
+        screen_locked && !matches!(safe, Safe::Open(_))
+    }
+
+    fn privacy_menu(&mut self, ui: &mut Ui) {
+        use history::Scope;
+        let private = self.tabs.get(self.active).is_some_and(|tab| match &tab.page {
+            Page::Term(t) => t.private,
+            Page::Group(g) => Self::private_group(&self.tabs, &g.name),
+            Page::Start => false,
+        });
+        ui.menu_button(if private { "● ◈" } else { "◈" }, |ui| {
+            ui.set_max_width(320.0);
+            if private {
+                ui.strong(tr("Sessione privata"));
+            }
+            if !private && !matches!(self.tabs.get(self.active).map(|t| &t.page), None | Some(Page::Start))
+                && ui.button(tr("Rendi privata la sessione attiva")).clicked()
+            {
+                match &mut self.tabs[self.active].page {
+                    Page::Term(t) => Self::make_private(t),
+                    Page::Group(g) => {
+                        let name = g.name.clone();
+                        Self::privatize(&mut self.tabs, &name);
+                    }
+                    Page::Start => {}
+                }
+                ui.close();
+            }
+            ui.checkbox(&mut self.private_new, tr("Sessione privata"));
+            ui.label(privacy_notice());
+            ui.separator();
+            ui.label(tr("Fonti dei suggerimenti"));
+            let before = self.hist.sources;
+            ui.radio_value(&mut self.hist.sources.scope, Scope::Host, tr("Solo host"));
+            ui.radio_value(&mut self.hist.sources.scope, Scope::Group, tr("Gruppo"));
+            ui.radio_value(&mut self.hist.sources.scope, Scope::Global, tr("Globale"));
+            if ui.checkbox(&mut self.hist.sources.local, tr("Cronologia delle shell locali")).changed() {
+                self.hist.read_shells();
+            }
+            if before != self.hist.sources {
+                self.save_sources();
+            }
+            ui.separator();
+            let available = matches!(self.safe, Safe::Open(_) | Safe::Locked);
+            if ui.add_enabled(available, Button::new(tr("Blocca DuckTerm"))).clicked() {
+                ui.close();
+                self.lock();
+                self.screen_locked = true;
+                self.dialog = None;
+                self.late.clear();
+                self.unlock.clear();
+                self.unlock_error = None;
+                self.grab = true;
+                self.title = "DuckTerm".into();
+                ui.ctx().send_viewport_cmd(ViewportCommand::Title(self.title.clone()));
+                ui.ctx().request_repaint();
+            }
+            ui.label(tr("Richiede la cassaforte. Le sessioni restano attive."));
+        }).response.on_hover_text(tr("Sessione privata"));
+    }
+
     fn top_bar(&mut self, ui: &mut Ui, p: &Palette) {
         let whole = ui.max_rect();
         self.zones.bar = Some(whole);
@@ -1413,6 +1604,8 @@ impl App {
             if settings::gear(ui, p, self.preferring).clicked() {
                 self.prefer(!self.preferring);
             }
+            self.privacy_menu(ui);
+            if self.screen_locked { return; }
             if !self.preferring && self.has_files() && files::button(ui, p, matches!(&self.tabs[self.active].page, Page::Term(t) if t.files.open)).clicked() {
                 self.toggle_files(self.active);
             }
@@ -1651,8 +1844,11 @@ impl App {
             let how = if k.post_quantum { tr("post-quantum") } else { tr("classico") };
             out += &tf!("\nScambio {}: {}\nCifrario: {}", how, k.name, k.cipher);
         }
-        if let Some((_, last)) = crate::agents::active(&t.s.shared) {
-            out += &tf!("\nAgente: {}", last.unwrap_or_else(|| tr("ha il permesso").into()));
+        if crate::agents::blocked(&t.s.shared) {
+            out += &tf!("\nAgente: {}", tr("bloccato"));
+        } else if let Some((grant, last)) = crate::agents::active(&t.s.shared) {
+            let state = if grant == crate::agents::Grant::No { tr("permesso negato") } else { tr("ha il permesso") };
+            out += &tf!("\nAgente: {}", last.as_deref().unwrap_or(state));
         }
         if let Some(f) = t.s.shared.recording() {
             out += &tf!("\nRegistro: {}", f.display());
@@ -1707,7 +1903,7 @@ impl App {
         let id = self.tabs[i].id;
         let scheme = schemes::pick(&self.set.scheme, ui.visuals().dark_mode);
         let grab = self.take_grab(i) && !matches!(&self.tabs[i].page, Page::Term(t) if t.files.writing());
-        let set = Settings { font_size: self.font_for(id, ui.available_width()), ..self.set.clone() };
+        let set = Settings { suggest: self.set.suggest && self.tabs[i].restorable(), font_size: self.font_for(id, ui.available_width()), ..self.set.clone() };
         let whole = ui.available_rect_before_wrap();
         let room = self.drawer(ui, p, i);
         let room = self.links(ui, p, i, room);
@@ -1797,7 +1993,7 @@ impl App {
                     // Un altro comando: ciò che scrive non va più toccato.
                     t.wipe = group::wipes(&c).map(|(keep, _)| memory::Wipe { since: Instant::now(), row: View::cursor_row(&t.s), keep, done: false });
                     if self.set.suggest {
-                        self.hist.add(&history::place(&t.s.profile), &t.group, &c);
+                        self.hist.record(t.private, &history::place(&t.s.profile), &t.group, &c);
                     }
                 }
             }
@@ -1856,7 +2052,12 @@ impl App {
             ui.spacing_mut().item_spacing.y = 10.0;
             ui.heading(&a.title);
             duck::caption(ui, p, &who);
-            if !a.text.is_empty() {
+            if a.literal {
+                // Non riformattare come impronta un eventuale «SHA256:» nel comando.
+                ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.45).show(ui, |ui| {
+                    ui.add(egui::Label::new(RichText::new(&a.text).monospace()).wrap().selectable(true));
+                });
+            } else if !a.text.is_empty() {
                 duck::ask_text(ui, &a.text);
             }
             if let Some(why) = a.wrong {
@@ -1999,24 +2200,26 @@ impl App {
                         }
                     });
                 }
-                Dialog::Close { win, live, copies } => {
+                Dialog::Close { target, live, copies, active } => {
                     ui.heading(if *live > 1 { tf!("Chiudere {} sessioni?", live) } else { tr("Chiudere?").into() });
                     if *copies > 0 {
                         ui.label(tr("Ci sono copie di file in corso: si fermano a metà, e ciò che è incompleto viene tolto."));
                     }
-                    if *live > 1 {
+                    if *active {
+                        ui.label(tr("Un’attività potrebbe interrompersi. Riaprire le schede non ripristina i processi."));
+                    } else if *live > 1 {
                         ui.label(tr("Quello che sta girando si interrompe."));
                     }
                     ui.horizontal(|ui| {
                         if duck::danger(ui, p, tr("Chiudi")).clicked() {
                             keep = false;
-                            if let Some(id) = win {
-                                if let Some(w) = self.wins.iter().position(|w| w.id == *id) {
-                                    self.close_win(w);
+                            match target {
+                                Closing::Pane(id) => if let Some(i) = self.index(*id) { self.close(i); },
+                                Closing::Window(id) => if let Some(w) = self.wins.iter().position(|w| w.id == *id) { self.close_win(w); },
+                                Closing::App => {
+                                    self.leaving = true;
+                                    ctx.send_viewport_cmd(ViewportCommand::Close);
                                 }
-                            } else {
-                                self.leaving = true;
-                                ctx.send_viewport_cmd(ViewportCommand::Close);
                             }
                         }
                         if duck::soft(ui, tr("Annulla")).clicked() {
@@ -2024,14 +2227,20 @@ impl App {
                         }
                     });
                 }
-                Dialog::Broadcast { tab, command, count } => {
+                Dialog::Broadcast { tab, command, targets } => {
+                    let count = targets.iter().filter(|t| t.selected).count();
                     ui.heading(tf!("Eseguire su {} macchine?", count));
-                    ui.label(RichText::new(command.as_str()).monospace());
+                    ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.4).show(ui, |ui| {
+                        ui.label(RichText::new(command.as_str()).monospace());
+                        for target in targets.iter() {
+                            ui.label(format!("{} {}", if target.selected { "→" } else { "×" }, target.label));
+                        }
+                    });
                     ui.label(tr("Questo comando può cancellare dati o spegnere le macchine, e parte su tutte insieme."));
                     ui.horizontal(|ui| {
                         if duck::danger(ui, p, tr("Esegui su tutte")).clicked() {
                             keep = false;
-                            self.broadcast(*tab, command);
+                            self.broadcast(*tab, command, targets);
                         }
                         if duck::soft(ui, tr("Annulla")).clicked() {
                             keep = false;
@@ -2145,12 +2354,16 @@ impl App {
                         }
                     });
                 }
-                Dialog::Remove { at, dir, entries } => {
+                Dialog::Remove { at, dir, entries, forever } => {
                     let one = entries.len() == 1;
                     ui.heading(if one { tf!("Eliminare «{}»?", entries[0].name) } else { tf!("Eliminare {} elementi?", entries.len()) });
                     let here = matches!(at.end, crate::files::Machine::Here(_));
                     let file = one && !entries[0].dir;
-                    ui.label(if file && here {
+                    ui.label(if !*forever && here {
+                        tr("Gli elementi andranno nel cestino. Puoi annullare per 6 secondi.")
+                    } else if !*forever {
+                        tr("Dopo 6 secondi i file remoti e il contenuto delle cartelle verranno eliminati senza cestino.")
+                    } else if file && here {
                         tr("Sparisce da questo computer. Non passa dal cestino.")
                     } else if file {
                         tr("Sparisce dalla macchina remota. Non c'è un cestino.")
@@ -2165,7 +2378,11 @@ impl App {
                     ui.horizontal(|ui| {
                         if duck::danger(ui, p, tr("Elimina")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             keep = false;
-                            at.remove(std::mem::take(dir), std::mem::take(entries));
+                            if *forever {
+                                at.remove(std::mem::take(dir), std::mem::take(entries));
+                            } else {
+                                at.discard(std::mem::take(dir), std::mem::take(entries));
+                            }
                         }
                         if duck::soft(ui, tr("Annulla")).clicked() {
                             keep = false;
@@ -2220,7 +2437,7 @@ impl App {
             match h {
                 1 => self.open(ctx, Profile::of(Kind::Local), None),
                 2 if self.preferring => self.prefer(false),
-                2 => self.close(self.active),
+                2 => self.ask_pane(self.active),
                 3 if self.preferring => self.prefs.search(),
                 3 => self.start_find(),
                 4 => self.go_win((w + 1) % n),
@@ -2427,6 +2644,11 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut egui::RawInput) {
         #[cfg(target_os = "ios")]
         raw.events.extend(crate::handset::typed());
+        if self.screen_locked {
+            raw.dropped_files.clear();
+            raw.hovered_files.clear();
+            return;
+        }
         if frame::one_grab(&mut self.late, &mut raw.events) {
             ctx.request_repaint();
         }
@@ -2507,6 +2729,19 @@ impl eframe::App for App {
         frame.set_traffic_lights_position(&ctx, egui::Rangef::new(0.0, duck::BAR), 12.0);
         let p = duck::window_palette(ui.visuals().dark_mode);
         self.poll_safe(&ctx);
+        if self.screen_locked {
+            if Self::shielded(true, &self.safe) {
+                let grab = std::mem::take(&mut self.grab);
+                CentralPanel::default().frame(Frame::new().fill(p.solid)).show(ui, |ui| self.lock_face(ui, &p, grab));
+            } else {
+                // Non inoltrare alla shell gli eventi del fotogramma di sblocco.
+                self.screen_locked = false;
+                self.awake = Instant::now();
+                self.grab = true;
+                ctx.request_repaint();
+            }
+            return;
+        }
         self.doze(&ctx);
         self.ask_exit(&ctx);
         self.poll_probes(&ctx);
@@ -2521,7 +2756,7 @@ impl eframe::App for App {
             }
         }
 
-        crate::agents::publish(Self::seats(&self.tabs, |g| self.reach(g)));
+        crate::agents::publish(Self::seats(&self.tabs, |g| Self::reach(&self.safe, g)));
         self.watch_jobs(&ctx);
 
         #[cfg(target_os = "ios")]
@@ -2544,6 +2779,10 @@ impl eframe::App for App {
         // La barra resta piena anche con la finestra trasparente.
         let bar = Frame::new().fill(p.solid).inner_margin(Margin::ZERO);
         Panel::top("barra").exact_size(duck::BAR).frame(bar).show_separator_line(false).show(ui, |ui| self.top_bar(ui, &p));
+        if self.screen_locked {
+            CentralPanel::default().frame(Frame::new().fill(p.solid)).show(ui, |_| {});
+            return;
+        }
         // Un po' d'aria fra la barra e quello che c'è sotto.
         let body = Frame::new().fill(p.bg_content).inner_margin(Margin { top: 3, ..Margin::ZERO });
         CentralPanel::default().frame(body).show(ui, |ui| if self.preferring { self.settings_page(ui, &p) } else { self.panes(ui, &p) });
@@ -2653,8 +2892,83 @@ mod tests {
         if kind == Kind::Local {
             s.shared.set_token(format!("gettone {id}"));
         }
-        let page = Page::Term(Box::new(Term { s, v: View::default(), ask: None, group: group.into(), chain: vec![], parked: true, files: Default::default(), links: Default::default(), back: Back::default(), log: None, kept: Instant::now(), wipe: None }));
+        let page = Page::Term(Box::new(Term { private: false, s, v: View::default(), ask: None, group: group.into(), chain: vec![], parked: true, files: Default::default(), links: Default::default(), back: Back::default(), log: None, kept: Instant::now(), wipe: None }));
         Tab { id, page, done: None }
+    }
+
+    #[test]
+    fn privato_tab_names_include_environment_and_transport_warning() {
+        for kind in [Kind::Telnet, Kind::Raw, Kind::Ssh] {
+            let mut slot = tab(3, "lab", kind, "host");
+            let Page::Term(t) = &mut slot.page else { unreachable!() };
+            t.s.profile.name = "node".into();
+            t.s.profile.environment = "prod".into();
+            let label = t.s.profile.inventory_label();
+            let name = panes::describe(&slot, &duck::window_palette(true)).0;
+            assert!(name.ends_with(&label));
+            assert_eq!(name.starts_with('⚠'), kind != Kind::Ssh);
+        }
+    }
+
+    #[test]
+    fn privato_group_omits_only_its_members_from_restore() {
+        let mut tabs = [tab(1, "lab", Kind::Local, ""), tab(2, "prod", Kind::Local, "")];
+        App::privatize(&mut tabs, "lab");
+        assert!(!tabs[0].restorable());
+        assert!(tabs[1].restorable());
+        assert!(App::private_group(&tabs, "lab"));
+        assert!(App::private_group(&tabs, ""));
+        assert!(!App::private_group(&tabs, "prod"));
+    }
+
+    #[test]
+    fn privato_screen_stays_closed_until_authenticated() {
+        assert!(App::shielded(true, &Safe::Locked));
+        assert!(App::shielded(true, &Safe::None));
+        assert!(!App::shielded(false, &Safe::Locked));
+    }
+
+    #[test]
+    fn one_active_local_job_needs_confirmation_but_an_idle_shell_does_not() {
+        let t = tab(10, "lab", Kind::Local, "");
+        let Page::Term(term) = &t.page else { unreachable!() };
+        term.s.shared.set_status(Status::Open);
+        assert!(!App::at_risk(&t));
+        let claim = term.s.shared.claim().unwrap();
+        assert!(App::at_risk(&t));
+        drop(claim);
+        assert!(!App::at_risk(&t));
+        term.s.shared.set_status(Status::Closed(None));
+        assert!(!App::at_risk(&t));
+    }
+
+    #[test]
+    fn local_startup_restore_must_be_explicit_and_current() {
+        let mut p = Profile::of(Kind::Local);
+        p.name = "lab".into();
+        p.startup.enabled = true;
+        p.startup.lines = "pwd".into();
+        assert!(!App::allow_restore(&p, &[p.clone()]));
+        p.startup.restore = true;
+        assert!(!App::allow_restore(&p, &[]));
+        assert!(App::allow_restore(&p, &[p.clone()]));
+        let mut changed = p.clone();
+        changed.startup.lines = "date".into();
+        assert!(!App::allow_restore(&p, &[changed]));
+        let mut missing = p.clone();
+        missing.cwd = "/missing/startup-location".into();
+        assert!(!App::allow_restore(&p, &[missing]));
+        let mut disabled = p.clone();
+        disabled.off = true;
+        assert!(!App::allow_restore(&p, &[disabled]));
+    }
+
+    #[test]
+    fn agents_require_an_open_vault() {
+        let (_, rx) = mpsc::channel();
+        for safe in [Safe::None, Safe::Locked, Safe::Working(rx)] {
+            assert_eq!(App::reach(&safe, "web"), Reach::Never);
+        }
     }
 
     #[test]

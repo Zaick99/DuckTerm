@@ -1,0 +1,165 @@
+use super::*;
+
+#[test]
+fn remote_directories_and_bulk_removals_need_confirmation() {
+    let mut e = Entry {
+        name: "lab".into(),
+        dir: false,
+        link: false,
+        size: 0,
+        odd: false,
+        mode: None,
+        mtime: None,
+    };
+    assert!(!confirm_removal(false, false, std::slice::from_ref(&e)));
+    assert!(confirm_removal(true, true, std::slice::from_ref(&e)));
+    assert!(confirm_removal(true, false, &[e.clone(), e.clone()]));
+    e.dir = true;
+    assert!(confirm_removal(false, false, &[e]));
+}
+
+#[test]
+fn separate_drawers_do_not_share_keyboard_focus() {
+    let a = Drawer::default().folder(7, None);
+    let b = Drawer::default().folder(8, None);
+    assert_ne!(list_id(a.id), list_id(b.id));
+}
+
+#[test]
+fn click_then_copy_uses_the_clicked_pane() {
+    let ctx = egui::Context::default();
+    let (_, shared) = crate::term::new(&ctx, 50, crate::schemes::pick("", true));
+    let host = Host {
+        id: 8,
+        name: "lab".into(),
+        machine: Some(Machine::Here(shared.clone())),
+        shared: shared.clone(),
+        places: vec![],
+    };
+    let b = Browser::new(Machine::Here(shared.clone()), shared);
+    let mut folders = [1, 2].map(|id| Folder {
+        id,
+        on: host.id,
+        was: format!("/lab{id}"),
+        ..Default::default()
+    });
+    let list = ["alpha", "beta"].map(|n| Entry {
+        name: n.into(),
+        dir: false,
+        link: false,
+        size: 2,
+        odd: false,
+        mode: None,
+        mtime: None,
+    });
+    let mut frame = |events: Vec<Event>| {
+        let mut out = vec![];
+        ctx.run_ui(
+            egui::RawInput {
+                events,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 400.0))),
+                ..Default::default()
+            },
+            |ui| {
+                for (i, f) in folders.iter_mut().enumerate() {
+                    let mut d = Desk {
+                        hosts: &[],
+                        many: false,
+                        hidden: &mut false,
+                        moving: &mut None,
+                        moved: &mut String::new(),
+                        recent: &[],
+                        done: &Done::default(),
+                        keys: &mut false,
+                        out: &mut out,
+                        steps: &mut vec![],
+                        spots: &mut vec![],
+                    };
+                    let body = Rect::from_min_size(
+                        pos2(10.0 + 420.0 * i as f32, 10.0),
+                        vec2(400.0, 250.0),
+                    );
+                    let ready = ui.memory(|m| m.has_focus(list_id(f.id)));
+                    f.keyboard(ui, &mut d, &b, &host, &list, &[0, 1], body, ready);
+                    f.rows(
+                        ui,
+                        &duck::palette(true),
+                        &mut d,
+                        &b,
+                        &host,
+                        &list,
+                        &[0, 1],
+                        body,
+                    );
+                }
+            },
+        )
+        .textures_delta
+        .clear();
+        out.into_iter()
+            .filter_map(|a| {
+                if let Ask::Clip(id, paths, cut) = a {
+                    Some((id, paths, cut))
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    frame(vec![]);
+    // Selezione a rettangolo dal margine della prima riga alla seconda.
+    let drag = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let a = pos2(320.0, 40.0);
+    let z = pos2(270.0, 40.0 + ROW);
+    frame(vec![Event::PointerMoved(a), drag(a, true)]);
+    frame(vec![Event::PointerMoved(z)]);
+    frame(vec![]);
+    frame(vec![drag(z, false)]);
+    assert_eq!(
+        frame(vec![Event::Copy]),
+        vec![(8, vec!["/lab1/alpha".into(), "/lab1/beta".into()], false)]
+    );
+    for (x, y, expected) in [
+        (80.0, 40.0, "/lab1/alpha"),
+        (510.0, 40.0 + ROW, "/lab2/beta"),
+    ] {
+        let pos = pos2(x, y);
+        let button = |pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![Event::PointerMoved(pos), button(true)]);
+        frame(vec![button(false)]);
+        frame(vec![]);
+        assert_eq!(
+            frame(vec![Event::Copy]),
+            vec![(8, vec![String::from(expected)], false)]
+        );
+        let ctrl = |key| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::CTRL,
+        };
+        assert_eq!(
+            frame(vec![ctrl(Key::C)]),
+            vec![(8, vec![String::from(expected)], false)]
+        );
+        assert_eq!(
+            frame(vec![Event::Cut]),
+            vec![(8, vec![String::from(expected)], true)]
+        );
+        assert_eq!(
+            frame(vec![ctrl(Key::X)]),
+            vec![(8, vec![String::from(expected)], true)]
+        );
+    }
+}

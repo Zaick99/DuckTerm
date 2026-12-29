@@ -1,6 +1,11 @@
 //! La shell del computer: pty su Unix e Android, ConPTY su Windows.
 
 use crate::tf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use crate::term::lock;
+use crate::model::Startup;
 use std::io::Read;
 use std::sync::Arc;
 
@@ -14,9 +19,20 @@ use crate::term::{Cmd, Guard, Proxy, Screen, Shared, Sink, Status};
 
 pub fn start(p: &Profile, screen: Screen, mut sink: Sink) {
     let shared = sink.shared.clone();
-    match spawn(p, screen, shared.size(), Proxy(shared.clone())) {
+    let startup = (p.startup.enabled && p.problem().is_none())
+        .then(|| Arc::new(Pending::default()));
+    match spawn(p, screen.clone(), shared.size(), Proxy(shared.clone()), startup.as_ref().map(Arc::downgrade)) {
         Ok(tx) => {
+            let tx = Arc::new(tx);
+            let sender = tx.clone();
+            let cancel = startup.as_ref().map(Arc::downgrade);
+            let terminal = Arc::downgrade(&shared);
             shared.set_writer(move |c| {
+                if let Some(s) = cancel.as_ref().and_then(|w| w.upgrade())
+                    && (matches!(c, Cmd::Close) || terminal.upgrade().is_none_or(|t| t.typed() != 0))
+                {
+                    *lock(&s.cancelled) = true;
+                }
                 let _ = tx.send(match c {
                     Cmd::Input(b) => Msg::Input(b.into()),
                     Cmd::Resize(s) => Msg::Resize(s),
@@ -24,10 +40,82 @@ pub fn start(p: &Profile, screen: Screen, mut sink: Sink) {
                 });
             });
             shared.opened();
+            if let Some(pending) = startup && let Some(claim) = shared.claim() {
+                let script = p.startup.clone();
+                super::runtime().spawn(async move {
+                    let _claim = claim;
+                    pending.run(script, screen, shared, sender).await;
+                });
+            }
         }
         Err(e) => {
             sink.note(&e);
             shared.set_status(Status::Closed(Some(e)));
+        }
+    }
+}
+
+// Niente script su editor, agenti o comandi non interattivi, nemmeno se stampano un prompt.
+pub(crate) fn interactive(command: &str) -> bool {
+    let args = split(command);
+    let Some(program) = args.first() else { return true };
+    let file = std::path::Path::new(program).file_name().and_then(|n| n.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let shell = file.strip_suffix(".exe").unwrap_or(&file);
+    matches!(shell, "bash" | "sh" | "dash" | "zsh" | "fish" | "ksh" | "nu" | "cmd" | "powershell" | "pwsh" | "wsl")
+        && args[1..].iter().all(|arg| matches!(arg.as_str(), "-i" | "-l" | "-il" | "-li" | "--login" | "--norc" | "--noprofile" | "-NoLogo" | "-NoProfile"))
+}
+
+#[derive(Default)]
+struct Pending {
+    revision: AtomicU64,
+    cancelled: Mutex<bool>,
+}
+
+impl Pending {
+    async fn run(&self, script: Startup, screen: Screen, shared: Arc<Shared>, tx: Arc<alacritty_terminal::event_loop::EventLoopSender>) {
+        use alacritty_terminal::term::TermMode;
+        let born = Instant::now();
+        let delay = Duration::from_millis(u64::from(script.delay_ms));
+        let suffix = script.prompt.trim_end();
+        let mut seen = 0;
+        let mut lines = script.lines.lines().filter(|l| !l.trim().is_empty());
+        let mut automatic = None;
+        // Anche dopo l'ultima riga la sessione resta occupata fino al prossimo prompt.
+        loop {
+            let next = lines.next();
+            let start = Instant::now();
+            let mut last = start;
+            let mut rev = seen;
+            loop {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                if *lock(&self.cancelled) || shared.status() != Status::Open { return; }
+                if next.is_some() && start.elapsed() > Duration::from_secs(30) + delay.saturating_sub(start.duration_since(born)) { return; }
+                let current = self.revision.load(Ordering::Acquire);
+                if current != rev {
+                    rev = current;
+                    last = Instant::now();
+                }
+                if seen == rev || born.elapsed() < delay || last.elapsed() < Duration::from_millis(250) { continue; }
+                let t = screen.lock();
+                if t.mode().contains(TermMode::ALT_SCREEN) { return; }
+                let prompt = crate::capture::cursor_line(&t);
+                let prompt = prompt.trim_end();
+                let ready = if suffix.is_empty() {
+                    prompt != ">" && crate::capture::is_prompt(prompt)
+                        && automatic.is_none_or(|end| prompt.ends_with(end))
+                } else {
+                    prompt.ends_with(suffix)
+                };
+                if !ready { continue; }
+                let Some(line) = next else { return };
+                automatic = prompt.chars().next_back();
+                let cancelled = lock(&self.cancelled);
+                if *cancelled || shared.typed() != 0 { return; }
+                if self.revision.load(Ordering::Acquire) != rev { continue; }
+                if tx.send(Msg::Input(format!("{line}\r").into_bytes().into())).is_err() { return; }
+                seen = rev;
+                break;
+            }
         }
     }
 }
@@ -37,6 +125,7 @@ fn spawn(
     screen: Screen,
     size: WindowSize,
     proxy: Proxy,
+    startup: Option<std::sync::Weak<Pending>>,
 ) -> Result<alacritty_terminal::event_loop::EventLoopSender, String> {
     let mut parts = crate::agents::argv(&p.command).unwrap_or_else(|| split(&p.command));
     if parts.is_empty() {
@@ -81,7 +170,7 @@ fn spawn(
     {
         *crate::term::lock(&proxy.0.pid) = Some(pty.child().id());
     }
-    let pty = Tap { pty, shared: proxy.0.clone(), guard: Guard::default() };
+    let pty = Tap { pty, shared: proxy.0.clone(), guard: Guard::default(), startup };
     let l = EventLoop::new(screen, proxy, pty, true, false).map_err(|e| e.to_string())?;
     let tx = l.channel();
     l.spawn();
@@ -90,6 +179,7 @@ fn spawn(
 
 /// La pty, che lascia vedere ciò che legge a chi sta catturando un comando.
 struct Tap {
+    startup: Option<std::sync::Weak<Pending>>,
     pty: Pty,
     shared: Arc<Shared>,
     guard: Guard,
@@ -102,6 +192,13 @@ impl Read for Tap {
             let n = self.guard.pass(&mut buf[..got]);
             // Zero vorrebbe dire che la shell è finita.
             if n > 0 || got == 0 {
+                if let Some(w) = &self.startup {
+                    if let Some(pending) = w.upgrade() {
+                        pending.revision.fetch_add(1, Ordering::Release);
+                    } else {
+                        self.startup = None;
+                    }
+                }
                 self.shared.tap(&buf[..n]);
                 return Ok(n);
             }

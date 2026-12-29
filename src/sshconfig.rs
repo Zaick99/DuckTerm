@@ -2,9 +2,115 @@
 
 use crate::model::{Auth, Forward, ForwardKind, Kind, Profile, Way};
 
+use std::path::{Path, PathBuf};
+
 pub fn load() -> Vec<Profile> {
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
-    home.and_then(|h| std::fs::read_to_string(std::path::Path::new(&h).join(".ssh/config")).ok()).map(|t| parse(&t)).unwrap_or_default()
+    review().0
+}
+
+pub fn review() -> (Vec<Profile>, Vec<String>) {
+    let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).filter(|s| !s.is_empty()) else { return Default::default() };
+    from_dir(&Path::new(&home).join(".ssh"))
+}
+
+fn from_dir(dir: &Path) -> (Vec<Profile>, Vec<String>) {
+    let Ok(root) = dir.canonicalize() else { return Default::default() };
+    let mut scan = Scan { root: &root, stack: vec![], remaining: 64, bytes: 1024 * 1024, notes: vec![], text: String::new() };
+    let file = root.join("config");
+    if file.try_exists().unwrap_or(true) { scan.read(&file); }
+    (parse(&scan.text), scan.notes)
+}
+
+struct Scan<'a> {
+    root: &'a Path,
+    stack: Vec<PathBuf>,
+    remaining: usize,
+    bytes: u64,
+    notes: Vec<String>,
+    text: String,
+}
+
+impl Scan<'_> {
+    fn note(&mut self, line: usize, key: &str) {
+        if self.notes.len() < 64 {
+            let file = self.stack.last().and_then(|p| p.strip_prefix(self.root).ok()).unwrap_or(Path::new("config"));
+            self.notes.push(format!("{}:{line} · {key}", file.display()));
+        } else if self.notes.len() == 64 { self.notes.push("…".into()); }
+    }
+
+    fn include(&mut self, pattern: &str, line: usize) {
+        if pattern.len() > 1024 || pattern.starts_with(['/', '\\']) || pattern.contains(':') || Path::new(pattern).components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+            return self.note(line, "Include");
+        }
+        let path = self.root.join(pattern.strip_prefix("~/.ssh/").unwrap_or(pattern));
+        // Solo file regolari sotto .ssh; niente shell, glob di directory o espansione di variabili.
+        let Some(dir) = path.parent().and_then(|d| d.canonicalize().ok()).filter(|d| d.starts_with(self.root)) else {
+            return self.note(line, "Include");
+        };
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else { return self.note(line, "Include") };
+        if !name.contains(['*', '?']) { return self.read(&path); }
+        let Ok(entries) = std::fs::read_dir(dir) else { return self.note(line, "Include") };
+        let mut files = vec![];
+        for (i, entry) in entries.enumerate() {
+            if i >= 4096 { return self.note(line, "Include (4096)"); }
+            let Ok(entry) = entry else { self.note(line, "Include"); continue };
+            if entry.file_name().to_str().is_some_and(|s| (!s.starts_with('.') || name.starts_with('.')) && glob(name, s)) {
+                files.push(entry.path());
+            }
+        }
+        if files.is_empty() { self.note(line, "Include"); }
+        files.sort();
+        for f in files { self.read(&f); }
+    }
+
+    fn read(&mut self, file: &Path) {
+        use std::io::Read;
+        if self.remaining == 0 || self.stack.len() >= 8 { return self.note(0, "Include (limit)"); }
+        self.remaining -= 1;
+        let Ok(path) = file.canonicalize() else { return self.note(0, "Include") };
+        if !path.starts_with(self.root) || self.stack.contains(&path) || !path.is_file() { return self.note(0, "Include"); }
+        let mut raw = String::new();
+        let read = std::fs::File::open(&path).and_then(|f| f.take(self.bytes + 1).read_to_string(&mut raw));
+        if read.is_err() || raw.len() as u64 > self.bytes { return self.note(0, "Include (read)"); }
+        self.bytes -= raw.len() as u64;
+        self.stack.push(path);
+        let mut conditional = false;
+        for (n, line) in raw.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') { continue; }
+            let Some((key, value)) = line.split_once(|c: char| c.is_whitespace() || c == '=') else { self.note(n+1, "?"); continue };
+            let value = value.trim_start_matches(|c: char| c.is_whitespace() || c == '=');
+            match key.to_ascii_lowercase().as_str() {
+                "include" => {
+                    if conditional { self.note(n+1, "Include (Host/Match)"); continue; }
+                    let paths = crate::session::local::split(value);
+                    if paths.is_empty() { self.note(n+1, "Include"); }
+                    for p in paths {
+                        if p.starts_with('#') { break; }
+                        if self.remaining == 0 { self.note(n+1, "Include (limit)"); break; }
+                        self.include(&p, n+1);
+                    }
+                    continue;
+                }
+                "host" => conditional = value != "*",
+                "match" => { conditional = true; self.note(n+1, "Match"); }
+                "hostname" | "port" | "user" | "proxyjump" | "proxycommand" | "identityfile" | "setenv" | "localforward"
+                | "remoteforward" | "dynamicforward" | "serveraliveinterval" | "serveralivecountmax" | "connecttimeout"
+                | "forwardagent" | "forwardx11" | "controlmaster" | "remotecommand" => {}
+                k @ ("ciphers" | "kexalgorithms" | "macs" | "hostkeyalgorithms") => {
+                    if value.starts_with(['+', '-', '^']) || value.contains('*') { self.note(n+1, k); }
+                }
+                k => {
+                    let name = if k.len() <= 64 && k.bytes().all(|b| b.is_ascii_alphabetic()) { k } else { "?" };
+                    self.note(n + 1, name);
+                    continue;
+                }
+            }
+            self.text.push_str(line);
+            self.text.push('\n');
+        }
+        self.stack.pop();
+    }
 }
 
 /// I nomi di un `Host` e le sue opzioni.
@@ -21,7 +127,7 @@ pub fn parse(text: &str) -> Vec<Profile> {
         let Some((k, v)) = l.split_once(|c: char| c.is_whitespace() || c == '=') else { continue };
         let v = v.trim_start_matches(|c: char| c.is_whitespace() || c == '=').trim().trim_matches('"').to_string();
         match k.to_lowercase().as_str() {
-            "host" => blocks.push((v.split_whitespace().map(Into::into).collect(), vec![])),
+            "host" => blocks.push((v.split_whitespace().take_while(|w| !w.starts_with('#')).map(Into::into).collect(), vec![])),
             // Le condizioni di `Match` non si possono valutare qui: il blocco si salta.
             "match" => blocks.push((vec![], vec![])),
             k => blocks.last_mut().expect("c'è sempre il primo").1.push((k.into(), v)),
@@ -102,22 +208,45 @@ fn forward(kind: ForwardKind, v: &str) -> Option<Forward> {
     Some(Forward { kind, bind, port, target, target_port })
 }
 
+// Iterativo: le combinazioni di asterischi non moltiplicano le chiamate ricorsive.
 fn glob(p: &str, s: &str) -> bool {
-    fn go(p: &[u8], s: &[u8]) -> bool {
-        match (p.first(), s.first()) {
-            (None, None) => true,
-            (Some(b'*'), _) => go(&p[1..], s) || (!s.is_empty() && go(p, &s[1..])),
-            (Some(b'?'), Some(_)) => go(&p[1..], &s[1..]),
-            (Some(a), Some(b)) if a == b => go(&p[1..], &s[1..]),
-            _ => false,
-        }
+    let (p, s) = (p.as_bytes(), s.as_bytes());
+    let (mut i, mut j, mut star, mut retry) = (0, 0, None, 0);
+    while j < s.len() {
+        if p.get(i) == Some(&b'*') {
+            i += 1;
+            star = Some(i);
+            retry = j;
+        } else if p.get(i).is_some_and(|c| *c == b'?' || *c == s[j]) {
+            i += 1;
+            j += 1;
+        } else if let Some(after) = star {
+            i = after;
+            retry += 1;
+            j = retry;
+        } else { return false; }
     }
-    go(p.as_bytes(), s.as_bytes())
+    p[i..].iter().all(|c| *c == b'*')
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_include_import_is_sorted_and_reports_unsupported_rules() {
+        let d = std::env::temp_dir().join(format!("duck-include-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("host files")).unwrap();
+        std::fs::write(d.join("config"), "Include \"host files/*.conf\"\nHost * !b\n User chosen\nMatch exec secret\n User ignored\n UnknownOption private\n").unwrap();
+        std::fs::write(d.join("host files/b.conf"), "Host b\n HostName b.example\n").unwrap();
+        std::fs::write(d.join("host files/a.conf"), "Include config\nHost a\n HostName a.example\n").unwrap();
+        let (p, notes) = from_dir(&d);
+        std::fs::remove_dir_all(d).unwrap();
+        assert_eq!(p.iter().map(|q| (&*q.name, &*q.user)).collect::<Vec<_>>(), [("a", "chosen"), ("b", "")]);
+        let summary = notes.join(" ");
+        for k in ["Include", "Match", "unknownoption"] { assert!(summary.contains(k), "{summary}"); }
+        assert!(!summary.contains("private") && !summary.contains("secret"));
+    }
 
     #[test]
     fn first_value_wins_across_blocks() {

@@ -295,6 +295,15 @@ impl Client {
         let mut l = String::new();
         self.out.read_line(&mut l).unwrap();
         let v: serde_json::Value = serde_json::from_str(&l).unwrap();
+        if v["result"]["isError"] == false {
+            let data = &v["result"]["structuredContent"];
+            assert!(data.is_object());
+            for row in data["results"].as_array().into_iter().flatten() {
+                assert!(row["id"].is_string() && row["truncated"].is_boolean() && row["source"].is_string());
+                assert!(row["start_ms"].is_number() && row["end_ms"].is_number());
+                assert!(!row.to_string().contains("sentinel-879"));
+            }
+        }
         (!v["result"]["isError"].as_bool().unwrap(), v["result"]["content"][0]["text"].as_str().unwrap().into())
     }
 }
@@ -328,6 +337,13 @@ fn an_agent_uses_its_group_and_nothing_else() {
     let mut c = Client::new(&at);
     place("", Reach::Full);
     assert!(!c.call("list_connections", json!({})).0, "fuori da un gruppo non c'è niente");
+    agents::block(&me.shared, true);
+    agents::revoke(&me.shared);
+    for reach in [Reach::Never, Reach::Full, Reach::Read, Reach::Ask] {
+        place("other", reach);
+        assert!(!c.call("list_connections", json!({})).0);
+    }
+    agents::block(&me.shared, false);
     place("web", Reach::Read);
     let (ok, t) = c.call("list_connections", json!({}));
     assert!(ok && t.contains("- far · SSH · connected") && t.contains("read-only"), "{t}");
@@ -335,7 +351,7 @@ fn an_agent_uses_its_group_and_nothing_else() {
     assert!(c.call("read_screen", json!({ "on": ["far"] })).1.contains("far$"));
     place("web", Reach::Full);
     let (ok, t) = c.call("run_command", on.clone());
-    assert!(ok && t.contains("[done]") && t.contains("42"), "{t}");
+    assert!(ok && t.contains("[done]") && t.contains("exit unverified") && t.contains("42"), "{t}");
     let (_, t) = c.call("run_command", json!({ "on": ["*"], "command": "pwd" }));
     assert!(t.contains("/tmp"), "la sessione è una sola: {t}");
     assert!(!c.call("run_command", json!({ "on": ["altra"], "command": "id" })).0);
@@ -352,6 +368,76 @@ fn an_agent_uses_its_group_and_nothing_else() {
     let lines = log();
     assert!(lines.contains("echo $((6*7))") && lines.contains("\n42\n"), "{lines}");
     assert_eq!(lines.matches("● agente prova").count(), 33, "{lines}");
+
+    for (name, args) in [
+        ("run_command", json!({"on":["far"],"command":"echo TOKEN=sentinel-879"})),
+        ("send_keys", json!({"on":["far"],"text":"echo TOKEN=sentinel-879","enter":true})),
+        ("read_screen", json!({"on":["far"],"lines":500})),
+    ] {
+        let (ok, text) = c.call(name, args);
+        assert!(ok && text.contains("[redacted]") && !text.contains("sentinel-879"), "{text}");
+    }
+
+    // Il codice proviene dal terminale: non è un esito autenticato dal trasporto.
+    let (ok, t) = c.call("run_command", json!({ "on": ["far"], "command": "printf 'check\\r\\n\\033]133;D;1\\007'" }));
+    assert!(ok && t.contains("OSC 133 D; exit 1") && t.contains("check") && !t.contains("prompt detected"), "{t}");
+
+    // Gli errori di una destinazione non nascondono gli esiti delle altre.
+    let busy = open(Profile { command: "sh".into(), ..Profile::of(Kind::Local) }, vec![]);
+    until(&busy, yes, is_open);
+    let claim = busy.shared.claim().unwrap();
+    let peers = vec![
+        Peer { name: "busy".into(), kind: "local", shared: busy.shared.clone(), screen: busy.screen.clone() },
+        Peer { name: "far".into(), kind: "SSH", shared: far.shared.clone(), screen: far.screen.clone() },
+    ];
+    agents::publish(vec![Seat { me: me.shared.clone(), group: "web".into(), reach: Reach::Full, peers }]);
+    let (ok, t) = c.call("send_keys", json!({ "on": ["busy", "far"], "text": "echo pronto", "enter": true }));
+    assert!(ok && t.contains("busy [busy") && t.contains("far [sent]") && t.contains("pronto"), "{t}");
+    let folder = duckterm::store::dir().join("agents");
+    std::fs::create_dir_all(&folder).unwrap();
+    let policy = folder.join("policy.json");
+    std::fs::write(&policy, r#"{"audit":true}"#).unwrap();
+    let (ok, t) = c.call("run_command", json!({ "on": ["busy", "assente", "far"], "command": "pwd" }));
+    let events: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(folder.join("audit.json")).unwrap()).unwrap();
+    assert_eq!(events.len(), 3);
+    assert!(events.iter().all(|e| e["id"] == events[0]["id"]));
+    eprintln!("MCP_AUDIT_VERIFIED");
+    assert_eq!(events[2]["status"], "done");
+    assert_eq!(events[1]["status"], "not found");
+    assert!(events[0]["status"].as_str().unwrap().starts_with("busy"));
+    assert!(events.iter().all(|e| e["agent_claim"] == "prova" && e["consent"] == "group policy" && e.get("output").is_none()));
+    std::fs::write(&policy, r#"{"exclude":["far"],"proposals_only":true}"#).unwrap();
+    assert!(!c.call("read_screen",json!({"on":["far"]})).0);
+    assert!(!c.call("run_command",json!({"on":["busy"],"command":"pwd"})).0);
+    std::fs::remove_file(policy).unwrap();
+    assert!(ok && t.contains("busy [busy") && t.contains("assente [not found]") && t.contains("far [done]"), "{t}");
+    assert!(t.find("busy [") < t.find("assente [") && t.find("assente [") < t.find("far ["));
+    drop(claim);
+
+    // La risposta a una vecchia domanda non deve riaprire l'accesso, nemmeno dopo lo sblocco.
+    place("web", Reach::Ask);
+    for block in [true, false] {
+        std::thread::scope(|scope| {
+            let request = scope.spawn(|| c.call("list_connections", json!({})));
+            let start = std::time::Instant::now();
+            let question = loop {
+                if let Some(q) = me.shared.next_ask() {
+                    break q;
+                }
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(5));
+            };
+            if block {
+                agents::block(&me.shared, true);
+                agents::block(&me.shared, false);
+            } else {
+                agents::publish(vec![Seat { me: me.shared.clone(), group: "web".into(), reach: Reach::Ask, peers: vec![] }]);
+            }
+            let _ = question.reply.send(Some(vec![]));
+            let (ok, text) = request.join().unwrap();
+            assert!(!ok && !text.contains("far"), "{text}");
+        });
+    }
 
     // Chiede una volta sola, e solo finché resta lì.
     let asked = |c: &mut Client, args, answer: Option<Vec<String>>| {
@@ -377,6 +463,8 @@ fn an_agent_uses_its_group_and_nothing_else() {
     assert_eq!((ok, n), (false, 1));
     assert_eq!(asked(&mut c, on.clone(), Some(vec![])).2, 0, "un no resta un no");
     agents::revoke(&me.shared);
+    let (ok, _, n) = asked(&mut c, on.clone(), Some(vec!["0".into()]));
+    assert_eq!((ok, n), (true, 1));
     let (ok, _, n) = asked(&mut c, on.clone(), Some(vec![]));
     assert_eq!((ok, n), (true, 1));
     assert_eq!(asked(&mut c, on.clone(), None).2, 0);

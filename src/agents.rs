@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -22,6 +23,9 @@ use crate::lang::tr;
 use crate::model::Reach;
 use crate::term::{Screen, Shared, Status, lock};
 use crate::tf;
+
+mod safeguards;
+use safeguards::*;
 
 pub const VAR: &str = "DUCKTERM_AGENT";
 /// Di più riempirebbe la memoria del modello, non quella del computer.
@@ -55,7 +59,7 @@ pub enum Grant {
 struct Board {
     seats: HashMap<String, Seat>,
     /// Ciò che si è risposto, finché la scheda resta in quel gruppo.
-    grants: HashMap<String, (String, Grant)>,
+    grants: HashMap<String, (String, Grant, Scope)>,
     /// L'ultimo comando dato da ogni agente, e quando.
     last: HashMap<String, (Instant, String)>,
 }
@@ -76,10 +80,16 @@ pub fn publish(seats: Vec<Seat>) {
             let _ = std::fs::remove_file(cards().join(code));
         }
     }
+    // Anche un blocco o un cambio di gruppo brevissimo invalida le richieste in volo.
+    for (token, old) in &b.seats {
+        if !now.get(token).is_some_and(|s| s.group == old.group && s.reach == old.reach) {
+            old.me.agent_epoch.fetch_add(1, Ordering::Relaxed);
+        }
+    }
     b.seats = now;
     let Board { seats, grants, last } = &mut *b;
-    grants.retain(|t, g| seats.get(t).is_some_and(|s| s.group == g.0));
-    last.retain(|t, _| seats.contains_key(t));
+    grants.retain(|t, g| seats.get(t).is_some_and(|s| s.group == g.0 && s.reach == Reach::Ask));
+    last.retain(|t, _| seats.get(t).is_some_and(|s| s.reach != Reach::Never));
 }
 
 /// Se quella scheda ha un agente che usa il gruppo, e l'ultima cosa che ha fatto.
@@ -98,10 +108,26 @@ fn ago(d: Duration) -> String {
     }
 }
 
+/// Il blocco segue la scheda, non il gruppo o il gettone.
+pub fn blocked(s: &Shared) -> bool {
+    s.agent_blocked.load(Ordering::Relaxed)
+}
+
+pub fn block(s: &Shared, value: bool) {
+    let mut b = lock(board());
+    if s.agent_blocked.swap(value, Ordering::Relaxed) != value {
+        forget(&mut b, s);
+    }
+}
+
 /// Toglie subito il permesso; per riaverlo l'agente deve richiederlo.
 pub fn revoke(s: &Shared) {
+    forget(&mut lock(board()), s);
+}
+
+fn forget(b: &mut Board, s: &Shared) {
+    s.agent_epoch.fetch_add(1, Ordering::Relaxed);
     if let Some(t) = s.token() {
-        let mut b = lock(board());
         b.grants.remove(&t);
         b.last.remove(&t);
     }
@@ -183,6 +209,7 @@ struct Request {
     key: String,
     lines: usize,
     timeout: u64,
+    filter: String,
 }
 
 async fn serve(s: tokio::net::TcpStream) {
@@ -201,77 +228,135 @@ async fn serve(s: tokio::net::TcpStream) {
     let _ = w.write_all(format!("{out}\n").as_bytes()).await;
 }
 
-fn look(token: &str) -> Result<Seat, String> {
-    let b = lock(board());
+fn look<'a>(b: &'a Board, token: &str) -> Result<&'a Seat, String> {
     let s = b.seats.get(token).ok_or("This terminal tab is no longer open in DuckTerm.")?;
+    if blocked(&s.me) {
+        return Err("The user blocked agent access for this tab. Do not retry.".into());
+    }
     if s.group.is_empty() {
         return Err("This terminal tab is not in a DuckTerm group, so no connections are available. Ask the user to drag this tab into a group of connections.".into());
     }
-    Ok(s.clone())
+    Ok(s)
 }
 
 /// La scheda e ciò che può fare; chiede a chi usa l'app se non lo si è ancora deciso.
-async fn admit(token: &str, write: bool) -> Result<Seat, String> {
+async fn admit(q: &Request, policy: &Policy) -> Result<(Seat, u64), String> {
+    let token = q.token.as_str();
+    let write = matches!(q.op.as_str(), "run" | "send");
+    if write && policy.proposals_only { return Err("Only proposals allowed".into()); }
     const NO: &str = "The user does not allow agents to use the connections of this group. Do not retry; ask the user.";
-    let s = look(token)?;
+    let (s, epoch) = {
+        let b = lock(board());
+        let s = look(&b, token)?;
+        (s.clone(), s.me.agent_epoch.load(Ordering::Relaxed))
+    };
+    let allowed = |p: &&Peer| !policy.exclude.contains(&p.name);
+    let mut visible = s.clone();
+    visible.peers = s.peers.iter().filter(allowed).take(policy.sessions).cloned().collect();
     match s.reach {
         Reach::Never => return Err(NO.into()),
-        Reach::Full => return Ok(s),
+        Reach::Full => return Ok((visible, epoch)),
         Reach::Read if write => return Err("Agents have read-only access to this group: you can list the connections and read their screens, not run commands or type.".into()),
-        Reach::Read => return Ok(s),
+        Reach::Read => return Ok((visible, epoch)),
         Reach::Ask => {}
     }
     // Una domanda per scheda, anche se l'agente ne fa dieci insieme.
     static TURN: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     let _turn = TURN.get_or_init(Default::default).lock().await;
-    let known = lock(board()).grants.get(token).filter(|g| g.0 == s.group).map(|g| g.1);
-    match known {
-        Some(Grant::Yes) => return look(token),
-        Some(Grant::No) => return Err(NO.into()),
-        None => {}
+    // Il consenso vale per le destinazioni mostrate, non per una scheda omonima.
+    let unchanged = |b: &Board| -> Result<(), String> {
+        let now = current(b, token, epoch)?;
+        if now.peers.len() != s.peers.len() || !now.peers.iter().zip(&s.peers).all(|(p, q)| p.name == q.name && Arc::ptr_eq(&p.shared, &q.shared)) {
+            return Err(GONE.into());
+        }
+        Ok(())
+    };
+    let requested: Vec<_> = visible.peers.iter().filter(|p| q.op=="list" || q.on.iter().any(|n| n=="*" || n==&p.name)).collect();
+    {
+        let b = lock(board());
+        unchanged(&b)?;
+        if let Some((_, grant, scope)) = b.grants.get(token) {
+            if *grant == Grant::No { return Err(NO.into()); }
+            if scope.allows(&q.op, &requested) { return Ok((visible, epoch)); }
+        }
     }
-    let names = s.peers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
-    let text = tf!(
-        "Un programma in questa scheda chiede di usare le connessioni del gruppo «{}»: {}.\n\nPotrà leggerne gli schermi ed eseguire comandi con i tuoi permessi, finché la scheda resta nel gruppo. La shell comune resta solo tua.", s.group, names
-    );
-    let yes = s.me.ask(tr("Un agente vuole usare il gruppo"), text, vec![], tr("Consenti"), false).await.is_some();
-    let now = look(token)?;
-    if now.group != s.group {
-        return Err("The tab changed group while waiting for the user's permission. Try again.".into());
-    }
-    lock(board()).grants.insert(token.into(), (s.group.clone(), if yes { Grant::Yes } else { Grant::No }));
+    let names = requested.iter().map(|p| preview(&p.name)).collect::<Vec<_>>().join(", ");
+    let seconds = policy.consent_seconds.min(3600);
+    let text = tf!("Gruppo {} · {} · {}\n{} s (0 = una volta)", preview(&s.group), q.op, names, seconds);
+    let answer = s.me.ask(tr("Un agente vuole usare il gruppo"), text, vec![(tr("Durata in secondi (0 = una volta)").into(), true)], tr("Consenti"), false).await;
+    let yes = answer.is_some();
+    let seconds = match answer.as_ref().and_then(|a| a.first()).map(|v| v.trim()) {
+        None | Some("") => seconds,
+        Some(v) => v.parse::<u64>().unwrap_or(0).min(seconds),
+    };
+    let mut b = lock(board());
+    unchanged(&b)?;
+    b.grants.insert(token.into(), (s.group.clone(), if yes { Grant::Yes } else { Grant::No }, Scope::new(&q.op, &requested, seconds)));
+    drop(b);
     s.me.notify();
-    if yes { Ok(now) } else { Err(NO.into()) }
+    if yes { Ok((visible, epoch)) } else { Err(NO.into()) }
+}
+
+fn current<'a>(b: &'a Board, token: &str, epoch: u64) -> Result<&'a Seat, String> {
+    let s = look(b, token)?;
+    if s.me.agent_epoch.load(Ordering::Relaxed) != epoch {
+        return Err(GONE.into());
+    }
+    Ok(s)
 }
 
 /// Se può ancora: la scheda nello stesso gruppo, e con lo stesso permesso.
-fn still(token: &str, was: &Seat) -> bool {
+fn still(token: &str, epoch: u64, peer: &Peer, write: bool) -> bool {
     let b = lock(board());
-    b.seats.get(token).is_some_and(|s| {
-        s.group == was.group
+    current(&b, token, epoch).is_ok_and(|s| {
+        s.peers.iter().any(|p| p.name == peer.name && Arc::ptr_eq(&p.shared, &peer.shared))
             && match s.reach {
                 Reach::Full => true,
                 Reach::Ask => b.grants.get(token).is_some_and(|g| g.1 == Grant::Yes),
-                Reach::Read | Reach::Never => false,
+                Reach::Read => !write,
+                Reach::Never => false,
             }
     })
 }
 
-fn targets(s: &Seat, on: &[String]) -> Result<Vec<Peer>, String> {
+/// Un posto per ogni nome richiesto, anche se il lavoro fallisce o non parte.
+struct Targets {
+    to: Vec<Peer>,
+    slots: Vec<usize>,
+    out: Vec<Value>,
+}
+
+fn targets(s: &Seat, on: &[String]) -> Result<Targets, String> {
     if on.is_empty() {
         return Err("Say on which connections: use their names from the list.".into());
     }
+    let mut batch = Targets { to: vec![], slots: vec![], out: vec![] };
+    let mut seen = std::collections::HashSet::new();
+    let mut add = |name: &str, peer: Option<&Peer>| {
+        let status = match peer {
+            None => "not found",
+            Some(p) if !seen.insert(Arc::as_ptr(&p.shared)) => "duplicate: skipped",
+            Some(p) => {
+                batch.slots.push(batch.out.len());
+                batch.to.push(p.clone());
+                "internal error: outcome unknown"
+            }
+        };
+        batch.out.push(json!({ "name": name, "status": status }));
+    };
     if on.iter().any(|n| n == "*") {
-        return Ok(s.peers.clone());
+        for p in &s.peers {
+            add(&p.name, Some(p));
+        }
+    } else {
+        for name in on {
+            add(name, s.peers.iter().find(|p| p.name == *name));
+        }
+        if batch.to.is_empty() && on.len() == 1 {
+            return Err("Connection not found or excluded.".into());
+        }
     }
-    on.iter()
-        .map(|n| {
-            s.peers.iter().find(|p| p.name == *n).cloned().ok_or_else(|| {
-                let names = s.peers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
-                format!("No connection named \"{n}\" in this group. Available: {names}")
-            })
-        })
-        .collect()
+    Ok(batch)
 }
 
 fn state(s: &Status) -> &'static str {
@@ -282,23 +367,29 @@ fn state(s: &Status) -> &'static str {
     }
 }
 
-async fn act(q: Request) -> Result<Value, String> {
+async fn perform(q: &Request, s: &Seat, epoch: u64, policy: &Policy) -> Result<Value, String> {
     match q.op.as_str() {
         "list" => {
-            let s = admit(&q.token, false).await?;
-            let list: Vec<Value> = s.peers.iter().map(|p| json!({ "name": p.name, "type": p.kind, "state": state(&p.shared.status()) })).collect();
-            let access = if s.reach == Reach::Read { "read-only" } else { "read and run" };
+            let list: Vec<Value> = s.peers.iter().map(|p| json!({ "name": p.name, "type": p.kind, "console": console(p), "state": state(&p.shared.status()) })).collect();
+            let access = if s.reach == Reach::Read || policy.proposals_only { "read-only" } else if s.reach == Reach::Ask { "ask per action" } else { "read and run" };
             Ok(json!({ "group": s.group, "access": access, "connections": list }))
         }
         "read" => {
-            let s = admit(&q.token, false).await?;
-            let n = if q.lines == 0 { 100 } else { q.lines.min(2000) };
-            let each = |p: Peer| json!({ "name": p.name, "state": state(&p.shared.status()), "screen": trim(capture::last_lines(&*p.screen.lock(), n)) });
-            Ok(targets(&s, &q.on)?.into_iter().map(each).collect())
+            let requested = if q.lines == 0 { 100 } else { q.lines };
+            let n = requested.min(policy.lines);
+            let Targets { to, slots, mut out } = targets(s, &q.on)?;
+            for (i, p) in slots.into_iter().zip(to) {
+                let screen = capture::last_lines(&*p.screen.lock(), n);
+                out[i] = if still(&q.token, epoch, &p, false) {
+                    json!({ "name": p.name, "state": state(&p.shared.status()), "status": state(&p.shared.status()), "screen": screen, "truncated": requested > n })
+                } else {
+                    json!({ "name": p.name, "status": "access ended" })
+                };
+            }
+            Ok(Value::Array(out))
         }
         "send" => {
-            let s = admit(&q.token, true).await?;
-            let to = targets(&s, &q.on)?;
+            let Targets { to, slots, mut out } = targets(s, &q.on)?;
             let mut b = q.text.clone().into_bytes();
             if !q.key.is_empty() {
                 b.extend(key(&q.key).ok_or_else(|| format!("Unknown key \"{}\".", q.key))?);
@@ -309,30 +400,49 @@ async fn act(q: Request) -> Result<Value, String> {
             if b.is_empty() {
                 return Err("Nothing to send: give text, a key, or both.".into());
             }
-            sure(&s, &q.text, &to).await?;
-            if !still(&q.token, &s) {
-                return Err(GONE.into());
-            }
-            noted(&q.token, &q.text, &to);
-            for p in &to {
+            sure(s, &q.text, &b, &to).await?;
+            noted(&q.token, epoch, "send", &to)?;
+            let mut sent = vec![];
+            for (i, p) in slots.into_iter().zip(to) {
+                let Some(_claim) = p.shared.claim() else {
+                    out[i]["status"] = json!("busy: another command is running");
+                    continue;
+                };
                 if p.shared.status() != Status::Open {
-                    return Err(format!("\"{}\" is not connected.", p.name));
+                    out[i]["status"] = json!("not connected");
+                    continue;
                 }
                 // Dentro a un programma una riga in più rovinerebbe lo schermo.
-                let at_prompt = !p.screen.lock().mode().contains(TermMode::ALT_SCREEN) && capture::is_prompt(capture::last_lines(&*p.screen.lock(), 1).trim());
+                let at_prompt = {
+                    let screen = p.screen.lock();
+                    !screen.mode().contains(TermMode::ALT_SCREEN) && capture::is_prompt(capture::last_lines(&*screen, 1).trim())
+                };
+                if !still(&q.token, epoch, &p, true) {
+                    out[i]["status"] = json!("access ended");
+                    continue;
+                }
                 if at_prompt && !q.text.is_empty() {
                     p.shared.sign(&p.screen, &signature(&q.who));
                 }
                 p.shared.hosted();
                 p.shared.input(b.clone());
+                sent.push((i, p));
             }
-            // Il tempo di vedere cosa succede: di solito è la prossima cosa che si chiede.
-            tokio::time::sleep(Duration::from_millis(700)).await;
-            let each = |p: Peer| json!({ "name": p.name, "screen": trim(capture::last_lines(&*p.screen.lock(), 40)) });
-            Ok(to.into_iter().map(each).collect())
+            if !sent.is_empty() {
+                tokio::time::sleep(Duration::from_millis(700)).await;
+            }
+            for (i, p) in sent {
+                let screen = capture::last_lines(&*p.screen.lock(), 40);
+                if still(&q.token, epoch, &p, true) {
+                    out[i] = json!({ "name": p.name, "status": "sent", "screen": screen });
+                } else {
+                    out[i]["status"] = json!("sent; access ended");
+                }
+            }
+            Ok(Value::Array(out))
         }
-        "run" => run(q).await,
-        "link" => Ok(json!(tied(&q).await)),
+        "run" => run(q, s, epoch).await,
+        "propose" => propose(q, s, epoch).await,
         _ => Err("Unknown request.".into()),
     }
 }
@@ -350,7 +460,7 @@ async fn tied(q: &Request) -> bool {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let Some(me) = me else { return false };
+    let Some(me) = me.filter(|s| !blocked(s)) else { return false };
     {
         let mut asked = lock(&ASKED);
         if asked.contains(&k.0) {
@@ -369,103 +479,132 @@ fn signature(who: &str) -> String {
 
 const GONE: &str = "Access ended: this tab was moved out of the group, or the user took the permission back.";
 
+/// Stessa sequenza inviata al terminale: \r indica Invio, \\ una barra letterale.
+fn preview(text: &str) -> String {
+    text.chars().flat_map(char::escape_debug).collect()
+}
+
 /// Un comando che spegne o cancella lo si conferma ogni volta, anche a chi ha già il permesso.
-async fn sure(s: &Seat, command: &str, to: &[Peer]) -> Result<(), String> {
+async fn sure(s: &Seat, command: &str, bytes: &[u8], to: &[Peer]) -> Result<(), String> {
     if !capture::risky(command) {
         return Ok(());
     }
-    let names = to.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
-    let shown: String = command.chars().filter(|c| !c.is_control()).take(400).collect();
-    let yes = s.me.ask(tr("L'agente chiede conferma"), tf!("Vuole eseguire su {}:\n\n{}", names, shown), vec![], tr("Esegui"), true).await;
-    yes.map(drop).ok_or_else(|| "The user refused this command. Do not retry it in another form; ask the user.".into())
+    let names = to.iter().map(|p| preview(&p.name)).collect::<Vec<_>>().join(", ");
+    let mut shown = preview(std::str::from_utf8(bytes).map_err(|_| "Invalid terminal input")?);
+    if bytes.ends_with(b"\r") {
+        shown.push_str("  ⏎ Enter");
+    }
+    let yes = s.me.confirm_command(tr("L'agente chiede conferma"), tf!("Vuole eseguire su {}:\n\n{}", names, shown), tr("Esegui")).await;
+    yes.then_some(()).ok_or_else(|| "The user refused this command. Do not retry it in another form; ask the user.".into())
 }
 
-fn noted(token: &str, what: &str, to: &[Peer]) {
+fn noted(token: &str, epoch: u64, what: &str, to: &[Peer]) -> Result<(), String> {
     let names = to.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
     let what: String = what.chars().filter(|c| !c.is_control()).take(60).collect();
-    lock(board()).last.insert(token.into(), (Instant::now(), format!("{what} → {names}")));
+    let mut b = lock(board());
+    current(&b, token, epoch)?;
+    if !to.is_empty() {
+        b.last.insert(token.into(), (Instant::now(), format!("{what} → {names}")));
+    }
+    Ok(())
 }
 
-async fn run(q: Request) -> Result<Value, String> {
-    let s = admit(&q.token, true).await?;
-    let to = targets(&s, &q.on)?;
+async fn run(q: &Request, s: &Seat, epoch: u64) -> Result<Value, String> {
+    let Targets { to, slots, mut out } = targets(s, &q.on)?;
     let command = q.text.trim_end();
     if command.trim().is_empty() || command.chars().any(char::is_control) {
         return Err("The command must be one non-empty line. Join several with && or ;, or run them one at a time.".into());
     }
-    sure(&s, command, &to).await?;
-    if !still(&q.token, &s) {
-        return Err(GONE.into());
-    }
-    noted(&q.token, command, &to);
+    sure(s, command, format!("{command}\r").as_bytes(), &to).await?;
+    noted(&q.token, epoch, "run", &to)?;
     let limit = Duration::from_secs(if q.timeout == 0 { 45 } else { q.timeout.min(600) });
     let mut set = tokio::task::JoinSet::new();
-    for (i, p) in to.into_iter().enumerate() {
-        let (token, s, command, who) = (q.token.clone(), s.clone(), command.to_string(), signature(&q.who));
+    for (i, p) in slots.into_iter().zip(to) {
+        let (token, command, who) = (q.token.clone(), command.to_string(), signature(&q.who));
         set.spawn(async move {
-            let (state, text) = one(&p, &command, &who, limit, || still(&token, &s)).await;
-            (i, json!({ "name": p.name, "status": state, "output": trim(text) }))
+            let (state, text, end) = one(&p, &command, &who, limit, || still(&token, epoch, &p, true)).await;
+            let evidence = match state {
+                "done" => Some(match capture::judge(&command, &text) {
+                    Outcome::Hit => "output",
+                    Outcome::Nothing => "no match",
+                    Outcome::Error => "possible error",
+                }),
+                _ => None,
+            };
+            let (source, code) = match end {
+                Some(Termination::Osc(code)) => (Some("OSC 133 D"), code),
+                Some(Termination::Prompt) => (Some("prompt"), None),
+                None => (None, None),
+            };
+            let truncated = text.chars().nth(MOST).is_some();
+            (i, json!({ "name": p.name, "status": state, "output": text, "truncated": truncated,
+                "exit_code": code, "source": source, "text_evidence": evidence }))
         });
     }
-    let mut out = vec![];
-    while let Some(Ok(x)) = set.join_next().await {
-        out.push(x);
+    while let Some(result) = set.join_next().await {
+        if let Ok((i, value)) = result {
+            out[i] = value;
+        }
     }
-    out.sort_by_key(|x| x.0);
-    Ok(out.into_iter().map(|x| x.1).collect())
+    Ok(Value::Array(out))
+}
+
+enum Termination {
+    Prompt,
+    Osc(Option<i32>),
 }
 
 /// Un comando in una sessione, sotto gli occhi di chi usa l'app: si scrive nella sua console.
-async fn one(p: &Peer, command: &str, who: &str, limit: Duration, allowed: impl Fn() -> bool) -> (&'static str, String) {
+async fn one(p: &Peer, command: &str, who: &str, limit: Duration, allowed: impl Fn() -> bool) -> (&'static str, String, Option<Termination>) {
     if p.shared.status() != Status::Open {
-        return ("not connected", String::new());
+        return ("not connected", String::new(), None);
     }
     if p.screen.lock().mode().contains(TermMode::ALT_SCREEN) {
-        return ("busy: a full-screen program is open", String::new());
+        return ("busy: a full-screen program is open", String::new(), None);
     }
-    if !p.shared.claim() {
-        return ("busy: another command is running", String::new());
+    let Some(_claim) = p.shared.claim() else {
+        return ("busy: another command is running", String::new(), None);
+    };
+    if !allowed() {
+        return ("access ended", String::new(), None);
     }
     p.shared.sign(&p.screen, who);
     p.shared.hosted();
     p.shared.run(&p.screen, command);
     let (born, mut stuck) = (Instant::now(), None::<Instant>);
-    let end = loop {
+    loop {
         tokio::time::sleep(Duration::from_millis(60)).await;
         p.shared.hosted();
         if !allowed() {
-            break ("access ended", String::new());
+            break ("access ended", String::new(), None);
         }
-        let Some((step, text)) = p.shared.with_capture(|c| {
+        let Some((step, text, end)) = p.shared.with_capture(|c| {
             let s = c.step();
             if s == Step::Pager {
                 c.touch();
             }
             let done = s == Step::Done;
-            (s, c.text(done))
+            (s, c.text(done), if c.osc_ended() { Termination::Osc(c.exit_code()) } else { Termination::Prompt })
         }) else {
-            break ("interrupted by another command", String::new());
+            break ("interrupted by another command", String::new(), None);
         };
         if matches!(p.shared.status(), Status::Closed(_)) {
-            break ("connection closed", text);
+            break ("connection closed", text, None);
         }
         match step {
-            Step::Done if capture::judge(command, &text) == Outcome::Error => break ("done, with errors", text),
-            Step::Done => break ("done", text),
+            Step::Done => break ("done", text, Some(end)),
             Step::Pager => p.shared.input(*b" "),
             // Una pausa lunga non è ancora una domanda: `apt` ne fa.
             Step::Waiting(_) if stuck.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(6) => {
-                break ("waiting for input: read the screen, then send_keys", text);
+                break ("waiting for input: read the screen, then send_keys", text, None);
             }
             Step::Waiting(_) => {}
             Step::Running => stuck = None,
         }
         if born.elapsed() > limit {
-            break ("still running", text);
+            break ("still running", text, None);
         }
-    };
-    p.shared.end_capture();
-    end
+    }
 }
 
 /// L'inizio e la fine di un testo troppo lungo.
@@ -566,6 +705,8 @@ fn tools(engine: bool) -> Value {
     let mut all = json!([
         { "name": "list_connections", "description": "List the live sessions the user has open next to you in DuckTerm, the terminal app you run in: SSH, Telnet, serial and local shell connections, already signed in to their server, VM, switch or router. Call it first whenever the user mentions a connection, an SSH session, a tab, a host or a server.",
           "inputSchema": { "type": "object", "properties": {} }, "annotations": { "readOnlyHint": true } },
+        { "name": "propose_command", "description": "Prepare a draft for human review in DuckTerm for an SSH session or other connection. Never sends input or executes it.",
+          "inputSchema": { "type": "object", "required": ["on", "command"], "properties": { "on": on, "command": { "type": "string" } } } },
         { "name": "run_command", "description": "Run a command on a remote server or device through the SSH session, or other connection, that the user already has open in DuckTerm; on several at the same time if asked, with each output. Use this instead of starting ssh yourself: it is signed in already and needs no key or password. Pagers are scrolled automatically. If a program asks something, the status says so.",
           "inputSchema": { "type": "object", "required": ["on", "command"], "properties": { "on": on,
             "command": { "type": "string", "description": "One line, as typed at the prompt." },
@@ -580,8 +721,11 @@ fn tools(engine: bool) -> Value {
             "enter": { "type": "boolean", "description": "Press Enter at the end; false by default." } } },
           "annotations": { "destructiveHint": true, "openWorldHint": true } }
     ]);
-    // Claude Code tiene da parte gli strumenti dei server e li cerca al bisogno: questi quattro li vede subito.
+    // Claude Code tiene da parte gli strumenti dei server e li cerca al bisogno: questi li vede subito.
     for t in all.as_array_mut().into_iter().flatten() {
+        if t["name"] == "run_command" || t["name"] == "read_screen" {
+            t["inputSchema"]["properties"]["filter"] = json!({"type":"string","enum":["all","errors","differences"],"description":"Differences from the first returned host after masking and limits."});
+        }
         t["_meta"] = json!({ "anthropic/alwaysLoad": true });
         if engine {
             t["inputSchema"]["properties"]["tab"] = json!({ "type": "string", "description": "Your DuckTerm tab code: six letters and digits, given in your system prompt." });
@@ -609,8 +753,9 @@ fn ask(tool: &str, a: &Value) -> Result<Value, String> {
     };
     call_at(at, match tool {
         "list_connections" => Request { op: "list".into(), ..Default::default() },
-        "run_command" => Request { op: "run".into(), on, text: text("command"), timeout: a["timeout"].as_u64().unwrap_or(0), ..Default::default() },
-        "read_screen" => Request { op: "read".into(), on, lines: a["lines"].as_u64().unwrap_or(0) as usize, ..Default::default() },
+        "propose_command" => Request { op: "propose".into(), on, text: text("command"), ..Default::default() },
+        "run_command" => Request { op: "run".into(), filter: text("filter"), on, text: text("command"), timeout: a["timeout"].as_u64().unwrap_or(0), ..Default::default() },
+        "read_screen" => Request { op: "read".into(), filter: text("filter"), on, lines: a["lines"].as_u64().unwrap_or(0) as usize, ..Default::default() },
         "send_keys" => Request { op: "send".into(), on, text: text("text"), key: text("key"), enter: a["enter"].as_bool().unwrap_or(false), ..Default::default() },
         _ => return Err(format!("Unknown tool \"{tool}\".")),
     })
@@ -634,11 +779,14 @@ fn answer(m: &Value, ask: impl Fn(&str, &Value) -> Result<Value, String>) -> Opt
         // Avviato in un altro terminale non serve a niente: meglio non offrire strumenti che non vanno.
         "tools/list" => json!({ "tools": if cfg!(test) || in_engine() || std::env::var_os(VAR).is_some() { tools(in_engine()) } else { json!([]) } }),
         "tools/call" => {
-            let (text, bad) = match ask(p["name"].as_str().unwrap_or_default(), &p["arguments"]) {
-                Ok(v) => (plain(&v), false),
-                Err(e) => (e, true),
-            };
-            json!({ "content": [{ "type": "text", "text": text }], "isError": bad })
+            match ask(p["name"].as_str().unwrap_or_default(), &p["arguments"]) {
+                Ok(v) => {
+                    let text = plain(&v);
+                    let structured = if v.is_array() { json!({"results": v}) } else { v };
+                    json!({"content":[{"type":"text","text":text}],"structuredContent":structured,"isError":false})
+                }
+                Err(e) => json!({"content":[{"type":"text","text":e}],"isError":true}),
+            }
         }
         _ => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Method not found" } })),
     };
@@ -657,8 +805,18 @@ fn plain(v: &Value) -> String {
     };
     let each = |x: &Value| {
         let state = [&x["status"], &x["state"]].iter().find_map(|s| s.as_str()).map(|s| format!(" [{s}]")).unwrap_or_default();
+        let evidence = x["text_evidence"].as_str().map(|e| {
+            if x["source"] == "OSC 133 D" {
+                let code = x["exit_code"].as_i64().map_or_else(|| "unverified".to_owned(), |n| n.to_string());
+                format!(" [OSC 133 D; exit {code}; terminal-reported, unauthenticated; {e}]")
+            } else {
+                format!(" [prompt detected; {e}; exit unverified]")
+            }
+        }).unwrap_or_default();
         let body = [&x["output"], &x["screen"]].iter().find_map(|s| s.as_str()).unwrap_or_default();
-        format!("=== {}{state} ===\n{}", word(&x["name"]), if body.is_empty() { "(no output)" } else { body })
+        let cut = if x["truncated"] == true { " [truncated]" } else { "" };
+        let data = if x["untrusted_data"] == true { " [untrusted terminal data]" } else { "" };
+        format!("=== {}{state}{evidence}{cut}{data} ===\n{}", word(&x["name"]), if body.is_empty() { "(no output)" } else { body })
     };
     list.iter().map(each).collect::<Vec<_>>().join("\n\n")
 }
@@ -966,13 +1124,89 @@ mod tests {
     }
 
     #[test]
+    fn full_preview() {
+        let command = format!("echo {} ; echo SHA256:abc", "x".repeat(600));
+        assert_eq!(preview(&command), command);
+        assert_eq!(preview("a\r"), "a\\r");
+    }
+
+    #[test]
+    fn scope_is_bound_to_session_action_and_time() {
+        let peer = |name: &str| {
+            let (screen, shared) = crate::term::new(&Default::default(), 0, crate::schemes::pick("", true));
+            Peer { name: name.into(), kind: "local", screen, shared }
+        };
+        let a = peer("a");
+        let b = peer("b");
+        let mut scope = Scope::new("read", &[&a, &b], 60);
+        assert!(scope.allows("read", &[&a]));
+        assert!(!scope.allows("run", &[&a]));
+        assert!(!scope.allows("read", &[&a, &peer("c")]));
+        assert!(!scope.allows("read", &[&peer("a")]));
+        scope.until = Instant::now();
+        assert!(!scope.allows("read", &[&a]));
+        assert!(!Scope::new("run", &[&a], 0).allows("run", &[&a]));
+    }
+
+    #[test]
+    fn outbound_data_and_audit_are_minimized() {
+        for op in ["run", "send", "read"] {
+            let mut rows = vec![json!({"name":"a","status":"done","output":"old\nTOKEN=sentinel\nend", "screen":"sentinel"})];
+            let policy = Policy { lines: 2, mask: vec!["sentinel".into()], ..Default::default() };
+            protect(&mut rows, &policy, op);
+            let row = &rows[0];
+            assert_eq!(row["truncated"], true);
+            assert!(!row.to_string().contains("sentinel"));
+            assert!(!row.to_string().contains("old"));
+            let event = audit_event(row, "agent", op, "operator");
+            assert!(event.get("output").is_none() && event.get("screen").is_none());
+            assert_eq!(event["consent"], "operator");
+        }
+    }
+
+    #[tokio::test]
+    async fn proposal_is_reviewed_but_never_sent() {
+        let (screen, shared) = crate::term::new(&Default::default(), 0, crate::schemes::pick("", true));
+        let (_, me) = crate::term::new(&Default::default(), 0, crate::schemes::pick("", true));
+        let token = "proposal-test".to_owned();
+        me.set_token(token.clone());
+        let peer = Peer { name: "host".into(), kind: "local", screen, shared: shared.clone() };
+        lock(board()).seats.insert(token.clone(), Seat { me: me.clone(), group: "g".into(), reach: Reach::Read, peers: vec![peer] });
+        let q = Request { token: token.clone(), op: "propose".into(), text: "echo a".into(), on: vec!["host".into()], ..Default::default() };
+        let review = async {
+            loop {
+                if let Some(a) = me.next_ask() {
+                    assert!(a.text.contains("echo a"));
+                    if a.text.contains("echo b") {
+                        a.reply.send(Some(vec![])).unwrap();
+                        break;
+                    }
+                    a.reply.send(Some(vec!["echo b".into()])).unwrap();
+                }
+                tokio::task::yield_now().await;
+            }
+        };
+        let (result, _) = tokio::time::timeout(Duration::from_secs(2), async { tokio::join!(act(q), review) }).await.unwrap();
+        let result = result.unwrap();
+        assert_eq!(result[0]["status"], "edited; not sent");
+        assert!(!result.to_string().contains("echo b"));
+        assert!(shared.claim().is_some());
+        lock(board()).seats.remove(&token);
+    }
+
+    #[test]
     fn speaks_mcp() {
         let no = |_: &str, _: &Value| Err::<Value, _>("no".to_string());
         let r = answer(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } }), no).unwrap();
         assert_eq!(r["result"]["protocolVersion"], "2025-03-26");
         assert!(answer(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), no).is_none());
         let r = answer(&json!({ "id": "a", "method": "tools/list" }), no).unwrap();
-        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 4);
+        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 5);
+        assert!(r["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "propose_command"));
+        let msg = json!({"id": 9, "method":"tools/call", "params":{"name":"read_screen"}});
+        let r = answer(&msg, |_,_| Ok(json!([{"status":"connected","truncated":true}]))).unwrap();
+        assert_eq!(r["result"]["structuredContent"]["results"][0]["truncated"], true);
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("truncated"));
         let r = answer(&json!({ "id": 2, "method": "tools/call", "params": { "name": "x" } }), no).unwrap();
         assert_eq!((r["result"]["isError"].as_bool(), r["result"]["content"][0]["text"].as_str()), (Some(true), Some("no")));
         assert_eq!(answer(&json!({ "id": 3, "method": "boh" }), no).unwrap()["error"]["code"], -32601);

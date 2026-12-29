@@ -5,12 +5,12 @@
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/no_backup"
-        android:hasCode="false"
+        android:hasCode="true"
         android:icon="@mipmap/ic_launcher"
         android:label="DuckTerm"
         android:theme="@style/DuckTerm">
         <activity
-            android:name="android.app.NativeActivity"
+            android:name=".DuckTermActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density"
             android:exported="true"
             android:launchMode="singleTask"

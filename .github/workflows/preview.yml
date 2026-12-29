@@ -4,7 +4,7 @@ name: Preview
 on:
   push:
     branches: [main]
-    paths: ['packaging/**', 'src/setup.rs', 'src/ios.rs', '.github/workflows/preview.yml']
+    paths: ['packaging/**', 'src/setup.rs', 'src/ios.rs', 'scripts/quality*.py', '.github/workflows/preview.yml']
   workflow_dispatch:
 
 permissions:
@@ -111,19 +111,33 @@ jobs:
             cat ~/Library/Logs/DiagnosticReports/DuckTerm* 2>/dev/null | head -150; exit 1
           fi
           # Now a console, with the keyboard on the screen.
+          rm -f typed.bin
           python3 packaging/ios/test/server.py "$PWD/typed.bin" > /dev/null 2>&1 & server=$!
+          trap 'kill "$server" 2>/dev/null || :' EXIT
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           defaults write com.apple.iphonesimulator ShowChrome -bool false
           open -a Simulator; sleep 15
           swiftc -o tap packaging/ios/test/tap.swift
           go() { xcrun simctl launch --terminate-running-process --stdout="$PWD/out.txt" --stderr="$PWD/err.txt" "$id" net.zaick.duckterm "$@"; }
-          go tcp://127.0.0.1:2399; sleep 6; xcrun simctl io "$id" screenshot shots/console.png
+          go tcp://127.0.0.1:2399 > console-launch.txt
+          console_pid=$(sed 's/.*: //' console-launch.txt)
+          sleep 6; xcrun simctl io "$id" screenshot shots/console.png
           ./tap .5 .4; sleep 3; xcrun simctl io "$id" screenshot shots/keyboard.png
           # a, s, d, delete, return on an English keyboard.
           ./tap .1 .77 .2 .77 .3 .77 .93 .83 .88 .895; sleep 2; xcrun simctl io "$id" screenshot shots/typed.png
           ./tap .5 .3; sleep 2; xcrun simctl io "$id" screenshot shots/hidden.png
           screencapture -x shots/desktop.png
-          echo "typed:"; xxd typed.bin || true; cat err.txt; kill $server
+          python3 scripts/quality.py keyboard
+          # Switch apps, then foreground the same process, without a new URL.
+          xcrun simctl launch "$id" com.apple.Preferences
+          sleep 4
+          xcrun simctl launch "$id" net.zaick.duckterm > resume-launch.txt
+          test "$(sed 's/.*: //' resume-launch.txt)" = "$console_pid"
+          sleep 6
+          ./tap .5 .4; sleep 3; ./tap .1 .77; sleep 2
+          xcrun simctl io "$id" screenshot shots/resumed.png
+          python3 scripts/quality.py resume
+          echo 'Simulator: virtual keyboard and foreground input passed. Physical keyboard, rotation and real devices NOT tested.' >> "$GITHUB_STEP_SUMMARY"
       - name: The pictures in the log
         if: always()
         run: |

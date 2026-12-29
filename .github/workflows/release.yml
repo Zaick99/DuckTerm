@@ -1,4 +1,4 @@
-# Build artifacts for the existing immutable v0.3.16 source revision only.
+# Desktop: v0.3.16. Mobile: same source with the desktop-only import button gated at compile time.
 name: Build and release
 run-name: DuckTerm 0.3.16
 on:
@@ -144,7 +144,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with: { ref: d617f815da5f712404400c1861c6f9636a992a3d, persist-credentials: false }
+        with: { ref: 8f6bbab48c55781ae3f5b4dce763281c272a6d6d, persist-credentials: false }
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
@@ -186,7 +186,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with: { ref: d617f815da5f712404400c1861c6f9636a992a3d, persist-credentials: false }
+        with: { ref: 8f6bbab48c55781ae3f5b4dce763281c272a6d6d, persist-credentials: false }
       - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal && rustup target add aarch64-apple-ios
       - run: packaging/ios/build.sh
       - run: test "$(plutil -extract CFBundleShortVersionString raw target/ios/Payload/DuckTerm.app/Info.plist)" = "${{ needs.version.outputs.version }}"

@@ -1,11 +1,18 @@
 # Build artifacts for the existing immutable v0.3.16 source revision only.
 name: Build and release
 run-name: DuckTerm 0.3.16
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Optional single job to retry'
+        type: choice
+        default: all
+        options: [all, android, ios, windows, macos, linux, test]
 permissions:
   contents: read
 concurrency:
-  group: duckterm-build-016
+  group: duckterm-build-016-${{ inputs.only }}
   cancel-in-progress: false
 
 env:
@@ -42,6 +49,7 @@ jobs:
           echo 'fresh=1' >> "$GITHUB_OUTPUT"
 
   test:
+    if: inputs.only == 'all' || inputs.only == 'test'
     strategy:
       fail-fast: false
       matrix:
@@ -68,7 +76,7 @@ jobs:
 
   windows:
     needs: version
-    if: needs.version.outputs.fresh == '1'
+    if: needs.version.outputs.fresh == '1' && (inputs.only == 'all' || inputs.only == 'windows')
     runs-on: windows-latest
     env:
       RUSTFLAGS: -C target-feature=+crt-static
@@ -91,7 +99,7 @@ jobs:
 
   macos:
     needs: version
-    if: needs.version.outputs.fresh == '1'
+    if: needs.version.outputs.fresh == '1' && (inputs.only == 'all' || inputs.only == 'macos')
     runs-on: macos-latest
     env:
       MACOSX_DEPLOYMENT_TARGET: '11.0'
@@ -113,7 +121,7 @@ jobs:
 
   linux:
     needs: version
-    if: needs.version.outputs.fresh == '1'
+    if: needs.version.outputs.fresh == '1' && (inputs.only == 'all' || inputs.only == 'linux')
     strategy:
       matrix:
         # The oldest runners: the executable then starts on older distributions too.
@@ -132,7 +140,7 @@ jobs:
 
   android:
     needs: version
-    if: needs.version.outputs.fresh == '1'
+    if: needs.version.outputs.fresh == '1' && (inputs.only == 'all' || inputs.only == 'android')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -143,7 +151,12 @@ jobs:
         with: { gradle-version: '${{ env.GRADLE_VERSION }}' }
       - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal && rustup target add aarch64-linux-android x86_64-linux-android
       - run: cargo install cargo-ndk --version "=$CARGO_NDK_VERSION" --locked
-      - run: sdkmanager "ndk;$NDK_VERSION"
+      - name: Locate Android command line tools and install the pinned NDK
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          test -x "$sdk/sdkmanager" && test -x "$sdk/apkanalyzer"
+          echo "$sdk" >> "$GITHUB_PATH"
+          "$sdk/sdkmanager" "ndk;$NDK_VERSION"
       - name: APK
         env:
           ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
@@ -169,7 +182,7 @@ jobs:
 
   ios:
     needs: version
-    if: needs.version.outputs.fresh == '1'
+    if: needs.version.outputs.fresh == '1' && (inputs.only == 'all' || inputs.only == 'ios')
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

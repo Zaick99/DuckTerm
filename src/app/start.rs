@@ -235,6 +235,7 @@ impl App {
                         if duck::soft(ui, tr("Prova due shell locali")).clicked() {
                             batch = vec![Profile::of(Kind::Local); 2];
                         }
+                        #[cfg(not(handheld))]
                         if duck::soft(ui, tr("Importa")).clicked() { self.import(); }
                     }
                 });

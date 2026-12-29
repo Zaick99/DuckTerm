@@ -1593,7 +1593,10 @@ impl Folder {
         }
         let m = ui.input(|i| i.modifiers);
         let from = l.origin.filter(|o| l.body.contains(*o));
-        let in_box = from.is_some_and(|o| o.x < r.left() + 22.0);
+        let boxed = |at: Option<Pos2>| at.is_some_and(|o| o.x < r.left() + 22.0);
+        // Al rilascio l'origine della pressione non c'è già più: per i clic vale dov'è il puntatore.
+        let ticked = boxed(resp.interact_pointer_pos());
+        let in_box = boxed(from);
         if resp.drag_started_by(egui::PointerButton::Primary) && l.loose {
             // Dal nome, o da ciò che è già scelto, si porta via; dal resto della riga si sceglie.
             if !in_box && (on || from.is_some_and(|o| o.x < text + 4.0)) {
@@ -1607,7 +1610,7 @@ impl Folder {
                     b.base.clone_from(&self.pick);
                 }
             }
-        } else if resp.double_clicked() && !in_box {
+        } else if resp.double_clicked() && !ticked {
             if m.command || m.ctrl {
                 if e.dir {
                     d.steps.push(Step::Tab(self.on, full.clone()));
@@ -1621,7 +1624,7 @@ impl Folder {
             // Il rilascio sulla riga toglie il focus allo sfondo: si ridà alla lista,
             // così le scorciatoie usano lo stesso pannello del trascinamento.
             ui.memory_mut(|m| m.request_focus(list_id(self.id)));
-            self.select(&e.name, list, shown, if in_box { Modifiers::CTRL } else { m });
+            self.select(&e.name, list, shown, if ticked { Modifiers::CTRL } else { m });
         } else if resp.secondary_clicked() && !on {
             self.select(&e.name, list, shown, Modifiers::NONE);
         }

@@ -124,6 +124,23 @@ fn click_then_copy_uses_the_clicked_pane() {
         frame(vec![Event::Copy]),
         vec![(8, vec!["/lab1/alpha".into(), "/lab1/beta".into()], false)]
     );
+    // Le caselle aggiungono e tolgono una alla volta; il nome e lo spazio vuoto lasciano il resto.
+    let mut click = |x: f32, y: f32| {
+        let pos = pos2(x, y);
+        frame(vec![Event::PointerMoved(pos), drag(pos, true)]);
+        frame(vec![drag(pos, false)]);
+        frame(vec![]);
+        frame(vec![Event::Copy]).pop().map(|c| c.1).unwrap_or_default()
+    };
+    let (box_x, name_x, first, second) = (26.0, 80.0, 40.0, 40.0 + ROW);
+    assert!(click(name_x, 200.0).is_empty(), "lo spazio vuoto deseleziona");
+    assert_eq!(click(box_x, first), ["/lab1/alpha"]);
+    assert_eq!(click(box_x, second), ["/lab1/alpha", "/lab1/beta"]);
+    assert_eq!(click(box_x, first), ["/lab1/beta"]);
+    assert_eq!(click(box_x, first), ["/lab1/alpha", "/lab1/beta"]);
+    assert_eq!(click(name_x, second), ["/lab1/beta"], "il nome lascia solo il suo");
+    assert_eq!(click(box_x, first), ["/lab1/alpha", "/lab1/beta"]);
+    assert!(click(name_x, 200.0).is_empty(), "e toglie tutte le spunte");
     for (x, y, expected) in [
         (80.0, 40.0, "/lab1/alpha"),
         (510.0, 40.0 + ROW, "/lab2/beta"),

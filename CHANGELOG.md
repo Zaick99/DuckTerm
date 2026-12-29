@@ -19,12 +19,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - In a split view, each terminal has a folder button next to its close button. Click again to close just that file browser. A single terminal keeps its folder in the top bar.
 - Settings open on Appearance, with the logo above the sidebar. Choose from nine accent colors for the interface and icons. Orange remains the default.
-- The private session menu distinguishes the active terminal from the default for new sessions. New installations show a context menu on right-click; quick paste remains an option.
+- The private session button is a circle. It becomes a filled shield when the active terminal is private, and an outlined one when only new sessions will be. The choice for new sessions is remembered after a restart.
+- New installations show a context menu on right-click; quick paste remains an option.
 
 ### Fixed
 
 - Copy and paste with Ctrl+C and Ctrl+V on Windows and Linux, or Command+C and Command+V on macOS. Without a selection, Ctrl+C still interrupts the running program.
 - Interactive shells no longer start with a stray blank line before the first prompt.
+- The prompt stays in view while you change the window height. It used to disappear below the edge until you stopped dragging.
+- In the file explorer, checkboxes add and remove one file at a time. Clicking a name keeps only that file selected, and clicking empty space clears the selection.
 
 [Download DuckTerm 0.3.17](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.17).
 

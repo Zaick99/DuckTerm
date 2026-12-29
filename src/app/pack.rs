@@ -475,6 +475,8 @@ impl App {
             // La shell scelta là può non esserci qui.
             self.set = crate::model::Settings {
                 shell: self.set.shell.clone(),
+                // Importare non toglie mai la riservatezza scelta qui.
+                private_new: self.set.private_new || s.private_new,
                 ..s
             };
             crate::lang::set(&self.set.language);

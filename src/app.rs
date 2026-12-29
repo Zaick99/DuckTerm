@@ -44,6 +44,40 @@ fn privacy_notice() -> &'static str {
     tr("DuckTerm può salvare il testo delle console in chiaro senza cassaforte. Attiva Sessione privata prima di aprire schede o gruppi per escludere testo, cronologia e registrazione. La shell può conservare la propria cronologia.")
 }
 
+/// L'indicatore nella barra. Le due cose vanno distinte: con la sola scelta per le prossime, la
+/// sessione che si ha davanti si salva ancora.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Privacy {
+    /// Un cerchio.
+    Off,
+    /// Lo scudo vuoto: private le prossime, non questa.
+    Next,
+    /// Lo scudo pieno.
+    On,
+}
+
+impl Privacy {
+    fn of(active: bool, next: bool) -> Self {
+        match (active, next) {
+            (true, _) => Privacy::On,
+            (false, true) => Privacy::Next,
+            _ => Privacy::Off,
+        }
+    }
+
+    fn paint(self, ui: &Ui, p: &Palette, c: egui::Pos2) {
+        if self == Privacy::Off {
+            ui.painter().circle_filled(c, 5.5, p.label);
+            return;
+        }
+        let half = [(0.0, -6.5), (5.2, -4.8), (5.2, 0.5), (3.4, 4.2), (0.0, 6.8)];
+        let left = half[1..4].iter().rev().map(|(x, y)| (-x, *y));
+        let edge = half.iter().copied().chain(left).map(|(x, y)| c + vec2(x, y)).collect();
+        let fill = if self == Privacy::On { p.accent } else { egui::Color32::TRANSPARENT };
+        ui.painter().add(egui::Shape::convex_polygon(edge, fill, egui::Stroke::new(1.4_f32, p.accent)));
+    }
+}
+
 mod done;
 mod explorer;
 mod files;
@@ -180,7 +214,6 @@ pub struct App {
     motion: Motion,
     pending_save: Option<Profile>,
     hist: History,
-    private_new: bool,
     screen_locked: bool,
     /// Da quando la storia ha comandi non ancora scritti.
     unsaved: Option<Instant>,
@@ -375,7 +408,6 @@ impl App {
             motion: Motion::default(),
             pending_save: None,
             hist: History::default(),
-            private_new: false,
             screen_locked: false,
             unsaved: None,
             settle: false,
@@ -509,11 +541,18 @@ impl App {
                 && q.cwd == p.cwd && (q.command.trim().is_empty() || q.command == p.command))
     }
 
+    /// Una nuova scheda nasce privata se il default lo dice, se la scheda attiva
+    /// è privata, o se il suo gruppo lo è. Un riavvio (`old`) riusa la scheda
+    /// com'è e non cambia la modalità.
+    fn opens_private(private_new: bool, old: bool, at: Option<usize>, tabs: &[Tab], p: &Profile) -> bool {
+        !old && (private_new
+            || at.is_some_and(|i| matches!(&tabs[i].page, Page::Term(t) if t.private))
+            || (!p.group.is_empty() && Self::private_group(tabs, &p.group)))
+    }
+
     /// `old`: testo, scheda scollegata e consenso all’avvio della scheda precedente.
     fn open_as(&mut self, ctx: &Context, mut p: Profile, at: Option<usize>, old: Option<(String, bool, bool)>) {
-        let private = old.is_none() && (self.private_new
-            || at.is_some_and(|i| matches!(&self.tabs[i].page, Page::Term(t) if t.private))
-            || (!p.group.is_empty() && Self::private_group(&self.tabs, &p.group)));
+        let private = Self::opens_private(self.set.private_new, old.is_some(), at, &self.tabs, &p);
         if private && let Some(Page::Term(t)) = at.map(|i| &mut self.tabs[i].page) {
             Self::make_private(t);
         }
@@ -790,7 +829,7 @@ impl App {
     }
 
     fn open_group(&mut self, ctx: &Context, name: &str) {
-        if self.private_new || Self::private_group(&self.tabs, name) {
+        if self.set.private_new || Self::private_group(&self.tabs, name) {
             Self::privatize(&mut self.tabs, name);
         }
         for i in 0..self.tabs.len() {
@@ -974,7 +1013,7 @@ impl App {
     /// Aperta da chi usa l'app: sta fra le recenti. Senza un nome salvato si ritrova solo un indirizzo SSH.
     /// Chi non vuole che si ricordino i comandi non vuole nemmeno queste.
     fn used(&mut self, p: &Profile) {
-        if !self.private_new && (p.group.is_empty() || !Self::private_group(&self.tabs, &p.group)) && self.set.suggest && p.kind != Kind::Local && (!p.name.is_empty() || p.kind == Kind::Ssh) {
+        if !self.set.private_new && (p.group.is_empty() || !Self::private_group(&self.tabs, &p.group)) && self.set.suggest && p.kind != Kind::Local && (!p.name.is_empty() || p.kind == Kind::Ssh) {
             self.hist.opened(&p.title());
         }
     }
@@ -1351,7 +1390,7 @@ impl App {
                 self.open(ctx, p, None);
             }
             Deed::Gather(g) => {
-                if self.set.suggest && !self.private_new && !Self::private_group(&self.tabs, &g) {
+                if self.set.suggest && !self.set.private_new && !Self::private_group(&self.tabs, &g) {
                     self.hist.opened(&format!("❯ {g}"));
                 }
                 self.open_group(ctx, &g);
@@ -1576,13 +1615,7 @@ impl App {
             Page::Start => false,
         });
         let (c, button) = settings::bar_button(ui, p, private, tr("Sessione privata"));
-        let tone = if private { p.accent } else { p.label };
-        let point = |x, y| c + vec2(x, y);
-        ui.painter().add(egui::Shape::convex_polygon(
-            vec![point(0.0, -6.5), point(6.5, 0.0), point(0.0, 6.5), point(-6.5, 0.0)], tone, egui::Stroke::NONE));
-        if self.private_new {
-            ui.painter().circle_filled(point(8.0, -7.0), 2.0, p.accent);
-        }
+        Privacy::of(private, self.set.private_new).paint(ui, p, c);
         egui::Popup::menu(&button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             duck::menu_padding(ui);
             let screen = ui.ctx().content_rect().size();
@@ -1601,7 +1634,9 @@ impl App {
                     }).inner
                 };
                 ui.label(RichText::new(tr("Sessione privata")).font(duck::display(16.0)).color(if private { p.accent_text } else { p.label }));
-                toggle(ui, tr("Nuove sessioni private"), &mut self.private_new);
+                if toggle(ui, tr("Nuove sessioni private"), &mut self.set.private_new) {
+                    self.save_settings();
+                }
                 if private {
                     ui.label(RichText::new(tr("Sessione attiva privata")).color(p.accent_text));
                 }
@@ -3010,6 +3045,70 @@ mod tests {
         assert!(App::private_group(&tabs, "lab"));
         assert!(App::private_group(&tabs, ""));
         assert!(!App::private_group(&tabs, "prod"));
+    }
+
+    #[test]
+    fn privato_sessione_privata_non_e_ripristinabile() {
+        let mut t = tab(1, "lab", Kind::Ssh, "host");
+        let Page::Term(term) = &mut t.page else { unreachable!() };
+        assert!(!term.private);
+        App::make_private(term);
+        assert!(term.private);
+        // Il passaggio è irreversibile: una seconda volta non cambia nulla.
+        App::make_private(term);
+        assert!(term.private);
+        assert!(!t.restorable());
+        // Un'altra sessione resta normale.
+        let other = tab(2, "prod", Kind::Ssh, "other");
+        assert!(other.restorable());
+    }
+
+    #[test]
+    fn privato_attivo_distinto_dal_default() {
+        let mut tabs = vec![tab(1, "lab", Kind::Local, ""), tab(2, "prod", Kind::Local, "")];
+        let Page::Term(lab) = &mut tabs[0].page else { unreachable!() };
+        App::make_private(lab);
+        assert!(App::private_group(&tabs, "lab"));
+        assert!(!App::private_group(&tabs, "prod"));
+        // La sessione attiva privata si propaga alle nuove schede, quella normale no.
+        assert!(App::opens_private(false, false, Some(0), &tabs, &Profile::of(Kind::Local)));
+        assert!(!App::opens_private(false, false, Some(1), &tabs, &Profile::of(Kind::Local)));
+    }
+
+    #[test]
+    fn privato_default_per_le_nuove_sessioni() {
+        let p = Profile { group: "lab".into(), ..Profile::of(Kind::Local) };
+        let tabs = vec![tab(1, "prod", Kind::Local, "")];
+        assert!(App::opens_private(true, false, None, &tabs, &p));
+        assert!(!App::opens_private(false, false, None, &tabs, &p));
+        // Un gruppo privato vale per le nuove connessioni del gruppo.
+        let mut tabs = vec![tab(1, "lab", Kind::Local, "")];
+        App::privatize(&mut tabs, "lab");
+        assert!(App::opens_private(false, false, None, &tabs, &p));
+        // Riaprire una scheda esistente non la cambia modalità, nemmeno col default.
+        assert!(!App::opens_private(true, true, None, &tabs, &p));
+    }
+
+    #[test]
+    fn privato_l_indicatore_non_promette_troppo() {
+        use super::Privacy;
+        assert_eq!(Privacy::of(false, false), Privacy::Off);
+        // Private le prossime, non quella che si ha davanti.
+        assert_eq!(Privacy::of(false, true), Privacy::Next);
+        assert_eq!(Privacy::of(true, false), Privacy::On);
+        assert_eq!(Privacy::of(true, true), Privacy::On);
+    }
+
+    #[test]
+    fn privato_default_salva_con_le_preferenze() {
+        let mut s = Settings::default();
+        assert!(!s.private_new);
+        s.private_new = true;
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert!(back.private_new);
+        // Le preferenze di prima non hanno il campo.
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(!old.private_new);
     }
 
     #[test]

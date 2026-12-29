@@ -87,7 +87,7 @@ git status
 
 | Do this | What happens |
 |---|---|
-| click, or draw a rectangle from an empty spot | files are picked; Shift extends, Ctrl adds, the checkboxes do it one by one |
+| click, or draw a rectangle from an empty spot | files are picked; Shift extends, Ctrl adds, the checkboxes add and remove one at a time; a click on empty space clears them |
 | double click | a folder opens, a file opens with the program your system gives it, even from a server |
 | drag a name | on a folder, a tab or a piece of the path it moves there, with Ctrl it is copied; between machines you are asked |
 | drag a tab to an edge | the panel splits in two; drag it back onto the other tabs to join them |

@@ -551,6 +551,8 @@ pub struct Settings {
     pub places: Vec<String>,
     /// Ogni connessione comincia con lo schermo pulito.
     pub clear: bool,
+    /// Le nuove sessioni nascono private, anche dopo un riavvio.
+    pub private_new: bool,
 }
 
 impl Default for Settings {
@@ -583,6 +585,7 @@ impl Default for Settings {
             drawer_two: 680.0,
             places: vec![],
             clear: false,
+            private_new: false,
         }
     }
 }

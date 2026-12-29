@@ -60,6 +60,8 @@ struct Metrics {
 #[derive(Default)]
 pub struct View {
     size: (usize, usize),
+    /// L'ultima misura detta alla sessione.
+    told: (usize, usize),
     cells: Vec<Cell>,
     metrics: Metrics,
     wheel: f32,
@@ -409,6 +411,14 @@ impl View {
         self.job.as_ref().map(|j| j.since.elapsed())
     }
 
+    /// Porta la griglia a `rows` righe senza toccare le colonne. A schermo intero no: lì ridisegna il programma.
+    fn follow<T: EventListener>(&mut self, t: &mut Term<T>, rows: usize) {
+        if self.size.0 > 0 && self.size.1 != rows && !t.mode().contains(TermMode::ALT_SCREEN) {
+            fit(t, self.size.0, rows, false);
+            self.size.1 = rows;
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn show(&mut self, ui: &mut Ui, tab: u64, s: &Session, group: &str, set: &Settings, scheme: &Arc<Scheme>, hist: &History, grab: bool) -> Vec<Out> {
         let mut out = vec![];
@@ -442,12 +452,22 @@ impl View {
             self.want = ((cols, rows), now);
         }
         let settled = self.size.0 == 0 || now - self.want.1 >= 0.1;
-        if self.size != (cols, rows) && !settled {
+        let apart = cfg!(windows) && s.profile.kind == crate::model::Kind::Local;
+        if !settled && !self.still && !apart {
+            // L'altezza però segue subito il bordo, o il prompt resterebbe fuori finché non ci si ferma.
+            // La sessione lo saprà una volta sola, alla fine.
+            self.follow(&mut s.screen.lock(), rows);
+        }
+        let late = self.size != (cols, rows) || self.told != (cols, rows);
+        if late && !settled {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
         }
-        if self.size != (cols, rows) && settled && !(self.still && self.size.0 > 0) {
-            self.size = (cols, rows);
-            fit(&mut s.screen.lock(), cols, rows, cfg!(windows) && s.profile.kind == crate::model::Kind::Local);
+        if late && settled && !(self.still && self.size.0 > 0) {
+            if self.size != (cols, rows) {
+                self.size = (cols, rows);
+                fit(&mut s.screen.lock(), cols, rows, apart);
+            }
+            self.told = (cols, rows);
             let ppp = ui.ctx().pixels_per_point();
             s.shared.set_size(WindowSize {
                 num_cols: cols as u16,
@@ -1663,6 +1683,33 @@ mod tests {
         assert!(!j.over(&t));
         j.other.as_mut().unwrap().1 -= Duration::from_secs(2);
         assert!(j.over(&t));
+    }
+
+    /// Tirando il bordo il prompt resta in vista, e tornando su si ritrova tutto com'era.
+    #[test]
+    fn the_height_follows_the_edge_at_once() {
+        use alacritty_terminal::event::VoidListener;
+        let mut t = Term::new(alacritty_terminal::term::Config::default(), &Size { cols: 20, rows: 10 }, VoidListener);
+        let feed = |t: &mut Term<_>, b: &[u8]| alacritty_terminal::vte::ansi::Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(t, b);
+        for i in 0..12 {
+            feed(&mut t, format!("riga {i}\r\n").as_bytes());
+        }
+        feed(&mut t, b"$ ");
+        let mut v = View { size: (20, 10), told: (20, 10), ..Default::default() };
+        let seen = |t: &Term<_>, rows: i32| t.bounds_to_string(Point::new(Line(0), Column(0)), Point::new(Line(rows - 1), Column(19)));
+        let before = seen(&t, 10);
+        for rows in [8, 5, 3] {
+            v.follow(&mut t, rows);
+            assert_eq!((t.screen_lines(), t.grid().cursor.point.line), (rows, Line(rows as i32 - 1)));
+        }
+        // Alla sessione non si è ancora detto nulla.
+        assert_eq!((v.size, v.told), ((20, 3), (20, 10)));
+        v.follow(&mut t, 10);
+        assert_eq!(seen(&t, 10), before);
+        // Un programma a schermo intero aspetta la misura vera.
+        feed(&mut t, b"\x1b[?1049h");
+        v.follow(&mut t, 6);
+        assert_eq!((v.size, t.screen_lines()), ((20, 10), 10));
     }
 
     #[test]

@@ -156,7 +156,9 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           test -x "$sdk/sdkmanager" && test -x "$sdk/apkanalyzer"
           echo "$sdk" >> "$GITHUB_PATH"
-          "$sdk/sdkmanager" "ndk;$NDK_VERSION"
+          "$sdk/sdkmanager" "ndk;$NDK_VERSION" 'build-tools;34.0.0'
+          test -x "$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          echo "$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_PATH"
       - name: APK
         env:
           ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
@@ -172,7 +174,15 @@ jobs:
           trap 'rm -f "$ANDROID_KEYSTORE"' EXIT
           printf %s "$KEYSTORE_B64" | base64 -d > "$ANDROID_KEYSTORE"
           unset KEYSTORE_B64
-          android/build.sh
+          test "$(command -v apksigner)" = "$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          actual=$(keytool -exportcert -storetype PKCS12 -keystore "$ANDROID_KEYSTORE" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | sha256sum | cut -d' ' -f1)
+          test "$actual" = "$ANDROID_CERT_SHA256"
+          if ! android/build.sh; then
+            apk=android/app/build/outputs/apk/release/app-release.apk
+            if test -f "$apk"; then apksigner verify --verbose --print-certs "$apk"; fi
+            exit 1
+          fi
+          apksigner verify --verbose --print-certs dist/*.apk
       - name: Check APK version independently of the file name
         run: |
           apk=dist/DuckTerm-${{ needs.version.outputs.version }}-android.apk

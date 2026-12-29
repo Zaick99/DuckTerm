@@ -163,7 +163,8 @@ fn first_row_shells() {
     ] {
         let mut p = Profile::of(Kind::Local);
         p.command = command.into();
-        p.env = format!("ENV=\nPS1={prompt}");
+        // Apple Bash prints a zsh migration notice before PS1. Keep this fixture about blank lines.
+        p.env = format!("ENV=\nBASH_SILENCE_DEPRECATION_WARNING=1\nPS1={prompt}");
         let s = open(p, vec![]);
         until(&s, yes, |s| screen(s).contains("Duck#"));
         assert!(screen(&s).starts_with("Duck#"), "{command}: prompt sotto la prima riga");

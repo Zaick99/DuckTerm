@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        os: [ubuntu-22.04, windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -100,7 +100,7 @@ jobs:
   macos:
     needs: version
     if: needs.version.outputs.fresh == '1' && !inputs.candidate && !inputs.signature
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     env:
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
@@ -186,7 +186,7 @@ jobs:
   ios:
     needs: version
     if: needs.version.outputs.fresh == '1' && !inputs.candidate && !inputs.signature
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal && rustup target add aarch64-apple-ios

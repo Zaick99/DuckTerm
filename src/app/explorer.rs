@@ -11,6 +11,7 @@ use eframe::egui::{
 };
 
 use super::files::{HERE, Perch, Spots, sign};
+use super::pics::{self, Sheet};
 use crate::clock;
 use crate::duck::{self, Palette};
 use crate::files::here::native;
@@ -25,11 +26,18 @@ use crate::tf;
 #[path = "explorer_selection_test.rs"]
 mod selection_tests;
 
-const ROW: f32 = if duck::PHONE { 36.0 } else { 24.0 };
-const TABS: f32 = 28.0;
-const FOOT: f32 = 28.0;
+const ROW: f32 = if duck::PHONE { 36.0 } else { 27.0 };
+const TABS: f32 = 36.0;
+const FOOT: f32 = 44.0;
+/// I tasti della barra e i campi, alti uguale.
+const KEY: f32 = 28.0;
+/// Quanto il contenuto sta staccato dai bordi del pannello.
+const EDGE: f32 = 10.0;
 /// Quanto è grande una casella nella vista a icone; in larghezza si allarga a riempire la fila.
-const TILE: Vec2 = vec2(82.0, 88.0);
+const TILE: Vec2 = vec2(76.0, 98.0);
+/// Quante icone stanno in una fila anche nel pannello stretto, finché ognuna è larga almeno `SLIM`.
+const FEW: f32 = 4.0;
+const SLIM: f32 = 58.0;
 
 /// Come si dispongono i nomi: uno per riga, o affiancati.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,8 +51,12 @@ impl Lay {
         if !tiles {
             return Lay { cols: 1, size: vec2(room, ROW) };
         }
-        let cols = (room / TILE.x).floor().max(1.0);
+        let cols = (room / TILE.x).floor().max((room / SLIM).floor().min(FEW)).max(1.0);
         Lay { cols: cols as usize, size: vec2((room / cols).floor(), TILE.y) }
+    }
+    /// Ciò che si vede di una casella: largo uguale per tutte, in mezzo al suo posto.
+    fn face(cell: Rect) -> Rect {
+        Rect::from_center_size(cell.center(), vec2((cell.width() - 4.0).min(TILE.x - 2.0), cell.height() - 8.0))
     }
     fn lines(self, n: usize) -> usize {
         n.div_ceil(self.cols)
@@ -567,11 +579,10 @@ impl Drawer {
     /// Le schede di un pannello. Ognuna si trascina, e riceve ciò che le si lascia sopra.
     #[allow(clippy::too_many_arguments)]
     fn tab_row(&mut self, ui: &mut Ui, p: &Palette, n: usize, row: Rect, host: u64, hosts: &[Host], spots: &mut Spots, steps: &mut Vec<Step>) -> Option<usize> {
-        ui.painter().hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0_f32, p.separator));
         let last = n + 1 == self.sides.len();
-        let mut right = row.right() - 4.0;
+        let mut right = row.right() - EDGE + 4.0;
         let mut spot = |ui: &mut Ui, glyph: char, name: &str, lit: bool| {
-            let r = Rect::from_min_size(pos2(right - 24.0, row.top() + 3.0), vec2(24.0, 22.0));
+            let r = Rect::from_min_size(pos2(right - 24.0, row.center().y - 11.0), vec2(24.0, 22.0));
             right -= 24.0;
             let mut ui = ui.new_child(UiBuilder::new().id_salt((name, n)).max_rect(r));
             let resp = sign(&mut ui, p, glyph, name);
@@ -593,26 +604,22 @@ impl Drawer {
         }
 
         let s = &mut self.sides[n];
-        let room = (right - 26.0 - (row.left() + 6.0)).max(0.0);
+        let room = (right - 26.0 - (row.left() + EDGE)).max(0.0);
         let names: Vec<String> = s.tabs.iter().map(|f| if f.was.is_empty() { "…".into() } else { folder_name(&f.was) + if f.tree.is_some() { " […]" } else { "" } }).collect();
         let most = (room / s.tabs.len() as f32).clamp(34.0, 160.0);
-        let mut x = row.left() + 6.0;
+        let mut x = row.left() + EDGE;
         let (mut close, mut go, mut carry) = (None, None, None);
         for (i, name) in names.iter().enumerate() {
-            let g = duck::line(ui, name, 12.0, if i == s.on { p.label } else { p.label_2 }, most - 46.0);
-            let r = Rect::from_min_size(pos2(x, row.top()), vec2((g.size().x + 46.0).min(most), TABS));
+            let g = duck::line(ui, name, 12.0, if i != s.on { p.label_2 } else if n == self.at { p.accent_text } else { p.label }, most - 50.0);
+            let r = Rect::from_min_size(pos2(x, row.top()), vec2((g.size().x + 50.0).min(most), TABS));
             x = r.right();
             let f = &s.tabs[i];
             let resp = ui.interact(r, Id::unique(("scheda di cartella", f.id)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, i == s.on, name));
-            if resp.hovered() && i != s.on {
-                ui.painter().rect_filled(r.shrink2(vec2(1.0, 3.0)), duck::CONTROL, p.bg_hover);
-            }
-            if i == s.on {
-                ui.painter().hline(r.x_range(), r.bottom() - 1.0, Stroke::new(2.0_f32, if n == self.at { p.accent } else { p.border }));
-            }
-            ui.painter().text(r.left_center() + vec2(14.0, 0.0), Align2::CENTER_CENTER, '\u{f07b}', FontId::proportional(11.0), p.accent);
-            ui.painter().galley(pos2(r.left() + 25.0, r.center().y - g.size().y * 0.5), g, p.label);
+            // Come le schede in alto; nel pannello che non si sta usando resta grigia.
+            duck::lit(ui, p, r.shrink2(vec2(1.0, 4.0)), if n == self.at { p.accent } else { p.label_3 }, i == s.on, resp.hovered());
+            pics::sheet(ui, Sheet::Folder, Rect::from_center_size(r.left_center() + vec2(16.0, 0.0), Vec2::splat(17.0)), egui::Color32::WHITE);
+            ui.painter().galley(pos2(r.left() + 29.0, r.center().y - g.size().y * 0.5), g, p.label);
             if f.was.starts_with('/') && hosts.iter().any(|h| h.id == f.on) {
                 spots.push(Perch { on: f.on, rect: r, path: f.was.clone() });
             }
@@ -648,7 +655,7 @@ impl Drawer {
             resp.on_hover_text(if on == HERE || hosts.len() > 1 { hosts.iter().find(|h| h.id == on).map_or_else(|| was.clone(), |h| format!("{} · {was}", h.name)) } else { was });
         }
         // Dietro al `+`: la stessa cartella, o un'altra macchina.
-        let r = Rect::from_min_size(pos2(x + 2.0, row.top() + 3.0), vec2(24.0, 22.0));
+        let r = Rect::from_min_size(pos2(x + 2.0, row.center().y - 11.0), vec2(24.0, 22.0));
         let mut plus = ui.new_child(UiBuilder::new().id_salt(("altra scheda", n)).max_rect(r));
         let resp = sign(&mut plus, p, '\u{f067}', tr("Un'altra cartella"));
         let now = &s.tabs[s.on];
@@ -907,10 +914,10 @@ impl Folder {
     }
 
     fn show(&mut self, ui: &mut Ui, p: &Palette, d: &mut Desk, area: Rect) {
-        let mut ui = ui.new_child(UiBuilder::new().id_salt(("cartella", self.id)).max_rect(area.shrink2(vec2(6.0, 4.0))));
+        let mut ui = ui.new_child(UiBuilder::new().id_salt(("cartella", self.id)).max_rect(area.shrink2(vec2(EDGE, 4.0))));
         ui.set_clip_rect(area.intersect(ui.clip_rect()));
         let ui = &mut ui;
-        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.spacing_mut().item_spacing.y = 8.0;
         let hosts = d.hosts;
         let Some(host) = hosts.iter().find(|h| h.id == self.on) else {
             duck::caption(ui, p, tr("Questa macchina non è collegata, o non è nello stesso gruppo."));
@@ -978,7 +985,7 @@ impl Folder {
         self.bar(ui, p, d, host, &b, &path);
         if busy || digging {
             // Una riga sottile che scorre: la cartella di prima resta leggibile.
-            let line = Rect::from_min_size(ui.cursor().min - vec2(0.0, 3.0), vec2(ui.available_width(), 1.5));
+            let line = Rect::from_min_size(ui.cursor().min - vec2(0.0, 5.0), vec2(ui.available_width(), 1.5));
             let at = (ui.input(|i| i.time) * 0.9).fract() as f32;
             let w = line.width() * 0.3;
             let x = line.left() - w + (line.width() + w) * at;
@@ -991,14 +998,18 @@ impl Folder {
         self.new_folder(ui, d, &b, &path);
 
         let foot = self.foot_height(ui, d, area);
-        let mut body = Rect::from_min_max(pos2(area.left(), ui.cursor().top()), pos2(area.right(), area.bottom() - foot));
+        let mut body = Rect::from_min_max(pos2(area.left() + EDGE, ui.cursor().top()), pos2(area.right() - EDGE, area.bottom() - foot));
         let open = ui.ctx().animate_bool_with_time_and_easing(Id::unique(("guarda dentro", self.id)), self.look, 0.2, motion::out);
         if open > 0.0 {
             let side = body.width() >= 520.0;
             let r = if side { body.with_min_x((body.right() - body.width() * 0.45 * open).round()) } else { body.with_min_y((body.bottom() - body.height() * 0.5 * open).round()) };
-            body = if side { body.with_max_x(r.left()) } else { body.with_max_y(r.top()) };
-            self.inside(ui, p, &b, &list, r, side);
+            let gap = 8.0 * open;
+            body = if side { body.with_max_x(r.left() - gap) } else { body.with_max_y(r.top() - gap) };
+            sheet_card(ui, p, r);
+            self.inside(ui, p, &b, &list, r);
         }
+        sheet_card(ui, p, body);
+        let body = body.shrink(4.0);
         self.keyboard(ui, d, &b, host, &list, &shown, body, ready);
         if let Some(b) = &mut self.batch {
             b.make();
@@ -1013,46 +1024,46 @@ impl Folder {
 
     // ---- in cima ----
 
+    /// Come si vede la cartella, i preferiti e il resto.
+    fn tools(&mut self, ui: &mut Ui, p: &Palette, d: &mut Desk, host: &Host, b: &Browser, path: &str) {
+        if view_button(ui, p, *d.tiles).clicked() {
+            *d.tiles = !*d.tiles;
+            self.reveal = self.cursor.is_some();
+        }
+        let loved = host.places.iter().any(|x| x == path);
+        let star = tool(ui, p, '\u{f005}', tr("Preferiti e recenti"), loved);
+        self.places(&star, d, host, path, loved);
+        let more = tool(ui, p, '\u{f142}', tr("Altro"), false);
+        egui::Popup::menu(&more).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            duck::menu(ui, |ui| self.folder_menu(ui, d, b, path));
+        });
+    }
+
     fn bar(&mut self, ui: &mut Ui, p: &Palette, d: &mut Desk, host: &Host, b: &Browser, path: &str) {
         let here = host.here();
         // Su Windows il percorso si mostra e si scrive com'è là.
         let text = if here && cfg!(windows) && path != "/" { native(path).display().to_string() } else { path.to_string() };
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), KEY), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
             let wide = ui.available_width() > 250.0;
             ui.add_enabled_ui(!self.back.is_empty(), |ui| {
-                if sign(ui, p, '\u{f060}', tr("Indietro")).clicked() {
+                if tool(ui, p, '\u{f060}', tr("Indietro"), false).clicked() {
                     self.step(false);
                 }
             });
             if wide {
                 ui.add_enabled_ui(!self.ahead.is_empty(), |ui| {
-                    if sign(ui, p, '\u{f061}', tr("Avanti")).clicked() {
+                    if tool(ui, p, '\u{f061}', tr("Avanti"), false).clicked() {
                         self.step(true);
                     }
                 });
             }
-            if sign(ui, p, '\u{f062}', tr("Cartella superiore")).clicked() {
+            if tool(ui, p, '\u{f062}', tr("Cartella superiore"), false).clicked() {
                 self.up();
             }
-            let room = (ui.available_width() - 3.0 * 24.0 - 4.0).max(20.0);
-            ui.add_space(2.0);
+            let room = (ui.available_width() - 3.0 * (KEY + 3.0)).max(20.0);
             self.trail(ui, p, d, host, b, path, &text, room);
-            ui.add_space(2.0);
-            if view_button(ui, p, *d.tiles).clicked() {
-                *d.tiles = !*d.tiles;
-                self.reveal = self.cursor.is_some();
-            }
-            let loved = host.places.iter().any(|x| x == path);
-            let star = sign(ui, p, '\u{f005}', tr("Preferiti e recenti"));
-            if loved {
-                ui.painter().text(star.rect.center(), Align2::CENTER_CENTER, '\u{f005}', FontId::proportional(12.0), p.accent);
-            }
-            self.places(&star, d, host, path, loved);
-            let more = sign(ui, p, '\u{f142}', tr("Altro"));
-            egui::Popup::menu(&more).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-                duck::menu(ui, |ui| self.folder_menu(ui, d, b, path));
-            });
+            self.tools(ui, p, d, host, b, path);
         });
     }
 
@@ -1062,7 +1073,7 @@ impl Folder {
         let hint = tr("Vuoto e Invio: la cartella in cui sta la shell");
         if self.typing {
             *d.keys = true;
-            let r = ui.add_sized([room, 22.0], TextEdit::singleline(&mut self.typed).font(FontId::proportional(12.0)).frame(egui::Frame::NONE.fill(p.bg_hover).corner_radius(duck::CONTROL).inner_margin(egui::Margin::symmetric(6, 0))).align(Align2::LEFT_CENTER));
+            let r = ui.add_sized([room, KEY], TextEdit::singleline(&mut self.typed).font(FontId::proportional(12.0)).frame(egui::Frame::NONE.fill(p.bg_field).stroke(Stroke::new(1.0_f32, p.accent)).corner_radius(duck::FIELD).inner_margin(egui::Margin::symmetric(8, 0))).align(Align2::LEFT_CENTER));
             if r.lost_focus() {
                 if ui.input(|i| i.key_pressed(Key::Enter)) {
                     self.stepping = false;
@@ -1078,9 +1089,9 @@ impl Folder {
             r.on_hover_text(hint);
             return;
         }
-        let (r, resp) = ui.allocate_exact_size(vec2(room, 22.0), Sense::click());
+        let (r, resp) = ui.allocate_exact_size(vec2(room, KEY), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, path));
-        ui.painter().rect_stroke(r, duck::CONTROL, Stroke::new(1.0_f32, p.separator), StrokeKind::Inside);
+        ui.painter().rect(r, duck::FIELD, p.bg_field, Stroke::new(1.0_f32, p.border), StrokeKind::Inside);
         let resp = resp.on_hover_text(format!("{text}\n{hint}")).on_hover_cursor(CursorIcon::Text);
         let paint = ui.painter().with_clip_rect(r);
         let mut parts: Vec<(String, String, egui::Color32)> = crumbs(path).into_iter().map(|(n, t)| (n, t, p.label_2)).collect();
@@ -1090,7 +1101,7 @@ impl Folder {
             l.2 = p.label;
         }
         let sep = paint.layout_no_wrap("›".into(), FontId::proportional(12.0), p.label_3);
-        let wide = |n: usize| if n == 0 { 6.0 } else { sep.size().x + 8.0 };
+        let wide = |n: usize| if n == 0 { 9.0 } else { sep.size().x + 8.0 };
         let mut g: Vec<_> = parts.iter().map(|x| paint.layout_no_wrap(x.0.clone(), FontId::proportional(12.0), x.2)).collect();
         // Di un percorso lungo conta la fine: si toglie dall'inizio, ma il nome della macchina resta.
         let mut from = 1;
@@ -1119,7 +1130,7 @@ impl Folder {
             x = q.right();
             let hot = ui.interact(q.expand2(vec2(3.0, 0.0)).intersect(r), Id::unique(("pezzo di percorso", self.id, i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
             if hot.hovered() {
-                paint.rect_filled(q.expand2(vec2(3.0, -2.0)), 3, p.bg_hover);
+                paint.rect_filled(q.expand2(vec2(3.0, -4.0)), 3, p.bg_hover);
             }
             paint.galley(pos2(q.left(), r.center().y - g.size().y * 0.5), g, p.label);
             d.spots.push(Perch { on: self.on, rect: q, path: parts[i].1.clone() });
@@ -1487,7 +1498,7 @@ impl Folder {
                 let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width() - 6.0, lay.size.y), Sense::hover());
                 for n in line * lay.cols..((line + 1) * lay.cols).min(shown.len()) {
                     let e = &list[shown[n]];
-                    let r = if tiles { Rect::from_min_size(whole.min + vec2(lay.at(n).left(), 0.0), lay.size).shrink(2.0) } else { whole };
+                    let r = if tiles { Lay::face(Rect::from_min_size(whole.min + vec2(lay.at(n).left(), 0.0), lay.size)) } else { whole };
                     let resp = ui.interact(r, ui.scope_id().with(("nome", self.id, &e.name)), Sense::click_and_drag());
                     self.row(ui, p, d, b, host, list, shown, e, r, resp, Look { cols, clip, now, words: &words, some, origin, loose, body, tiles });
                 }
@@ -1576,10 +1587,12 @@ impl Folder {
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, &e.name));
         let focus = ui.memory(|m| m.has_focus(list_id(self.id)));
         if on || (resp.hovered() && !off && self.band.is_none()) {
-            ui.painter().rect_filled(r, duck::CONTROL, if on { p.accent_soft } else { p.bg_hover });
+            // Fra le icone ciò che è scelto è un riquadro pieno.
+            let (back, round) = if l.tiles { (picked(p), duck::PANEL) } else { (p.accent_soft, duck::CONTROL) };
+            ui.painter().rect_filled(r, round, if on { back } else { p.bg_hover });
         }
         if focus && self.cursor.as_deref() == Some(&e.name) {
-            ui.painter().rect_stroke(r, duck::CONTROL, Stroke::new(1.0_f32, p.accent.gamma_multiply(0.6)), StrokeKind::Inside);
+            ui.painter().rect_stroke(r, if l.tiles { duck::PANEL } else { duck::CONTROL }, Stroke::new(1.0_f32, p.accent.gamma_multiply(0.6)), StrokeKind::Inside);
         }
         let name = leaf(&e.name);
         let dim = if off { p.label_3 } else if name.starts_with('.') { p.label_2 } else { p.label };
@@ -1599,8 +1612,7 @@ impl Folder {
                     ui.painter().rect_stroke(boxed, 3, Stroke::new(1.0_f32, p.border), StrokeKind::Inside);
                 }
             }
-            let (glyph, c) = icon(e, p);
-            ui.painter().text(r.left_center() + vec2(33.0, 0.0), Align2::CENTER_CENTER, glyph, FontId::proportional(12.0), if off { p.label_3 } else { c });
+            figure(ui, e, r.left_center() + vec2(33.0, 0.0), 19.0, off || name.starts_with('.'));
             let (a, z, k, end) = l.cols;
             let side = |x: f32, t: String| ui.painter().text(pos2(x, r.center().y), Align2::RIGHT_CENTER, t, FontId::proportional(11.0), p.label_3);
             let start = r.left() + 46.0;
@@ -1701,52 +1713,55 @@ impl Folder {
         duck::context(&resp, |ui| self.entry_menu(ui, d, b, host, list, shown, e, &full));
     }
 
-    /// Un nome nella vista a icone: la figura, sotto il nome su due righe al più, poi la data in piccolo; il peso è in alto a destra.
+    /// Un nome nella vista a icone: la figura, sotto il nome su una riga e il peso. Ogni cosa sta sempre alla
+    /// stessa altezza; il nome intero e la data si leggono fermandosi sopra.
     /// Torna da dove lo si può prendere, o niente se lo si sta rinominando.
     #[allow(clippy::too_many_arguments)]
     fn tile(&mut self, ui: &mut Ui, p: &Palette, d: &mut Desk, b: &Browser, e: &Entry, r: Rect, resp: egui::Response, l: &Look, dim: egui::Color32, off: bool, batch: Option<usize>) -> Option<(egui::Response, Rect)> {
         let k = if off { 0.0 } else { duck::hover(ui, &resp) };
-        let c = pos2(r.center().x, r.top() + 22.0);
-        figure(ui, p, e, c, k, off || leaf(&e.name).starts_with('.'));
-        let top = r.top() + 36.0;
+        let c = pos2(r.center().x, r.top() + 27.0);
+        figure(ui, e, c, 42.0 + 2.0 * k, off || leaf(&e.name).starts_with('.'));
+        let top = r.top() + 53.0;
         if self.edit.as_ref().is_some_and(|x| x.old.as_ref() == Some(&e.name)) {
-            self.edit_name(ui, d, b, e, Rect::from_min_size(pos2(r.left() + 3.0, top), vec2(r.width() - 6.0, 22.0)));
+            self.edit_name(ui, d, b, e, Rect::from_min_size(pos2(r.left() + 3.0, top - 3.0), vec2(r.width() - 6.0, 22.0)));
             return None;
         }
+        let on = self.pick.contains(&e.name);
         let new = batch.and_then(|n| self.batch.as_ref()?.new.get(n));
         let name = leaf(&e.name);
         let label = new.map_or_else(|| if e.link { format!("{name} ↗") } else { name.to_string() }, |n| n.0.clone());
+        let bright = egui::Color32::WHITE;
         let tone = match new {
             Some((_, true)) => p.red,
+            _ if on => bright,
             Some((n, _)) if *n != e.name => p.accent_text,
             _ => dim,
         };
-        let mut job = lit(p, &label, "", l.words, tone);
-        job.halign = egui::Align::Center;
-        job.wrap = egui::text::TextWrapping { max_width: r.width() - 6.0, max_rows: 2, break_anywhere: true, ..Default::default() };
+        let mut job = lit(p, &label, "", if on { &[] } else { l.words }, tone);
+        for s in &mut job.sections {
+            s.format.font_id.size = 11.5;
+        }
+        job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 6.0);
         let g = ui.painter().layout_job(job);
-        let y = top + g.size().y + 2.0;
-        let grip = Rect::from_min_max(pos2(c.x - (g.size().x / 2.0).max(26.0) - 3.0, r.top()), pos2(c.x + (g.size().x / 2.0).max(26.0) + 3.0, r.bottom()));
-        let resp = if g.elided { resp.on_hover_text(&e.name) } else { resp };
-        ui.painter().galley(pos2(c.x, top), g, tone);
+        let half = (g.size().x / 2.0).max(21.0) + 3.0;
+        ui.painter().galley(pos2(c.x - g.size().x / 2.0, top), g, tone);
         let weight = if e.dir {
-            self.heavy.get_mut(&e.name).map(|w| {
-                w.read();
-                w.say()
-            })
+            self.heavy.get_mut(&e.name).map_or_else(
+                || "--".into(),
+                |w| {
+                    w.read();
+                    w.say()
+                },
+            )
         } else {
-            Some(files::size(e.size))
+            files::size(e.size)
         };
-        if let Some(t) = weight {
-            // Nell'angolo accanto alla figura, che per questo sta un poco più in basso.
-            let g = duck::line(ui, &t, 9.0, p.label_2, r.width() - 6.0);
-            ui.painter().galley(pos2((c.x + 13.0).min(r.right() - 2.0 - g.size().x), r.top() + 3.0), g, p.label_2);
-        }
-        if let Some(t) = e.mtime.map(|t| clock::ago(t.into(), l.now)) {
-            let g = duck::line(ui, &t, 9.5, p.label_3, r.width() - 4.0);
-            ui.painter().galley(pos2(c.x - g.size().x / 2.0, y), g, p.label_3);
-        }
-        Some((resp, grip))
+        let soft = if on { bright } else { p.label_3 };
+        let g = duck::line(ui, &weight, 10.0, soft, r.width() - 6.0);
+        ui.painter().galley(pos2(c.x - g.size().x / 2.0, top + 16.0), g, soft);
+        let grip = Rect::from_min_max(pos2(c.x - half, r.top()), pos2(c.x + half, r.bottom()));
+        let when = e.mtime.map(|t| format!("\n{}", clock::ago(t.into(), l.now))).unwrap_or_default();
+        Some((resp.on_hover_text(format!("{}{when}", e.name)), grip))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1861,14 +1876,14 @@ impl Folder {
             self.regret(ui, p, b, up);
             r = down;
         }
-        ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0_f32, p.separator));
         if self.batch.is_some() {
-            return self.batch_bar(ui, d, p, b, r);
+            return self.batch_bar(ui, d, p, b, r.shrink2(vec2(EDGE - 6.0, 0.0)));
         }
         if d.moving.is_some() || r.height() > FOOT + 0.5 {
-            return self.put_bar(ui, p, d, b, r);
+            return self.put_bar(ui, p, d, b, r.shrink2(vec2(EDGE - 6.0, 0.0)));
         }
-        let mut ui = ui.new_child(UiBuilder::new().id_salt("fondo").max_rect(r.shrink2(vec2(6.0, 3.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        let r = r.shrink2(vec2(EDGE, 8.0));
+        let mut ui = ui.new_child(UiBuilder::new().id_salt("fondo").max_rect(r).layout(egui::Layout::left_to_right(egui::Align::Center)));
         let ui = &mut ui;
         ui.spacing_mut().item_spacing.x = 4.0;
         // A destra, quanti sono; con qualcosa di scelto, quanti e quanto pesano.
@@ -1882,13 +1897,16 @@ impl Folder {
             (if sum > 0 { format!("{n} · {}", files::size(sum)) } else { n }, p.accent_text)
         };
         let g = ui.painter().layout_no_wrap(say, FontId::proportional(11.0), tone);
-        let room = (r.width() - 12.0 - g.size().x - 10.0).max(60.0);
-        ui.painter().galley(pos2(r.right() - 8.0 - g.size().x, r.center().y - g.size().y * 0.5), g, tone);
+        let room = (r.width() - g.size().x - 14.0).clamp(70.0, 280.0);
+        ui.painter().galley(pos2(r.right() - 2.0 - g.size().x, r.center().y - g.size().y * 0.5), g, tone);
 
         let id = Id::unique(("filtro dei file", self.id));
-        let (g, _) = ui.allocate_exact_size(vec2(16.0, 22.0), Sense::hover());
+        let whole = Rect::from_min_size(r.min, vec2(room, r.height()));
+        let busy = ui.memory(|m| m.has_focus(id));
+        ui.painter().rect(whole, duck::FIELD, p.bg_field, Stroke::new(1.0_f32, if busy { p.accent } else { p.border }), StrokeKind::Inside);
+        let (g, _) = ui.allocate_exact_size(vec2(24.0, 22.0), Sense::hover());
         ui.painter().text(g.center(), Align2::CENTER_CENTER, '\u{f0b0}', FontId::proportional(10.0), if self.filter.is_empty() { p.label_3 } else { p.accent });
-        let q = ui.add_sized([(room - 48.0).min(220.0), 22.0], TextEdit::singleline(&mut self.filter).id(id).hint_text(tr("Filtra…")).font(FontId::proportional(12.0)).frame(egui::Frame::NONE).align(Align2::LEFT_CENTER));
+        let q = ui.add_sized([room - 62.0, 22.0], TextEdit::singleline(&mut self.filter).id(id).hint_text(tr("Filtra…")).font(FontId::proportional(12.0)).frame(egui::Frame::NONE).align(Align2::LEFT_CENTER));
         if q.has_focus() {
             *d.keys = true;
         }
@@ -2032,10 +2050,8 @@ impl Folder {
 
     // ---- guardare dentro ----
 
-    fn inside(&mut self, ui: &mut Ui, p: &Palette, b: &Browser, list: &[Entry], r: Rect, side: bool) {
-        let line = Stroke::new(1.0_f32, p.separator);
-        if side { ui.painter().vline(r.left(), r.y_range(), line) } else { ui.painter().hline(r.x_range(), r.top(), line) };
-        let inner = r.shrink2(vec2(8.0, 6.0));
+    fn inside(&mut self, ui: &mut Ui, p: &Palette, b: &Browser, list: &[Entry], r: Rect) {
+        let inner = r.shrink2(vec2(12.0, 9.0));
         if inner.width() < 40.0 || inner.height() < 40.0 {
             return;
         }
@@ -2105,8 +2121,7 @@ impl Folder {
                     ScrollArea::vertical().id_salt("dentro la cartella").auto_shrink(false).show_rows(&mut ui, 20.0, shown.len(), |ui, range| {
                         for i in &shown[range] {
                             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width() - 8.0, 20.0), Sense::hover());
-                            let (glyph, c) = icon(&l[*i], p);
-                            ui.painter().text(r.left_center() + vec2(8.0, 0.0), Align2::CENTER_CENTER, glyph, FontId::proportional(11.0), c);
+                            figure(ui, &l[*i], r.left_center() + vec2(8.0, 0.0), 16.0, false);
                             let g = duck::line(ui, &l[*i].name, 12.0, p.label_2, r.width() - 22.0);
                             ui.painter().galley(pos2(r.left() + 20.0, r.center().y - g.size().y * 0.5), g, p.label_2);
                         }
@@ -2175,13 +2190,12 @@ fn touched(lay: Lay, n: usize, a: Pos2, z: Pos2) -> impl Iterator<Item = usize> 
 /// Il tasto che cambia vista: quattro caselle che diventano tre righe, e viceversa.
 fn view_button(ui: &mut Ui, p: &Palette, tiles: bool) -> egui::Response {
     let name = if tiles { tr("Vedi come elenco") } else { tr("Vedi con icone grandi") };
-    let (r, resp) = ui.allocate_exact_size(vec2(24.0, 22.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(KEY), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-    let hot = duck::hover(ui, &resp);
-    ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover.gamma_multiply(hot));
+    let hot = tool_ground(ui, p, r, &resp);
     // Mostra la vista in cui si passa.
     let k = ui.ctx().animate_bool_with_time_and_easing(resp.id.with("vista"), !tiles, 0.22, motion::out);
-    let c = p.label_2.lerp_to_gamma(p.label, hot);
+    let c = p.label_2.lerp_to_gamma(p.accent, hot);
     for (x, y) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
         // Da casella a mezza riga: si appiattisce e si allunga verso il centro.
         let size = vec2(5.0 + 1.6 * (1.0 - k), 5.0 * k + 1.6 * (1.0 - k));
@@ -2193,26 +2207,39 @@ fn view_button(ui: &mut Ui, p: &Palette, tiles: bool) -> egui::Response {
     resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(name)
 }
 
-/// La figura grande di una cartella, che sotto il mouse (`k`) si socchiude, o di un file il segno del suo tipo.
-fn figure(ui: &Ui, p: &Palette, e: &Entry, c: Pos2, k: f32, dim: bool) {
-    let g = ui.painter();
-    let fade = |x: egui::Color32| if dim { x.gamma_multiply(0.4) } else { x };
-    let s = 0.5 * (1.0 + 0.08 * k);
-    let v = |x: f32, y: f32| c + vec2(x, y) * s;
-    if e.dir {
-        let (back, front) = (p.accent.lerp_to_gamma(egui::Color32::BLACK, 0.28), p.accent);
-        g.add(egui::Shape::convex_polygon(vec![v(-24.0, -17.0), v(-8.0, -17.0), v(-3.0, -11.5), v(-24.0, -11.5)], fade(back), Stroke::NONE));
-        g.rect_filled(Rect::from_two_pos(v(-24.0, -12.5), v(24.0, 17.0)), 2, fade(back));
-        // Il foglio che spunta aprendola.
-        g.rect_filled(Rect::from_two_pos(v(-19.0, -9.5 - 4.0 * k), v(19.0, 10.0)), 1, fade(egui::Color32::from_gray(0xF2)));
-        let (lean, top) = (5.0 * k, -7.0 + 4.0 * k);
-        g.add(egui::Shape::convex_polygon(vec![v(-24.0 - lean * 0.2, top), v(24.0 + lean, top), v(24.0, 18.0), v(-24.0, 18.0)], fade(front), Stroke::NONE));
-        g.line_segment([v(-23.0, top + 1.0), v(23.0 + lean * 0.8, top + 1.0)], Stroke::new(1.0_f32, fade(egui::Color32::from_white_alpha(0x50))));
-        return;
-    }
-    // Così piccolo un foglio disegnato non direbbe che file è: lo dice il segno del suo tipo.
-    let (glyph, tone) = icon(e, p);
-    g.text(c, Align2::CENTER_CENTER, glyph, duck::glyph(21.0 * (1.0 + 0.08 * k)), fade(tone.lerp_to_gamma(p.label_2, 0.5 + 0.5 * k)));
+/// La figura di un file o di una cartella, larga `size`; ciò che è nascosto o fuori gioco sbiadisce.
+fn figure(ui: &Ui, e: &Entry, c: Pos2, size: f32, dim: bool) {
+    let tint = if dim { egui::Color32::WHITE.gamma_multiply(0.45) } else { egui::Color32::WHITE };
+    pics::sheet(ui, kind(e), Rect::from_center_size(c, Vec2::splat(size)), tint);
+}
+
+/// Il fondo di ciò che è scelto fra le icone: il colore principale, scurito finché il bianco ci si legge.
+fn picked(p: &Palette) -> egui::Color32 {
+    let c = p.accent;
+    let light = 0.299 * f32::from(c.r()) + 0.587 * f32::from(c.g()) + 0.114 * f32::from(c.b());
+    c.lerp_to_gamma(egui::Color32::BLACK, (1.0 - 92.0 / light.max(92.0)).clamp(0.0, 0.6))
+}
+
+/// Un riquadro come quelli delle impostazioni.
+fn sheet_card(ui: &Ui, p: &Palette, r: Rect) {
+    ui.painter().rect(r, duck::CARD, p.bg_field_alt.gamma_multiply(duck::cover()), Stroke::new(1.0_f32, p.separator), StrokeKind::Inside);
+}
+
+/// Il fondo di un tasto della barra. Torna quanto è sotto il mouse.
+fn tool_ground(ui: &Ui, p: &Palette, r: Rect, resp: &egui::Response) -> f32 {
+    let k = duck::hover(ui, resp);
+    ui.painter().rect(r, duck::FIELD, p.bg_field_alt.lerp_to_gamma(p.over, k), Stroke::new(1.0_f32, p.border.lerp_to_gamma(p.accent, k)), StrokeKind::Inside);
+    k
+}
+
+/// Un tasto di sola icona; `on` se ciò che dice vale già.
+fn tool(ui: &mut Ui, p: &Palette, glyph: char, name: &str, on: bool) -> egui::Response {
+    let enabled = ui.is_enabled();
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(KEY), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+    let k = tool_ground(ui, p, r, &resp);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(12.0), if on { p.accent } else { p.label_2.lerp_to_gamma(p.accent, k) });
+    resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(name)
 }
 
 fn loose_box(d: &Desk, batch: bool) -> bool {
@@ -2231,22 +2258,30 @@ fn chips(ui: &mut Ui, text: &mut String, field: Id) {
     }
 }
 
-fn icon(e: &Entry, p: &Palette) -> (char, egui::Color32) {
+/// Che figura ha, da com'è chiamato.
+fn kind(e: &Entry) -> Sheet {
     if e.dir {
-        return ('\u{f07b}', p.accent);
+        return Sheet::Folder;
     }
     let ext = e.name.rsplit('.').next().filter(|x| x.len() < e.name.len()).unwrap_or_default().to_lowercase();
-    let g = match ext.as_str() {
-        _ if peek::is_image(&e.name) => '\u{f1c5}',
-        "zip" | "gz" | "tgz" | "xz" | "bz2" | "7z" | "rar" | "tar" | "zst" => '\u{f1c6}',
-        "conf" | "cfg" | "ini" | "toml" | "yml" | "yaml" | "json" | "xml" | "html" | "css" | "js" | "ts" | "rs" | "py" | "sh" | "ps1" | "c" | "h" | "cpp" | "go" | "java" | "php" | "sql" | "service" => '\u{f1c9}',
-        "txt" | "md" | "log" | "csv" => '\u{f15c}',
-        "pdf" => '\u{f1c1}',
-        "mp3" | "wav" | "flac" | "ogg" => '\u{f1c7}',
-        "mp4" | "mkv" | "avi" | "mov" | "webm" => '\u{f1c8}',
-        _ => '\u{f15b}',
-    };
-    (g, p.label_3)
+    match ext.as_str() {
+        _ if peek::is_image(&e.name) => Sheet::Image,
+        "svg" | "ico" | "heic" | "avif" | "tif" | "tiff" | "psd" => Sheet::Image,
+        "zip" | "gz" | "tgz" | "xz" | "bz2" | "7z" | "rar" | "tar" | "zst" | "deb" | "rpm" | "jar" => Sheet::Archive,
+        "conf" | "cfg" | "cnf" | "ini" | "toml" | "yml" | "yaml" | "json" | "xml" | "env" | "service" | "plist" | "reg" | "lock" => Sheet::Conf,
+        "html" | "css" | "js" | "ts" | "tsx" | "jsx" | "rs" | "py" | "c" | "h" | "cpp" | "hpp" | "cs" | "go" | "java" | "kt" | "swift" | "rb" | "php" | "sql" | "vue" | "lua" => Sheet::Code,
+        "sh" | "bash" | "zsh" | "fish" | "ps1" | "bat" | "cmd" => Sheet::Script,
+        "exe" | "msi" | "app" | "apk" | "ipa" | "appimage" | "dll" | "so" | "dylib" => Sheet::App,
+        "iso" | "img" | "dmg" | "vhd" | "vhdx" | "vmdk" | "qcow2" => Sheet::Disc,
+        "txt" | "md" | "log" | "rtf" => Sheet::Text,
+        "doc" | "docx" | "odt" => Sheet::Doc,
+        "xls" | "xlsx" | "ods" | "csv" | "tsv" => Sheet::Table,
+        "ppt" | "pptx" | "odp" => Sheet::Slides,
+        "pdf" => Sheet::Pdf,
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" => Sheet::Audio,
+        "mp4" | "mkv" | "avi" | "mov" | "webm" => Sheet::Video,
+        _ => Sheet::Plain,
+    }
 }
 
 /// Il nome con ciò che si è cercato in evidenza; di un trovato più sotto, anche dove sta.
@@ -2305,7 +2340,7 @@ mod tests {
 
     #[test]
     fn names_side_by_side() {
-        let lay = Lay::of(340.0, true);
+        let lay = Lay::of(4.0 * TILE.x + 12.0, true);
         assert_eq!((lay.cols, lay.lines(9)), (4, 3));
         assert_eq!(Lay::of(60.0, true).cols, 1);
         let q = |x: f32, y: f32| pos2(lay.size.x * x, lay.size.y * y);

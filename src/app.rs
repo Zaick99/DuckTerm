@@ -1982,7 +1982,7 @@ impl App {
                 continue;
             }
             // La pagina delle aperture rapide non è una scheda: è il `+`.
-            let Some((face, i)) = self.face(win, p, ui.ctx()) else { continue };
+            let Some((face, i)) = self.face(win, p) else { continue };
             self.leaving(ui, p, last);
             last = Some(win.id);
             self.gap(ui, p, Some(win.id));
@@ -2006,7 +2006,7 @@ impl App {
                 if xr.hovered() {
                     ui.painter().circle_filled(x.center(), 9.0, p.bg_pressed);
                 }
-                panes::cross(ui, x.center(), 3.0, if xr.hovered() { p.red } else if on { p.label } else { p.label_2 });
+                panes::cross(ui, x.center(), 3.0, if xr.hovered() { p.red } else if on { p.accent_text } else { p.label_2 });
             }
             if (open && xr.clicked()) || resp.middle_clicked() {
                 close = Some(w);

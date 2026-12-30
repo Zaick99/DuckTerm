@@ -2,6 +2,24 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.21] - 2026-12-30
+
+### Added
+
+- **Drag local shells, agents and whole groups from the start page**, as with connections: to either side, onto a group, onto a tab or into the bar. A group dropped on another one opens its connections there, for now; dropped on a single console, it takes that console in.
+
+### Changed
+
+- **The file panel looks like the settings**: rounded panels, framed buttons and fields.
+- **The tabs at the top match the rest**: the open one fades into the chosen color, with a line below, and so do the tabs of the file panel.
+- **Files and folders have real drawings**: yellow folders and white sheets marked by type. With large icons, name and size are below and the chosen ones are filled; hovering shows the full name and the date.
+
+### Fixed
+
+- With large icons, files and folders are all the same distance apart.
+
+[Download DuckTerm 0.3.21](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.21).
+
 ## [0.3.20] - 2026-12-30
 
 ### Security

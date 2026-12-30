@@ -200,6 +200,38 @@ pub fn art(ui: &Ui, _p: &Palette, a: Art, r: Rect) {
     egui::Image::new(&t).paint_at(ui, r);
 }
 
+macro_rules! files {
+    ($($id:ident $file:literal),* $(,)?) => {
+        /// Le figure di file e cartelle: `tools/make_files.py`.
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+        pub enum Sheet { $($id),* }
+        impl Sheet {
+            fn png(self) -> &'static [u8] {
+                match self { $(Sheet::$id => include_bytes!(concat!("../../assets/files/", $file, ".png"))),* }
+            }
+        }
+    };
+}
+
+files! {
+    Folder "folder", Plain "file", Text "text", Code "code", Conf "conf", Image "image", Archive "archive", Audio "audio",
+    Video "video", Disc "disc", Pdf "pdf", Doc "doc", Slides "slides", Table "table", Script "script", App "app",
+}
+
+/// La figura di un file, coi suoi colori qualunque sia quello scelto nelle impostazioni.
+pub fn sheet(ui: &Ui, a: Sheet, r: Rect, tint: egui::Color32) {
+    let key = egui::Id::unique(("figura di file", a));
+    let ctx = ui.ctx();
+    let known = ctx.data(|d| d.get_temp::<TextureHandle>(key));
+    let t = known.unwrap_or_else(|| {
+        let opt = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+        let t = ctx.load_texture("figura di file", duck::artwork(a.png(), 0), opt);
+        ctx.data_mut(|d| d.insert_temp(key, t.clone()));
+        t
+    });
+    egui::Image::new(&t).tint(tint).paint_at(ui, r);
+}
+
 /// Un tasto: il bordo sotto è più alto, come il lato di uno vero.
 pub fn cap(ui: &Ui, p: &Palette, key: Rect, text: &str, size: f32) {
     ui.painter().rect_filled(key.translate(vec2(0.0, 2.0)), duck::CONTROL, p.label_3);

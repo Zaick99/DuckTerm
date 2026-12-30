@@ -5150,13 +5150,6 @@ Utilise les onglets de son groupe
 Nutzt die Tabs seiner Gruppe
 Usa as abas do seu grupo
 
-Trascina poi la sua scheda in un gruppo: potrà usare quelle connessioni, finché resta lì.
-Then drag its tab into a group: it can use those connections as long as it stays there.
-Arrastra luego su pestaña a un grupo: podrá usar esas conexiones mientras siga ahí.
-Glissez ensuite son onglet dans un groupe : il pourra utiliser ces connexions tant qu'il y reste.
-Zieh seinen Tab dann in eine Gruppe: Er kann diese Verbindungen nutzen, solange er dort bleibt.
-Arraste depois a aba para um grupo: poderá usar essas conexões enquanto ficar lá.
-
 sul server {}:{} → {}:{}
 on the server {}:{} → {}:{}
 en el servidor {}:{} → {}:{}
@@ -7564,3 +7557,24 @@ Un archivo cifrado, para llevar a otro equipo.
 Un fichier chiffré, à emporter sur un autre ordinateur.
 Eine verschlüsselte Datei für einen anderen Computer.
 Um arquivo cifrado, para levar a outro computador.
+
+Apri il gruppo
+Open the group
+Abrir el grupo
+Ouvrir le groupe
+Gruppe öffnen
+Abrir o grupo
+
+si apre il gruppo
+the group opens
+se abre el grupo
+le groupe s'ouvre
+die Gruppe wird geöffnet
+o grupo se abre
+
+Trascinalo in un gruppo: potrà usare quelle connessioni, finché resta lì.
+Drag it into a group: it can use those connections while it stays there.
+Arrástralo a un grupo: podrá usar esas conexiones mientras siga allí.
+Glissez-le dans un groupe : il pourra utiliser ces connexions tant qu'il y reste.
+Zieh ihn in eine Gruppe: Er kann diese Verbindungen nutzen, solange er dort bleibt.
+Arraste-o para um grupo: poderá usar essas conexões enquanto ficar lá.

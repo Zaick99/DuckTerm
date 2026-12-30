@@ -212,3 +212,30 @@ fn click_then_copy_uses_the_clicked_pane() {
     frame(vec![button(z, false, Modifiers::NONE)]);
     assert_eq!(copied(frame(vec![Event::Copy])), ["/lab1/beta"]);
 }
+
+#[test]
+fn every_tile_is_as_wide_and_as_far_as_the_others() {
+    // Nel pannello com'è di solito, e in uno un po' più stretto, sono quattro per fila.
+    assert_eq!([240.0, 318.0].map(|room| Lay::of(room, true).cols), [4, 4]);
+    for room in [200.0, 311.0, 640.0, 977.0] {
+        let lay = Lay::of(room, true);
+        let all: Vec<Rect> = (0..lay.cols * 2).map(|n| Lay::face(lay.at(n))).collect();
+        assert!(all.iter().all(|r| (r.size() - all[0].size()).length() < 0.01));
+        for w in all[..lay.cols].windows(2) {
+            assert!((w[1].left() - w[0].left() - lay.size.x).abs() < 0.01);
+        }
+        assert_eq!(all[lay.cols].top() - all[0].top(), TILE.y);
+    }
+}
+
+#[test]
+fn chosen_icons_stay_readable_with_every_accent() {
+    let part = |c: u8| { let c = f32::from(c) / 255.0; if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) } };
+    for id in 0..9 {
+        for dark in [true, false] {
+            let c = picked(&duck::palette_for(dark, id));
+            let light = 0.2126 * part(c.r()) + 0.7152 * part(c.g()) + 0.0722 * part(c.b());
+            assert!(1.05 / (light + 0.05) >= 4.5, "{id} {dark} {c:?}");
+        }
+    }
+}

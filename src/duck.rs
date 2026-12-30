@@ -628,15 +628,15 @@ fn fade(ui: &Ui, r: egui::Rect, radius: f32, top: Color32, bottom: Color32) {
     ui.painter().add(m);
 }
 
-/// Una scheda: quella attiva sfuma appena nel suo colore, con la sola linea sotto.
+/// Il fondo di una scheda: quella attiva sfuma nel colore `tone`, con la linea sotto.
 pub fn lit(ui: &Ui, p: &Palette, r: egui::Rect, tone: Color32, on: bool, hover: bool) {
-    const ROUND: f32 = 3.0;
+    const ROUND: f32 = 4.0;
     if on {
-        fade(ui, r, ROUND, alpha(tone, 0x00), alpha(tone, 0x2C));
-        let line = egui::Rect::from_min_max(r.left_bottom() + vec2(ROUND + 2.0, -2.0), r.right_bottom() - vec2(ROUND + 2.0, 0.0));
+        fade(ui, r, ROUND, alpha(tone, 0x08), alpha(tone, 0x40));
+        let line = egui::Rect::from_min_max(r.left_bottom() + vec2(ROUND, -2.0), r.right_bottom() - vec2(ROUND, 0.0));
         ui.painter().rect_filled(line, 1, tone);
     } else if hover {
-        ui.painter().rect_filled(r, ROUND, p.bg_hover);
+        ui.painter().rect_filled(r, CONTROL, p.bg_hover);
     }
 }
 

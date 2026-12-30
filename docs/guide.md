@@ -14,8 +14,11 @@ included, and the tabs open a gap: what you see is what you get when you let go.
 
 | Drag | Onto | What happens |
 |---|---|---|
-| a connection on the start page | either side of the page | it opens on its own |
-| a connection on the start page | a group on the same page | it opens inside that group, for now; the saved group does not change |
+| a connection, a local shell or an agent on the start page | either side of the page | it opens on its own |
+| a connection, a local shell or an agent on the start page | a group on the same page, or a tab | it opens inside that group, for now; the saved group does not change. On a single console the two become a group |
+| a group on the start page | either side of the page, or the bar | the whole group opens |
+| a group on the start page | another group | its connections open there too, for now |
+| a group on the start page | a single console | the group opens and takes that console in |
 | a tab | another place in the bar | the tabs change order |
 | a tab | the side of a terminal | the window splits on that side, as many times as you like; two consoles that meet become a group, with a common shell below only when at least two non-agent connections are present |
 | the title of a pane | another pane | it moves to that side; on the centre, the two swap |
@@ -100,7 +103,7 @@ git status
 | space bar, or the eye | text, pictures and folders are shown there, without opening them |
 | right click | open beside, open a console here, copy, cut, paste, duplicate, copy the path, size of a folder, move, rename, delete |
 | click a column | sorts by it, again to turn it around |
-| the squares, next to the star | large icons side by side, with name and date below and the size in the corner; press again for the list |
+| the squares, next to the star | large icons side by side, with name and size below, the full name and the date on hover; press again for the list |
 | the **+** | another folder of this computer or of the machine of the tab; other machines only if they are in the same group |
 | the star | favourite folders of that machine, and the recent ones |
 

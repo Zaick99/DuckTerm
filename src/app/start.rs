@@ -74,6 +74,15 @@ impl Tile<'_> {
     }
 }
 
+/// Un clic la apre; presa e portata altrove, si apre dove la si lascia.
+fn take(r: &egui::Response, drag: &mut Option<Thing>, thing: impl FnOnce() -> Thing) -> bool {
+    if r.drag_started() && !duck::PHONE {
+        *drag = Some(thing());
+        return false;
+    }
+    r.clicked()
+}
+
 /// Un titoletto, e sotto le tessere in fila, larghe tutte uguali.
 fn shelf(ui: &mut Ui, p: &Palette, title: &str, add: impl FnOnce(&mut Ui, f32)) {
     ui.add_space(14.0);
@@ -179,7 +188,7 @@ impl App {
             let beside = |at: egui::Pos2| side > 40.0 && page.shrink2(vec2(14.0, 0.0)).contains(at) && !page.shrink2(vec2(side - 6.0, 0.0)).contains(at);
             leave = ui.input(|i| i.key_pressed(Key::Escape) || i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(beside));
         }
-        let (mut deed, mut fresh) = (None, false);
+        let (mut deed, mut fresh, mut drag) = (None, false, None);
         let mut batch = Vec::new();
         // La ricerca sta ferma in cima; scorre solo quello che c'è sotto.
         let open = !self.locked();
@@ -197,7 +206,7 @@ impl App {
         }
         self.zones.tiles.clear();
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            // Portando una connessione verso un bordo si arriva anche ai gruppi che non si vedono.
+            // Portando qualcosa verso un bordo si arriva anche ai gruppi che non si vedono.
             if self.drag.is_some()
                 && let Some(at) = ui.input(|i| i.pointer.latest_pos()).filter(|at| ui.clip_rect().contains(*at))
             {
@@ -225,29 +234,33 @@ impl App {
                 if let Some(Goal::Address(q)) = &goal {
                     shelf(ui, p, tr("Nuovo indirizzo"), |ui, wide| {
                         let note = tr("Connessione SSH");
-                        if (Tile { icon: "", sign: '\u{f0c1}', name: &q.title(), note, first: true }).show(ui, p, wide).clicked() {
+                        let r = Tile { icon: "", sign: '\u{f0c1}', name: &q.title(), note, first: true }.show(ui, p, wide);
+                        if take(&r, &mut drag, || Thing::New(q.clone())) {
                             deed = Some(Deed::Open((**q).clone()));
                         }
                     });
                 }
                 if !self.locked() && self.quick.trim().is_empty() {
-                    self.recent_tiles(ui, p, &mut deed);
+                    self.recent_tiles(ui, p, &mut deed, &mut drag);
                 }
                 // Dal telefono si va altrove: la sua shell sta in fondo.
                 if duck::PHONE && !self.locked() {
-                    self.saved_tiles(ui, p, &goal, &mut deed);
+                    self.saved_tiles(ui, p, &goal, &mut deed, &mut drag);
                 }
-                self.shells(ui, p, &goal, &mut deed);
+                self.shells(ui, p, &goal, &mut deed, &mut drag);
                 if self.locked() {
                     return;
                 }
                 if !duck::PHONE {
-                    self.agent_tiles(ui, p, &mut deed);
-                    self.saved_tiles(ui, p, &goal, &mut deed);
+                    self.agent_tiles(ui, p, &mut deed, &mut drag);
+                    self.saved_tiles(ui, p, &goal, &mut deed, &mut drag);
                 }
                 ui.add_space(20.0);
             });
         });
+        if let Some(thing) = drag {
+            self.start_drag(thing, None, p, &ctx);
+        }
         // Solo ora: una pagina che non si dipinge più lascerebbe un fotogramma vuoto, e niente da far svanire.
         if leave {
             self.close(i);
@@ -422,7 +435,7 @@ impl App {
     }
 
     /// Ciò che si è aperto per ultimo, connessioni e gruppi: una fila sola, e solo se serve.
-    fn recent_tiles(&mut self, ui: &mut Ui, p: &Palette, deed: &mut Option<Deed>) {
+    fn recent_tiles(&mut self, ui: &mut Ui, p: &Palette, deed: &mut Option<Deed>, drag: &mut Option<Thing>) {
         let all: Vec<Profile> = self.profiles().into_iter().filter(|q| !q.off).collect();
         let list: Vec<(Option<String>, Profile)> = self
             .hist
@@ -441,31 +454,26 @@ impl App {
         if list.is_empty() || (all.len() < MANY && list.iter().all(|x| x.0.is_some() || !x.1.name.is_empty())) {
             return;
         }
-        let mut drag = None;
         shelf(ui, p, tr("Recenti"), |ui, wide| {
             for (group, q) in list {
                 if let Some(g) = group {
                     let n = all.iter().filter(|q| q.group == g).count();
-                    if (Tile { icon: &self.group_icon(&g), sign: '\u{f009}', name: &g, note: &count(n), first: false }).show(ui, p, wide).clicked() {
+                    let r = Tile { icon: &self.group_icon(&g), sign: '\u{f009}', name: &g, note: &count(n), first: false }.show(ui, p, wide);
+                    if take(&r, drag, || Thing::Team(g.clone())) {
                         *deed = Some(Deed::Gather(g));
                     }
                 } else {
                     let r = Tile { icon: &q.icon, sign: '\u{f0c1}', name: &q.title(), note: &place(&q), first: false }.show(ui, p, wide);
-                    if r.drag_started() && !duck::PHONE && !q.name.is_empty() {
-                        drag = Some(q.name);
-                    } else if r.clicked() {
+                    if take(&r, drag, || if q.name.is_empty() { Thing::New(Box::new(q.clone())) } else { Thing::Saved(q.name.clone()) }) {
                         *deed = Some(Deed::Open(q));
                     }
                 }
             }
         });
-        if let Some(n) = drag {
-            self.start_drag(Thing::Saved(n), None, p, ui.ctx());
-        }
     }
 
     /// La shell scelta nelle impostazioni, poi le altre trovate.
-    fn shells(&self, ui: &mut Ui, p: &Palette, goal: &Option<Goal>, deed: &mut Option<Deed>) {
+    fn shells(&self, ui: &mut Ui, p: &Palette, goal: &Option<Goal>, deed: &mut Option<Deed>, drag: &mut Option<Thing>) {
         if cfg!(target_os = "ios") {
             return;
         }
@@ -481,19 +489,24 @@ impl App {
         }
         shelf(ui, p, if duck::PHONE { tr("Su questo telefono") } else { tr("Su questo computer") }, |ui, wide| {
             let name = first.map_or("", |s| s.0.as_str());
-            if local && (Tile { icon: "", sign: '\u{f120}', name: tr("Console locale"), note: name, first: is("") }).show(ui, p, wide).clicked() {
-                *deed = Some(Deed::Open(Profile::of(Kind::Local)));
+            let mut tile = |sign, name, note, command: &str| {
+                let r = Tile { icon: "", sign, name, note, first: is(command) }.show(ui, p, wide);
+                let q = || Profile { command: command.into(), ..Profile::of(Kind::Local) };
+                if take(&r, drag, || Thing::New(Box::new(q()))) {
+                    *deed = Some(Deed::Open(q()));
+                }
+            };
+            if local {
+                tile('\u{f120}', tr("Console locale"), name, "");
             }
             for (name, command) in all.iter().filter(|s| Some(*s) != first && known(s, &needle)) {
-                if (Tile { icon: "", sign: '\u{f489}', name, note: tr("Shell locale"), first: is(command) }).show(ui, p, wide).clicked() {
-                    *deed = Some(Deed::Open(Profile { command: command.clone(), ..Profile::of(Kind::Local) }));
-                }
+                tile('\u{f489}', name, tr("Shell locale"), command);
             }
         });
     }
 
     /// Gli agenti installati qui: si aprono già in grado di usare le altre schede del loro gruppo.
-    fn agent_tiles(&self, ui: &mut Ui, p: &Palette, deed: &mut Option<Deed>) {
+    fn agent_tiles(&self, ui: &mut Ui, p: &Palette, deed: &mut Option<Deed>, drag: &mut Option<Thing>) {
         let needle = self.quick.trim().to_lowercase();
         let all: Vec<_> = if cfg!(handheld) { vec![] } else { crate::agents::found().iter().filter(|a| a.1.to_lowercase().contains(&needle)).collect() };
         if all.is_empty() {
@@ -502,15 +515,16 @@ impl App {
         shelf(ui, p, tr("Agenti AI"), |ui, wide| {
             for (program, name, icon) in all {
                 let r = Tile { icon, sign: '\u{f120}', name, note: tr("Usa le schede del suo gruppo"), first: false }.show(ui, p, wide);
-                if r.on_hover_text(tr("Trascina poi la sua scheda in un gruppo: potrà usare quelle connessioni, finché resta lì.")).clicked() {
-                    let q = Profile { name: name.to_string(), icon: icon.to_string(), command: format!("{}{program}", crate::agents::SCHEME), ..Profile::of(Kind::Local) };
-                    *deed = Some(Deed::Open(q));
+                let r = r.on_hover_text(tr("Trascinalo in un gruppo: potrà usare quelle connessioni, finché resta lì."));
+                let q = || Profile { name: name.to_string(), icon: icon.to_string(), command: format!("{}{program}", crate::agents::SCHEME), ..Profile::of(Kind::Local) };
+                if take(&r, drag, || Thing::New(Box::new(q()))) {
+                    *deed = Some(Deed::Open(q()));
                 }
             }
         });
     }
 
-    fn saved_tiles(&mut self, ui: &mut Ui, p: &Palette, goal: &Option<Goal>, deed: &mut Option<Deed>) {
+    fn saved_tiles(&mut self, ui: &mut Ui, p: &Palette, goal: &Option<Goal>, deed: &mut Option<Deed>, drag: &mut Option<Thing>) {
         let mut all: Vec<Profile> = self.profiles().into_iter().filter(|q| !q.off).collect();
         let needle = self.quick.trim().to_lowercase();
         let mut groups = std::collections::BTreeMap::<String, usize>::new();
@@ -525,7 +539,7 @@ impl App {
                     let first = matches!(goal, Some(Goal::Group(x)) if x == g);
                     let r = Tile { icon: &self.group_icon(g), sign: '\u{f009}', name: g, note: &count(*n), first }.show(ui, p, wide);
                     self.zones.tiles.push((g.clone(), r.rect.intersect(ui.clip_rect())));
-                    if r.clicked() {
+                    if take(&r, drag, || Thing::Team(g.clone())) {
                         *deed = Some(Deed::Gather(g.clone()));
                     }
                     duck::context(&r, |ui| *deed = self.group_menu(ui, g).or(deed.take()));
@@ -539,7 +553,7 @@ impl App {
         if all.is_empty() {
             return;
         }
-        let (mut drag, mut edit) = (None, None);
+        let mut edit = None;
         shelf(ui, p, tr("Connessioni"), |ui, wide| {
             for q in all {
                 let first = matches!(goal, Some(Goal::Saved(x)) if *x == q.name);
@@ -555,16 +569,11 @@ impl App {
                         self.dialog = Some(super::Dialog::Delete(q.name.clone()));
                     }
                 });
-                if r.drag_started() && !duck::PHONE {
-                    drag = Some(q.name.clone());
-                } else if r.clicked() {
+                if take(&r, drag, || Thing::Saved(q.name.clone())) {
                     *deed = Some(Deed::Open(q));
                 }
             }
         });
-        if let Some(n) = drag {
-            self.start_drag(Thing::Saved(n), None, p, ui.ctx());
-        }
         if let Some(q) = edit {
             self.edit_connection(q);
         }

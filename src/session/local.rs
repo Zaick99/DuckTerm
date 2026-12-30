@@ -1,6 +1,7 @@
 //! La shell del computer: pty su Unix e Android, ConPTY su Windows.
 
 use crate::tf;
+use crate::lang::tr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -55,6 +56,41 @@ pub fn start(p: &Profile, screen: Screen, mut sink: Sink) {
     }
 }
 
+/// Se in primo piano c'è la shell stessa, e non un programma avviato da lei. `None` dove il sistema non lo dice.
+pub(crate) fn in_front(shared: &Shared) -> Option<bool> {
+    let pid = (*lock(&shared.pid))?;
+    front(pid).map(|f| f == i64::from(pid))
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn front(pid: u32) -> Option<i64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    stat.rsplit_once(") ")?.1.split_whitespace().nth(5)?.parse().ok()
+}
+
+#[cfg(target_os = "macos")]
+fn front(pid: u32) -> Option<i64> {
+    // SAFETY: tutti zeri è un valore valido, e il sistema scrive al più la misura che gli si passa.
+    unsafe {
+        let mut info: libc::proc_bsdinfo = std::mem::zeroed();
+        let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        let got = libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size);
+        (got == size).then(|| i64::from(info.e_tpgid))
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+fn front(_: u32) -> Option<i64> {
+    None
+}
+
+/// La shell aspetta un comando, qualunque sia la fine del suo prompt: zsh, fish e bash accendono l'incolla
+/// protetto solo mentre si scrive la riga. Una riga che finisce con `>` può essere la richiesta di
+/// completare un comando lasciato a metà: quella la giudica solo chi conosce il prompt.
+pub(crate) fn editing(shared: &Shared, bracketed: bool, prompt: &str) -> bool {
+    bracketed && !prompt.trim_end().ends_with('>') && in_front(shared) == Some(true)
+}
+
 // Niente script su editor, agenti o comandi non interattivi, nemmeno se stampano un prompt.
 pub(crate) fn interactive(command: &str) -> bool {
     let args = split(command);
@@ -89,7 +125,13 @@ impl Pending {
             loop {
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 if *lock(&self.cancelled) || shared.status() != Status::Open { return; }
-                if next.is_some() && start.elapsed() > Duration::from_secs(30) + delay.saturating_sub(start.duration_since(born)) { return; }
+                if next.is_some() && start.elapsed() > Duration::from_secs(30) + delay.saturating_sub(start.duration_since(born)) {
+                    // Rinunciare in silenzio sembrerebbe un comando perso.
+                    if shared.typed() == 0 && !screen.lock().mode().contains(TermMode::ALT_SCREEN) {
+                        shared.sign(&screen, tr("Script all’avvio fermo: prompt non riconosciuto"));
+                    }
+                    return;
+                }
                 let current = self.revision.load(Ordering::Acquire);
                 if current != rev {
                     rev = current;
@@ -101,8 +143,9 @@ impl Pending {
                 let prompt = crate::capture::cursor_line(&t);
                 let prompt = prompt.trim_end();
                 let ready = if suffix.is_empty() {
-                    prompt != ">" && crate::capture::is_prompt(prompt)
-                        && automatic.is_none_or(|end| prompt.ends_with(end))
+                    editing(&shared, t.mode().contains(TermMode::BRACKETED_PASTE), prompt)
+                        || prompt != ">" && crate::capture::is_prompt(prompt)
+                            && automatic.is_none_or(|end| prompt.ends_with(end))
                 } else {
                     prompt.ends_with(suffix)
                 };

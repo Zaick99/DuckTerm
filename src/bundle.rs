@@ -221,6 +221,8 @@ pub struct Open {
     contents: Contents,
     pub settings: Option<Settings>,
     hosts: Vec<(String, u16, String)>,
+    /// Prendere anche ciò che si esegue su questo computer: lo decide chi importa, dopo averlo letto.
+    pub run: bool,
 }
 
 pub fn read(raw: &[u8], password: &str) -> Result<Open, vault::Error> {
@@ -249,6 +251,7 @@ pub(crate) fn read_with_consent(raw: &[u8], password: &str, trust: bool) -> Resu
             },
             settings: None,
             hosts: vec![],
+            run: false,
         });
     }
     let Bundle { contents, files, .. } = &mut b;
@@ -286,10 +289,38 @@ pub(crate) fn read_with_consent(raw: &[u8], password: &str, trust: bool) -> Resu
         contents: b.contents,
         settings: b.settings,
         hosts: if trust { b.hosts } else { Vec::new() },
+        run: false,
     })
 }
 
+/// Il comando che quella connessione avvia su questo computer. Una shell o un agente conosciuto non contano.
+fn runs(p: &Profile) -> Option<&str> {
+    let c = match p.kind {
+        Kind::Local if !crate::agents::is_agent(&p.command) => p.command.trim(),
+        Kind::Ssh if !p.proxy.command.trim().is_empty() => p.proxy.command.trim(),
+        _ => "",
+    };
+    Some(c).filter(|c| !c.is_empty())
+}
+
+fn disarm(p: &mut Profile) {
+    if runs(p).is_some() {
+        if p.kind == Kind::Local { p.command.clear() } else { p.proxy.command.clear() }
+    }
+}
+
 impl Open {
+    /// Ciò che arriverebbe e agisce su questo computer: di chi è, e il testo. Quello che c'è già non si ripete.
+    pub fn local(&self, mine: &Contents) -> Vec<(String, String)> {
+        let c = &self.contents;
+        let profiles = c.profiles.iter().filter(|p| !mine.profiles.contains(p)).map(|p| (&p.name, p));
+        let teams = c.teams.iter().filter(|(n, t)| mine.teams.get(*n).is_none_or(|m| m.base != t.base)).map(|(n, t)| (n, &t.base));
+        let commands = profiles.chain(teams).filter_map(|(n, p)| Some((n.clone(), runs(p)?.to_string())));
+        // Del valore si tace: di solito è una chiave.
+        let keys = c.keys.iter().filter(|(k, v)| mine.keys.get(*k) != Some(v)).map(|(k, _)| (tr("Chiavi degli agenti").to_string(), k.clone()));
+        commands.chain(keys).collect()
+    }
+
     pub fn trial(&self, mine: &Contents, over: bool) -> Count {
         self.clone().into(&mut mine.clone(), over)
     }
@@ -329,7 +360,18 @@ impl Open {
     /// Aggiunge ciò che manca; ciò che ha lo stesso nome si sostituisce solo se `over`.
     pub fn into(self, mine: &mut Contents, over: bool) -> Count {
         let mut n = Count::default();
-        for p in self.contents.profiles {
+        let mut teams = self.contents.teams;
+        for mut p in self.contents.profiles {
+            if !self.shared && !mine.profiles.contains(&p) {
+                // Un gruppo di qui che non è quello del file ha le sue password: non vanno a un indirizzo arrivato da fuori.
+                let theirs = teams.get(&p.group);
+                if mine.teams.get(&p.group).is_some_and(|m| theirs.is_none_or(|t| !over && t.base != m.base)) {
+                    p.alone = true;
+                }
+                if !self.run {
+                    disarm(&mut p);
+                }
+            }
             match mine.profiles.iter_mut().find(|q| q.name == p.name) {
                 Some(q) if self.shared => {
                     // Non trasferire mai credenziali locali a un nuovo indirizzo.
@@ -389,13 +431,17 @@ impl Open {
         mine.folded.extend(self.contents.folded);
         join(&mut mine.groups, self.contents.groups, over);
         // Importing connections must not grant an agent access on this machine.
-        let mut teams = self.contents.teams;
         for (name, team) in &mut teams {
+            if !self.run && mine.teams.get(name).is_none_or(|m| m.base != team.base) {
+                disarm(&mut team.base);
+            }
             team.agents = mine.teams.get(name).map_or(crate::model::Reach::Never, |local| local.agents);
         }
         join(&mut mine.teams, teams, over);
         join(&mut mine.folders, self.contents.folders, over);
-        join(&mut mine.keys, self.contents.keys, over);
+        if self.run {
+            join(&mut mine.keys, self.contents.keys, over);
+        }
         n
     }
 }
@@ -427,6 +473,57 @@ mod tests {
         read(&raw, "pw").unwrap().into(&mut again, false);
         assert!(again == mine);
         assert!(read(&vault::pack("pw", br#"{"schema":999,"contents":{}}"#).unwrap(), "pw").is_err());
+    }
+
+    #[test]
+    fn what_runs_here_arrives_only_if_asked() {
+        let mut far = Profile { name: "far".into(), host: "far.test".into(), way: crate::model::Way::Command, ..Default::default() };
+        far.proxy.command = "nc %h %p".into();
+        let shell = Profile { name: "job".into(), command: "tool --start".into(), ..Profile::of(Kind::Local) };
+        let agent = Profile { name: "ai".into(), command: "agent:claude".into(), ..Profile::of(Kind::Local) };
+        let mut c = Contents { profiles: vec![far.clone(), shell.clone(), agent.clone()], ..Default::default() };
+        c.keys.insert("SOME_API_KEY".into(), "NOT-SHOWN".into());
+        let raw = write(&c, &Settings::default(), "pw").unwrap();
+        let mut o = read(&raw, "pw").unwrap();
+        let told = o.local(&Contents::default());
+        assert_eq!(told.iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["nc %h %p", "tool --start", "SOME_API_KEY"]);
+        let mut mine = Contents::default();
+        o.clone().into(&mut mine, false);
+        let get = |m: &Contents, n: &str| m.profiles.iter().find(|p| p.name == n).unwrap().clone();
+        assert!(get(&mine, "far").proxy.command.is_empty() && get(&mine, "far").problem().is_some(), "si vede che manca");
+        assert!(get(&mine, "job").command.is_empty() && mine.keys.is_empty());
+        assert_eq!(get(&mine, "ai"), agent);
+        o.run = true;
+        let mut mine = Contents::default();
+        o.clone().into(&mut mine, false);
+        assert!(get(&mine, "far") == far && get(&mine, "job") == shell && mine.keys.len() == 1);
+        // Reimportare i propri dati non chiede e non toglie niente.
+        o.run = false;
+        assert!(o.local(&mine).is_empty());
+        let before = mine.clone();
+        o.into(&mut mine, true);
+        assert!(mine == before);
+    }
+
+    #[test]
+    fn an_imported_connection_never_gets_the_password_of_a_local_group() {
+        let base = Profile { user: "root".into(), password: "LOCAL".into(), ..Default::default() };
+        let mut mine = Contents::default();
+        mine.teams.insert("prod".into(), Team { base: base.clone(), ..Default::default() });
+        let new = Profile { name: "new".into(), host: "elsewhere.test".into(), group: "prod".into(), ..Default::default() };
+        for theirs in [None, Some(Profile { user: "x".into(), ..Default::default() })] {
+            let mut c = Contents { profiles: vec![new.clone()], ..Default::default() };
+            c.teams.extend(theirs.map(|base| ("prod".to_string(), Team { base, ..Default::default() })));
+            let mut here = mine.clone();
+            read(&write(&c, &Settings::default(), "pw").unwrap(), "pw").unwrap().into(&mut here, false);
+            let p = here.profiles[0].clone();
+            assert!(p.under(&here.teams["prod"].base).password.is_empty());
+        }
+        // Lo stesso gruppo, dal proprio backup: resta com'era.
+        let mut c = mine.clone();
+        c.profiles.push(new.clone());
+        read(&write(&c, &Settings::default(), "pw").unwrap(), "pw").unwrap().into(&mut mine, false);
+        assert!(!mine.profiles[0].alone);
     }
 
     #[test]
@@ -531,6 +628,7 @@ mod tests {
                 ..Default::default()
             },
             settings: None,
+            run: false,
             hosts: vec![("web".into(), 22, "fp".into()), ("altro".into(), 22, "fp".into())],
         };
         let dir = std::env::temp_dir().join(format!("duckterm-impronte-{}", std::process::id()));
@@ -643,7 +741,7 @@ mod tests {
         assert_eq!(o.settings.as_ref().unwrap().scrollback, 77);
         assert_eq!(o.into(&mut mine, false), Count { new: 1, replaced: 0, kept: 1 });
         assert_eq!((mine.profiles.len(), mine.profiles[1].host.as_str()), (2, "vecchio"));
-        assert_eq!((mine.teams["casa"].agents, mine.keys.len()), (Reach::Never, 1));
+        assert_eq!((mine.teams["casa"].agents, mine.keys.len()), (Reach::Never, 0), "le chiavi degli agenti solo se richieste");
         mine.teams.get_mut("casa").unwrap().agents = Reach::Ask;
         assert_eq!(read(&raw, "papera").unwrap().into(&mut mine, true).replaced, 1);
         assert_eq!(mine.teams["casa"].agents, Reach::Ask);

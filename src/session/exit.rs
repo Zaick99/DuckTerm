@@ -65,45 +65,38 @@ impl Exit {
 }
 
 // I marcatori non autenticano un host: configurare script solo su macchine fidate.
-// Da remoto richiediamo inizio e fine prompt. Su Linux possiamo verificare anche
+// Da remoto richiediamo inizio e fine prompt. Su Linux e macOS possiamo verificare anche
 // il gruppo in primo piano e riconoscere readline che riattiva il bracketed paste.
 fn ready(bytes: &[u8], shared: &Shared, local: bool, mode: TermMode) -> bool {
     let has = |s: &[u8]| bytes.windows(s.len()).any(|w| w == s);
     let marked = (has(b"\x1b]133;A\x07") || has(b"\x1b]133;A\x1b\\"))
         && (bytes.ends_with(b"\x1b]133;B\x07") || bytes.ends_with(b"\x1b]133;B\x1b\\"));
-    #[cfg(target_os = "linux")]
-    if local {
-        let Some(pid) = *lock(&shared.pid) else {
-            return false;
-        };
-        // Con `exec` un editor potrebbe conservare PID e gruppo della shell.
-        let Ok(exe) = std::fs::read_link(format!("/proc/{pid}/exe")) else {
-            return false;
-        };
-        if !exe
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(super::local::interactive)
-        {
-            return false;
-        }
-        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-            return false;
-        };
-        let Some((_, rest)) = stat.rsplit_once(") ") else {
-            return false;
-        };
-        let mut fields = rest.split_whitespace();
-        if fields.nth(2).and_then(|v| v.parse().ok()) != Some(pid)
-            || fields.nth(2).and_then(|v| v.parse().ok()) != Some(pid)
-        {
-            return false;
-        }
-        return marked || (mode.contains(TermMode::BRACKETED_PASTE) && has(b"\x1b[?2004h"));
+    if !local {
+        return marked;
     }
-    #[cfg(not(target_os = "linux"))]
-    let _ = (shared, local, mode);
-    marked
+    // Con `exec` un editor potrebbe conservare PID e gruppo della shell.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if !lock(&shared.pid).is_some_and(shell) || super::local::in_front(shared) != Some(true) {
+        return false;
+    }
+    marked || cfg!(any(target_os = "linux", target_os = "macos")) && mode.contains(TermMode::BRACKETED_PASTE) && has(b"\x1b[?2004h")
+}
+
+/// Il programma di quel processo è ancora una shell.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn shell(pid: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok();
+    #[cfg(target_os = "macos")]
+    let exe = {
+        use std::os::unix::ffi::OsStringExt;
+        let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: il sistema scrive al più la misura che gli si passa, e torna quanto ha scritto.
+        let n = unsafe { libc::proc_pidpath(pid as libc::c_int, path.as_mut_ptr().cast(), path.len() as u32) };
+        path.truncate(usize::try_from(n).unwrap_or(0));
+        Some(std::path::PathBuf::from(std::ffi::OsString::from_vec(path)))
+    };
+    exe.as_deref().and_then(|e| e.file_name()?.to_str()).is_some_and(super::local::interactive)
 }
 
 fn close(shared: &Shared, local: bool) {
@@ -170,8 +163,8 @@ impl Session {
                     break;
                 }
                 let prompt = crate::capture::cursor_line(&t);
-                if prompt.trim() == ">"
-                    || !crate::capture::is_prompt(&prompt)
+                let known = prompt.trim() != ">" && crate::capture::is_prompt(&prompt);
+                if !(known || local && super::local::editing(&shared, t.mode().contains(TermMode::BRACKETED_PASTE), &prompt))
                     || !ready(&out.0, &shared, local, *t.mode())
                 {
                     continue;

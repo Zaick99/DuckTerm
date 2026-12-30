@@ -52,6 +52,7 @@ fn click_then_copy_uses_the_clicked_pane() {
         mode: None,
         mtime: None,
     });
+    let tiles = std::cell::Cell::new(false);
     let mut frame = |events: Vec<Event>| {
         let mut out = vec![];
         ctx.run_ui(
@@ -66,6 +67,7 @@ fn click_then_copy_uses_the_clicked_pane() {
                         hosts: &[],
                         many: false,
                         hidden: &mut false,
+                        tiles: &mut tiles.get(),
                         moving: &mut None,
                         moved: &mut String::new(),
                         recent: &[],
@@ -179,4 +181,34 @@ fn click_then_copy_uses_the_clicked_pane() {
             vec![(8, vec![String::from(expected)], true)]
         );
     }
+    // Affiancate: il clic sceglie la casella, Ctrl aggiunge, il riquadro prende solo le colonne toccate,
+    // e le frecce di lato scorrono la fila. Nessuna casella da spuntare: l'angolo è come il resto.
+    tiles.set(true);
+    frame(vec![]);
+    let copied = |c: Vec<(u64, Vec<String>, bool)>| c.into_iter().next().map(|c| c.1).unwrap_or_default();
+    let button = |pos, pressed, modifiers| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers };
+    let (one, two) = (pos2(62.0, 50.0), pos2(158.0, 50.0));
+    for (at, m, want) in [
+        (one, Modifiers::NONE, vec!["/lab1/alpha"]),
+        (two, Modifiers::NONE, vec!["/lab1/beta"]),
+        (pos2(22.0, 70.0), Modifiers::NONE, vec!["/lab1/alpha"]),
+        (two, Modifiers::CTRL, vec!["/lab1/alpha", "/lab1/beta"]),
+        (one, Modifiers::NONE, vec!["/lab1/alpha"]),
+    ] {
+        frame(vec![Event::ModifiersChanged(m), Event::PointerMoved(at), button(at, true, m)]);
+        frame(vec![button(at, false, m)]);
+        frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+        assert_eq!(copied(frame(vec![Event::Copy])), want, "{at:?}");
+    }
+    let key = |key| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+    frame(vec![key(Key::ArrowRight)]);
+    assert_eq!(copied(frame(vec![Event::Copy])), ["/lab1/beta"]);
+    frame(vec![key(Key::ArrowDown)]);
+    assert_eq!(copied(frame(vec![Event::Copy])), ["/lab1/beta"], "sotto non c'è niente");
+    let (a, z) = (pos2(330.0, 200.0), pos2(150.0, 60.0));
+    frame(vec![Event::PointerMoved(a), button(a, true, Modifiers::NONE)]);
+    frame(vec![Event::PointerMoved(z)]);
+    frame(vec![]);
+    frame(vec![button(z, false, Modifiers::NONE)]);
+    assert_eq!(copied(frame(vec![Event::Copy])), ["/lab1/beta"]);
 }

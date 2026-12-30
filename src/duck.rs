@@ -663,7 +663,7 @@ pub fn check(ui: &mut Ui, p: &Palette, on: &mut bool, label: &str) -> bool {
 }
 
 /// Il disegno di un interruttore. A metà corsa il pomello si allunga.
-fn knob(ui: &Ui, p: &Palette, r: egui::Rect, id: egui::Id, on: bool) {
+pub fn knob(ui: &Ui, p: &Palette, r: egui::Rect, id: egui::Id, on: bool) {
     let k = ui.ctx().animate_bool_with_time_and_easing(id, on, 0.2, motion::out);
     let tall = r.height();
     ui.painter().rect_filled(r, tall / 2.0, p.over.lerp_to_gamma(p.accent, k));

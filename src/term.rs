@@ -357,6 +357,10 @@ impl Shared {
     pub fn wrong(&self, why: &'static str) {
         *lock(&self.wrong) = Some(why);
     }
+    /// Ritira le domande in coda: chi le ha fatte riceve un no.
+    pub(crate) fn drop_asks(&self) {
+        lock(&self.asks).clear();
+    }
     pub fn refuse(&self) {
         self.refused.store(true, Ordering::Release);
     }

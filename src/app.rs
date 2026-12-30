@@ -95,6 +95,7 @@ mod settings;
 mod start;
 mod teams;
 use panes::{Drag, Thing, Win, Zones};
+use pics::Art;
 
 enum Page {
     /// Le aperture rapide: la pagina dietro al `+`.
@@ -109,6 +110,8 @@ struct Term {
     v: View,
     ask: Option<(Ask, Vec<String>, bool)>,
     group: String,
+    /// Il gruppo di cui dirige gli altri agenti: vale solo finché ci resta.
+    leads: Option<String>,
     /// I salti attraversati: a cassaforte chiusa non si potrebbero ritrovare.
     chain: Vec<Profile>,
     /// Scollegata di proposito: la scheda resta, pronta per essere ricollegata.
@@ -177,7 +180,8 @@ enum Dialog {
     Import(pack::Import),
     /// Le chiavi degli agenti: le variabili note, poi le altre, una per riga.
     Keys { known: Vec<(&'static str, String)>, more: String },
-    Info(String, String),
+    /// Un avviso; importando, anche quante connessioni sono arrivate, sostituite e lasciate.
+    Info { art: Art, title: String, text: String, counts: Option<[usize; 3]> },
     Update { version: String, admin: bool },
     /// Chiudere una scheda (il suo numero), o tutto: quante sessioni e quante copie si fermano.
     Close { target: Closing, live: usize, copies: usize, active: bool },
@@ -354,6 +358,8 @@ enum Deed {
     Tunnels(u64),
     /// Toglie all'agente di quella scheda ciò che gli si era permesso.
     Revoke(u64),
+    /// Fa di quell'agente l'orchestratore del suo gruppo, o smette.
+    Lead(u64),
     /// Comincia o smette di scrivere la sessione in un file.
     Record(u64),
     /// Mette nel modulo una connessione aperta e mai salvata.
@@ -384,6 +390,10 @@ impl Edit {
     }
 }
 
+/// Come si chiamano nella cassaforte le protezioni dagli agenti.
+const SAFE_MODE: &str = "safe_mode";
+const AGENT_RISK: &str = "agent_risk";
+
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, open: Option<Profile>) -> Self {
         duck::install(&cc.egui_ctx);
@@ -393,9 +403,43 @@ impl App {
         duck::set_glass(set.transparency);
         frame::glass(&cc.egui_ctx);
         let logo = Self::logos(&cc.egui_ctx, set.accent);
-        let mut app = App {
+        let safe = if Vault::exists(store::dir()) { Safe::Locked } else { Safe::None };
+        let mut app = Self::empty(set, safe, logo, frame::Win::new(cc), Keeper::new());
+        app.apply_theme(&cc.egui_ctx);
+        if duck::PHONE {
+            cc.egui_ctx.set_zoom_factor(1.1);
+            #[cfg(handheld)]
+            crate::handset::watch_insets(cc.egui_ctx.clone());
+        }
+        let sources = store::dir().join("suggestions.json");
+        if let Some(s) = std::fs::read(&sources).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+            app.hist.sources = s;
+        } else {
+            app.tell(Art::Private, tr("Sessione privata"), privacy_notice());
+            app.save_sources();
+        }
+        if app.hist.sources.local {
+            app.hist.read_shells();
+        }
+        if app.set.stay != Stay::No && matches!(app.safe, Safe::Locked) {
+            let how = app.set.stay;
+            app.work(&cc.egui_ctx, move || Vault::reopen(store::dir(), &stay::take(store::dir(), how).ok_or(vault::Error::Shut)?));
+        }
+        app.wake_up(&cc.egui_ctx);
+        // Da sola non si apre nessuna shell: tornano quelle di prima, o si sceglie dalla pagina.
+        if let Some(p) = &open {
+            app.open(&cc.egui_ctx, p.clone(), None);
+        }
+        if app.tabs.is_empty() {
+            app.start_tab();
+        }
+        app
+    }
+
+    fn empty(set: crate::model::Settings, safe: Safe, logo: [egui::TextureHandle; 2], frame: frame::Win, keep: Option<Keeper>) -> Self {
+        App {
             set,
-            safe: if Vault::exists(store::dir()) { Safe::Locked } else { Safe::None },
+            safe,
             unlock: String::new(),
             unlock_error: None,
             preferring: false,
@@ -433,43 +477,14 @@ impl App {
             title: String::new(),
             heard: Heard::default(),
             updater: Updater::new(),
-            frame: frame::Win::new(cc),
+            frame,
             leaving: false,
             restart: false,
-            keep: Keeper::new(),
+            keep,
             waiting: None,
             look: Default::default(),
             back: None,
-        };
-        app.apply_theme(&cc.egui_ctx);
-        if duck::PHONE {
-            cc.egui_ctx.set_zoom_factor(1.1);
-            #[cfg(handheld)]
-            crate::handset::watch_insets(cc.egui_ctx.clone());
         }
-        let sources = store::dir().join("suggestions.json");
-        if let Some(s) = std::fs::read(&sources).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
-            app.hist.sources = s;
-        } else {
-            app.info(tr("Sessione privata"), privacy_notice());
-            app.save_sources();
-        }
-        if app.hist.sources.local {
-            app.hist.read_shells();
-        }
-        if app.set.stay != Stay::No && matches!(app.safe, Safe::Locked) {
-            let how = app.set.stay;
-            app.work(&cc.egui_ctx, move || Vault::reopen(store::dir(), &stay::take(store::dir(), how).ok_or(vault::Error::Shut)?));
-        }
-        app.wake_up(&cc.egui_ctx);
-        // Da sola non si apre nessuna shell: tornano quelle di prima, o si sceglie dalla pagina.
-        if let Some(p) = &open {
-            app.open(&cc.egui_ctx, p.clone(), None);
-        }
-        if app.tabs.is_empty() {
-            app.start_tab();
-        }
-        app
     }
 
     fn logos(ctx: &Context, accent: u8) -> [egui::TextureHandle; 2] {
@@ -490,7 +505,65 @@ impl App {
     }
 
     fn info(&mut self, title: &str, text: impl Into<String>) {
-        self.dialog = Some(Dialog::Info(title.into(), text.into()));
+        self.tell(Art::Warn, title, text);
+    }
+
+    /// Un avviso con la figura di ciò di cui parla.
+    fn tell(&mut self, art: Art, title: &str, text: impl Into<String>) {
+        self.dialog = Some(Dialog::Info { art, title: title.into(), text: text.into(), counts: None });
+    }
+
+    /// Spegne o riaccende una protezione dagli agenti. Per spegnerla serve la cassaforte aperta: è lì che
+    /// resta scritto che l'ha deciso chi la usa.
+    fn ease(&mut self, what: &'static str, on: bool) {
+        if !on {
+            if !matches!(self.safe, Safe::Open(_)) {
+                return self.tell(Art::Vault, tr("Cassaforte chiusa"), tr("Questa protezione si spegne solo a cassaforte aperta."));
+            }
+            self.amend(|v| {
+                v.eased.insert(what.into());
+            });
+            if !matches!(&self.safe, Safe::Open(v) if v.data.eased.contains(what)) {
+                return;
+            }
+        }
+        *Self::guard(&mut self.set, what) = on;
+        self.save_settings();
+    }
+
+    fn guard<'a>(set: &'a mut Settings, what: &str) -> &'a mut bool {
+        if what == SAFE_MODE { &mut set.safe_mode } else { &mut set.warn_risky_agents }
+    }
+
+    /// Le protezioni spente nel file ma non da qui, e quelle riaccese di cui resta la vecchia conferma.
+    fn unconfirmed(set: &mut Settings, eased: &std::collections::BTreeSet<String>) -> (Vec<&'static str>, Vec<&'static str>) {
+        let (mut back, mut stale) = (vec![], vec![]);
+        for what in [SAFE_MODE, AGENT_RISK] {
+            match (*Self::guard(set, what), eased.contains(what)) {
+                (false, false) => back.push(what),
+                (true, true) => stale.push(what),
+                _ => {}
+            }
+        }
+        (back, stale)
+    }
+
+    /// Prima di dire agli agenti cosa possono fare: a cassaforte aperta decide lei, non il file.
+    fn check_guards(&mut self) {
+        let Safe::Open(v) = &mut self.safe else { return };
+        let (back, stale) = Self::unconfirmed(&mut self.set, &v.data.eased);
+        if !stale.is_empty() {
+            v.data.eased.retain(|x| !stale.contains(&x.as_str()));
+            // Se il disco non risponde ci pensa il prossimo salvataggio: qui si passa a ogni fotogramma.
+            let _ = v.save();
+        }
+        if !back.is_empty() {
+            for what in back {
+                *Self::guard(&mut self.set, what) = true;
+            }
+            self.save_settings();
+            self.tell(Art::Guard, tr("Protezione dagli agenti riaccesa"), tr("Nelle preferenze era spenta, ma non risulta spenta da te in questa cassaforte: può averla cambiata un altro programma, o una versione precedente. Se la vuoi spenta, spegnila di nuovo in Impostazioni › Permessi."));
+        }
     }
 
     fn save_settings(&mut self) {
@@ -615,7 +688,7 @@ impl App {
         let group = group.unwrap_or_else(|| own.group.clone());
         let mut s = Session::resume(ctx, p, chain.clone(), self.set.scrollback, scheme, &text, parked);
         s.profile = own;
-        let page = Page::Term(Box::new(Term { private, s, v: View::default(), ask: None, group, chain, parked, files: Default::default(), links: Default::default(), back: Back::default(), log, kept: Instant::now(), wipe: None }));
+        let page = Page::Term(Box::new(Term { private, s, v: View::default(), ask: None, group, leads: None, chain, parked, files: Default::default(), links: Default::default(), back: Back::default(), log, kept: Instant::now(), wipe: None }));
         match at {
             Some(i) => {
                 self.tabs[i].page = page;
@@ -673,7 +746,49 @@ impl App {
         }
     }
 
+    /// Ciò che un agente può fare davvero adesso: a safe mode spenta non si chiede. Un divieto scelto per un
+    /// gruppo resta, e a cassaforte chiusa non si passa comunque.
+    fn allowed(safe: &Safe, safe_mode: bool, group: &str) -> crate::model::Reach {
+        use crate::model::Reach;
+        match Self::reach(safe, group) {
+            Reach::Ask if !safe_mode => Reach::Full,
+            x => x,
+        }
+    }
+
+    /// Se in quella scheda c'è un agente: aperto da qui, o avviato a mano e già al lavoro sul gruppo.
+    fn is_agent(t: &Term) -> bool {
+        (t.s.profile.kind == Kind::Local && crate::agents::is_agent(&t.s.profile.command)) || crate::agents::active(&t.s.shared).is_some()
+    }
+
+    /// Un orchestratore per gruppo: due che si danno ordini a vicenda non finirebbero più.
+    fn lead(tabs: &mut [Tab], tab: u64) {
+        let Some((group, was)) = tabs.iter().find(|t| t.id == tab).and_then(|t| if let Page::Term(x) = &t.page { Some((x.group.clone(), x.leads.is_some())) } else { None }) else { return };
+        if group.is_empty() {
+            return;
+        }
+        for t in tabs {
+            if let Page::Term(x) = &mut t.page
+                && x.group == group
+            {
+                x.leads = (t.id == tab && !was).then(|| group.clone());
+            }
+        }
+    }
+
+    /// Chi ha lasciato il gruppo non lo dirige più, neppure se poi ci torna.
+    fn step_down(tabs: &mut [Tab]) {
+        for t in tabs {
+            if let Page::Term(x) = &mut t.page
+                && x.leads.as_ref().is_some_and(|g| *g != x.group)
+            {
+                x.leads = None;
+            }
+        }
+    }
+
     /// Per ogni shell locale, le altre console del suo gruppo: SSH, Telnet, seriali, locali.
+    /// Le schede degli altri agenti le vede solo l'orchestratore.
     /// La shell comune no: è di chi usa l'app, e da lì un agente parlerebbe a tutte senza chiederlo.
     fn seats(tabs: &[Tab], reach: impl Fn(&str) -> crate::model::Reach) -> Vec<crate::agents::Seat> {
         use crate::agents::{Peer, Seat};
@@ -685,10 +800,10 @@ impl App {
             let list = if x.group.is_empty() { vec![] } else { Self::members(tabs, &x.group) };
             let peers = list
                 .into_iter()
-                .filter(|m| m.tab != id)
-                .map(|m| Peer { name: m.name, kind: m.s.profile.kind.label(), shared: m.s.shared.clone(), screen: m.s.screen.clone() })
+                .filter(|m| m.tab != id && (x.leads.is_some() || !m.agent))
+                .map(|m| Peer { name: m.name, kind: m.s.profile.kind.label(), agent: m.agent, shell: m.agent && !crate::agents::is_agent(&m.s.profile.command), shared: m.s.shared.clone(), screen: m.s.screen.clone() })
                 .collect();
-            Seat { me: x.s.shared.clone(), group: x.group.clone(), reach: reach(&x.group), agent: crate::agents::is_agent(&x.s.profile.command), peers }
+            Seat { me: x.s.shared.clone(), group: x.group.clone(), reach: reach(&x.group), agent: crate::agents::is_agent(&x.s.profile.command), leads: x.leads.is_some(), peers }
         })
         .collect()
     }
@@ -777,6 +892,25 @@ impl App {
         }
     }
 
+    /// Anche un agente appena aperto o ripristinato, ancora senza token, resta un agente.
+    fn common_ready(&self, name: &str) -> bool {
+        self.tabs.iter().filter(|t| Self::in_group(t, name) && matches!(&t.page, Page::Term(x) if !Self::is_agent(x))).nth(1).is_some()
+    }
+
+    fn shell_id(&self, name: &str) -> Option<u64> {
+        self.tabs.iter().find(|t| matches!(&t.page, Page::Group(g) if g.name == name)).map(|t| t.id)
+    }
+
+    fn focus_group(&mut self, name: &str) {
+        if self.shell_id(name).is_some() || self.common_ready(name) {
+            self.group_tab(name);
+        } else if self.tabs.get(self.active).is_some_and(|t| Self::in_group(t, name)) {
+            self.go(self.active);
+        } else if let Some(i) = self.tabs.iter().position(|t| Self::in_group(t, name)) {
+            self.go(i);
+        }
+    }
+
     fn in_group(t: &Tab, name: &str) -> bool {
         matches!(&t.page, Page::Term(t) if name.is_empty() || t.group == name)
     }
@@ -847,15 +981,15 @@ impl App {
             }
         }
         let new = self.unopened(name);
-        let first = !self.tabs.iter().any(|t| matches!(&t.page, Page::Group(g) if g.name == name));
+        let first = self.shell_id(name).is_none();
         let arrange = first || !new.is_empty();
         for p in new {
             self.open(ctx, p, None);
         }
-        self.group_tab(name);
+        self.focus_group(name);
         // Su uno schermo stretto dieci riquadri non si leggono: restano le schede.
         let area = ctx.content_rect().size();
-        if arrange && self.set.grid && area.x >= 700.0 && self.group_state(name).0 > 1 {
+        if arrange && self.set.grid && area.x >= 700.0 && self.tabs.iter().filter(|t| Self::in_group(t, name)).nth(1).is_some() {
             self.grid(area, name);
         }
     }
@@ -950,7 +1084,7 @@ impl App {
             let base = x.s.profile.title();
             let same = v.iter().filter(|m| m.s.profile.title() == base).count();
             let name = if same == 0 { base } else { format!("{base} ({})", same + 1) };
-            v.push(Member { tab: t.id, name, s: &x.s, asking: x.ask.as_ref().is_some_and(|a| !a.0.reply.is_closed()) || x.s.shared.has_ask() });
+            v.push(Member { tab: t.id, name, s: &x.s, agent: Self::is_agent(x), asking: x.ask.as_ref().is_some_and(|a| !a.0.reply.is_closed()) || x.s.shared.has_ask() });
         }
         v
     }
@@ -1001,7 +1135,7 @@ impl App {
                 let (ctx, alone) = (ui.ctx().clone(), !self.tabs.iter().any(|t| Self::in_group(t, &name)));
                 if let Some(p) = unopened.into_iter().nth(n) {
                     self.open(&ctx, p, None);
-                    self.group_tab(&name);
+                    self.focus_group(&name);
                     // Torna con le altre, se stavano insieme.
                     let area = ctx.content_rect().size();
                     if grid || (alone && self.set.grid && area.x >= 700.0) {
@@ -1080,7 +1214,7 @@ impl App {
         // Rimasta una sola, non c'è più niente da comandare insieme.
         let mut alone = None;
         if let Page::Term(t) = &gone.page
-            && !t.group.is_empty()
+            && !t.group.is_empty() && self.shell_id(&t.group).is_some()
         {
             let left: Vec<u64> = self.tabs.iter().filter(|x| Self::in_group(x, &t.group)).map(|x| x.id).collect();
             if let [last] = left[..] {
@@ -1250,7 +1384,7 @@ impl App {
                 }
             }
             Safe::None => self.dialog = Some(Dialog::Create { a: String::new(), b: String::new(), then: Some(p), focus: true }),
-            Safe::Locked | Safe::Working(_) => self.info(tr("Cassaforte chiusa"), tr("Sbloccala con la password, poi salva di nuovo.")),
+            Safe::Locked | Safe::Working(_) => self.tell(Art::Vault, tr("Cassaforte chiusa"), tr("Sbloccala con la password, poi salva di nuovo.")),
         }
     }
 
@@ -1362,7 +1496,7 @@ impl App {
     #[cfg(not(handheld))]
     fn import(&mut self) {
         let Safe::Open(v) = &mut self.safe else {
-            return self.info(tr("Cassaforte chiusa"), tr("Sblocca o crea la cassaforte prima di importare: le connessioni finiscono lì."));
+            return self.tell(Art::Vault, tr("Cassaforte chiusa"), tr("Sblocca o crea la cassaforte prima di importare: le connessioni finiscono lì."));
         };
         let (found, skipped) = import::review();
         let before = v.data.clone();
@@ -1385,9 +1519,9 @@ impl App {
             lines.push(format!("{}\n{}", tr("OpenSSH: direttive non importate (file:riga)"), skipped.join("\n")));
         }
         if lines.is_empty() {
-            return self.info(tr("Importazione"), tr("Non ho trovato connessioni di OpenSSH, PuTTY o Tabby su questo computer."));
+            return self.tell(Art::Import, tr("Importazione"), tr("Non ho trovato connessioni di OpenSSH, PuTTY o Tabby su questo computer."));
         }
-        self.info(tr("Importazione"), format!("{}\n\n{}", lines.join("\n"), tr("Le password non si importano: ogni programma le tiene chiuse a modo suo.")));
+        self.tell(Art::Import, tr("Importazione"), format!("{}\n\n{}", lines.join("\n"), tr("Le password non si importano: ogni programma le tiene chiuse a modo suo.")));
     }
 
     // ---- menu ----
@@ -1443,13 +1577,14 @@ impl App {
             }
             Deed::Revoke(tab) => {
                 if let Some(Page::Term(t)) = self.tabs.iter().find(|t| t.id == tab).map(|t| &t.page) {
-                    if matches!(Self::reach(&self.safe, &t.group), crate::model::Reach::Full | crate::model::Reach::Read) {
+                    if matches!(Self::allowed(&self.safe, self.set.safe_mode, &t.group), crate::model::Reach::Full | crate::model::Reach::Read) {
                         crate::agents::block(&t.s.shared, true);
                     } else {
                         crate::agents::revoke(&t.s.shared);
                     }
                 }
             }
+            Deed::Lead(tab) => Self::lead(&mut self.tabs, tab),
             Deed::Keep(q) => self.keep_connection(q),
             Deed::Record(tab) => {
                 let Some(Page::Term(t)) = self.tabs.iter().find(|t| t.id == tab).map(|t| &t.page) else { return };
@@ -1484,8 +1619,10 @@ impl App {
 
     /// Apre `p` fra le macchine di `group` senza cambiare ciò che è salvato.
     fn lend(&mut self, ctx: &Context, group: &str, p: Profile) {
-        let shell = self.tabs.iter().find(|t| matches!(&t.page, Page::Group(g) if g.name == group)).map(|t| t.id);
-        let grid = shell.is_some_and(|id| self.gridded(id, group));
+        let grid = match self.shell_id(group) {
+            Some(id) => self.gridded(id, group),
+            None => self.wins.iter().any(|w| w.root.panes().len() > 1 && self.gridded(w.focus, group)),
+        };
         let before = self.next;
         self.open(ctx, p, None);
         if self.next == before {
@@ -1494,7 +1631,7 @@ impl App {
         if let Some(Page::Term(t)) = self.tabs.last_mut().map(|t| &mut t.page) {
             t.group = group.into();
         }
-        self.group_tab(group);
+        self.focus_group(group);
         if grid {
             self.grid(ctx.content_rect().size(), group);
         }
@@ -1550,6 +1687,14 @@ impl App {
         if (t.s.shared.tunnels().is_some() || t.links.open) && duck::item(ui, '\u{eb15}', if t.links.open { tr("Chiudi i tunnel") } else { tr("Tunnel") }, "").clicked() {
             out = Some(Deed::Tunnels(tab.id));
             ui.close();
+        }
+        if !t.group.is_empty() && Self::is_agent(t) {
+            let on = t.leads.is_some();
+            let tip = if on { tr("Tornerà un agente come gli altri del gruppo") } else { tr("Potrà parlare agli altri agenti del gruppo, dare loro compiti e leggere cosa rispondono. Ce n'è uno per gruppo") };
+            if duck::item(ui, '\u{f01a5}', if on { tr("Non è più orchestratore") } else { tr("Rendi orchestratore") }, "").on_hover_text(tip).clicked() {
+                out = Some(Deed::Lead(tab.id));
+                ui.close();
+            }
         }
         if t.s.shared.token().is_some() {
             let blocked = crate::agents::blocked(&t.s.shared);
@@ -1652,9 +1797,17 @@ impl App {
             Page::Group(g) => Self::private_group(&self.tabs, &g.name),
             Page::Start => false,
         });
-        let (c, button) = settings::bar_button(ui, p, private, tr("Sessione privata"));
+        let free = !cfg!(handheld) && !self.set.safe_mode;
+        let (c, button) = settings::bar_button(ui, p, private, if free { tr("Sessione privata · safe mode degli agenti spenta") } else { tr("Sessione privata e agenti") });
         let state = Privacy::of(private, self.set.private_new);
         state.paint(ui, p, c);
+        // Un permesso così largo si vede sempre, senza aprire niente.
+        let k = ui.ctx().animate_bool_with_time_and_easing(button.id.with("safe mode"), free, 0.3, crate::motion::back);
+        if k > 0.0 {
+            let at = c + vec2(5.5, 5.0);
+            ui.painter().circle_filled(at, 4.6 * k, p.solid);
+            ui.painter().circle_filled(at, 3.2 * k, p.red);
+        }
         egui::Popup::menu(&button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             duck::menu_padding(ui);
             let screen = ui.ctx().content_rect().size();
@@ -1698,6 +1851,13 @@ impl App {
                     ui.close();
                 }
                 Frame::new().inner_margin(Margin::symmetric(10, 0)).show(ui, |ui| ui.vertical(|ui| duck::caption(ui, p, privacy_notice())));
+                if !cfg!(handheld) {
+                    ui.separator();
+                    duck::menu_title(ui, tr("Agenti AI"));
+                    if pics::safe_mode(ui, p, self.set.safe_mode).clicked() {
+                        self.ease(SAFE_MODE, !self.set.safe_mode);
+                    }
+                }
                 ui.separator();
                 duck::menu_title(ui, tr("Fonti dei suggerimenti"));
                 self.sources(ui, p);
@@ -1828,11 +1988,14 @@ impl App {
             self.gap(ui, p, Some(win.id));
             let t = &self.tabs[i];
             let on = w == current && !self.preferring;
-            let (r, resp) = ui.allocate_exact_size(vec2(self.tab_width(ui, &face, win.id, share, on), duck::BAR), Sense::click_and_drag());
+            let (r, _) = ui.allocate_exact_size(vec2(self.tab_width(ui, &face, win.id, share, on), duck::BAR), Sense::hover());
+            // Un nome suo: contando i pezzi della barra cambierebbe appena accanto compare un tasto, e la
+            // scheda premuta sfuggirebbe di mano.
+            let resp = ui.interact(r, Id::unique(("scheda", win.id)), Sense::click_and_drag());
             self.zones.strip.push((win.id, r));
             let open = r.width() > face.width(ui) * 0.8;
             let x = egui::Rect::from_center_size(r.right_center() - vec2(20.0, 0.0), if duck::PHONE { vec2(36.0, duck::BAR) } else { vec2(20.0, 20.0) });
-            let xr = ui.interact(x, ui.scope_id().with(("chiudi", win.id)), Sense::click());
+            let xr = ui.interact(x, Id::unique(("chiudi la scheda", win.id)), Sense::click());
             let hover = self.drag.is_none() && (resp.hovered() || xr.hovered());
             if hover {
                 over = Some(win.id);
@@ -1983,6 +2146,9 @@ impl App {
         if let Some(k) = t.s.shared.kex() {
             let how = if k.post_quantum { tr("post-quantum") } else { tr("classico") };
             out += &tf!("\nKey exchange {}: {}\nCipher: {}", how, k.name, k.cipher);
+        }
+        if t.leads.is_some() {
+            out += &format!("\n{}", tf!("Orchestratore degli agenti in {}", t.group));
         }
         if crate::agents::blocked(&t.s.shared) {
             out += &tf!("\nAgente: {}", tr("bloccato"));
@@ -2176,7 +2342,8 @@ impl App {
     // ---- dialoghi ----
 
     /// Le domande della sessione visibile: impronta, password, codici.
-    fn ask(&mut self, ctx: &Context, p: &Palette) {
+    /// Vero finché c'è una domanda aperta.
+    fn ask(&mut self, ctx: &Context, p: &Palette) -> bool {
         // Prima il riquadro attivo, poi gli altri visibili; nella shell comune si risponde anche
         // per le sessioni del gruppo, una alla volta.
         let asking = |i: &usize| matches!(&self.tabs[*i].page, Page::Term(t) if t.ask.as_ref().is_some_and(|a| !a.0.reply.is_closed()) || t.s.shared.has_ask());
@@ -2186,8 +2353,8 @@ impl App {
             Page::Group(g) => Self::members(&self.tabs, &g.name).into_iter().find(|m| m.asking).and_then(|m| self.index(m.tab)),
             _ => None,
         });
-        let Some(at) = seen.iter().copied().chain(grouped).find(asking) else { return };
-        let Page::Term(t) = &mut self.tabs[at].page else { return };
+        let Some(at) = seen.iter().copied().chain(grouped).find(asking) else { return false };
+        let Page::Term(t) = &mut self.tabs[at].page else { return false };
         if let Some((a, ..)) = &t.ask
             && a.reply.is_closed()
         {
@@ -2199,14 +2366,22 @@ impl App {
                 (a, values, true)
             });
         }
-        let who = t.s.profile.title();
-        let Some((a, values, fresh)) = &mut t.ask else { return };
+        let (who, kind) = (t.s.profile.title(), t.s.profile.kind);
+        let Some((a, values, fresh)) = &mut t.ask else { return false };
         let mut done = None;
-        let r = duck::modal("domanda").frame(Frame::popup(&ctx.global_style()).inner_margin(18)).show(ctx, |ui| {
+        let r = duck::modal("domanda").frame(pics::dialog_frame(&ctx.global_style())).show(ctx, |ui| {
             ui.set_width(dialog_width(ui));
             ui.spacing_mut().item_spacing.y = 10.0;
-            ui.heading(&a.title);
-            duck::caption(ui, p, &who);
+            let art = if !a.choices.is_empty() {
+                Art::Agent
+            } else if a.danger {
+                Art::Warn
+            } else if !a.fields.is_empty() {
+                Art::Key
+            } else {
+                pics::kind(kind)
+            };
+            pics::hero(ui, p, art, &a.title, &who);
             if a.literal {
                 // Non riformattare come impronta un eventuale «SHA256:» nel comando.
                 ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.45).show(ui, |ui| {
@@ -2264,24 +2439,23 @@ impl App {
         if let Some(ok) = done {
             let (a, values, _) = t.ask.take().expect("appena vista");
             if ok && a.mute == Some(true) {
-                self.set.warn_risky_agents = false;
-                self.save_settings();
+                self.ease(AGENT_RISK, false);
             }
             answer(a.reply, ok.then_some(values));
             self.grab = true;
         }
+        true
     }
 
     fn dialogs(&mut self, ctx: &Context, p: &Palette) {
         let Some(mut d) = self.dialog.take() else { return };
         let mut keep = true;
-        let r = duck::modal("dialogo").frame(Frame::popup(&ctx.global_style()).inner_margin(18)).show(ctx, |ui| {
+        let r = duck::modal("dialogo").frame(pics::dialog_frame(&ctx.global_style())).show(ctx, |ui| {
             ui.set_width(dialog_width(ui));
             ui.spacing_mut().item_spacing.y = 10.0;
             match &mut d {
                 Dialog::Create { a, b, then, focus } => {
-                    ui.heading(tr("Crea la cassaforte"));
-                    ui.label(tr("Le connessioni salvate, password comprese, stanno in un file cifrato. Scegli la password che lo apre: se la perdi non c'è modo di recuperarle."));
+                    pics::hero(ui, p, Art::VaultNew, tr("Crea la cassaforte"), tr("Le connessioni salvate, password comprese, stanno in un file cifrato. Scegli la password che lo apre: se la perdi non c'è modo di recuperarle."));
                     if let Some(ok) = two_passwords(ui, p, a, b, focus, tr("Crea")) {
                         keep = false;
                         if ok {
@@ -2292,8 +2466,7 @@ impl App {
                     }
                 }
                 Dialog::ChangePassword { a, b, focus } => {
-                    ui.heading(tr("Cambia password"));
-                    ui.label(tr("La password di prima non aprirà ciò che salvi da adesso. Le copie già fatte della cassaforte restano apribili con quella."));
+                    pics::hero(ui, p, Art::Vault, tr("Cambia password"), tr("La password di prima non aprirà ciò che salvi da adesso. Le copie già fatte della cassaforte restano apribili con quella."));
                     if let Some(ok) = two_passwords(ui, p, a, b, focus, tr("Cambia")) {
                         keep = false;
                         if ok && matches!(self.safe, Safe::Open(_)) {
@@ -2305,8 +2478,7 @@ impl App {
                 }
                 Dialog::Paste { tab, text } => {
                     let n = text.trim_end().lines().count();
-                    ui.heading(tf!("Incollare {} righe?", n));
-                    ui.label(tr("Il programma in ascolto le eseguirà una dopo l'altra."));
+                    pics::hero(ui, p, Art::Paste, &tf!("Incollare {} righe?", n), tr("Il programma in ascolto le eseguirà una dopo l'altra."));
                     Frame::new().fill(p.bg_field_alt).corner_radius(duck::FIELD).inner_margin(8).show(ui, |ui| {
                         ScrollArea::both().max_height(200.0).auto_shrink([false, true]).show(ui, |ui| {
                             let head: String = text.trim_end().chars().take(4000).collect();
@@ -2325,8 +2497,7 @@ impl App {
                     });
                 }
                 Dialog::Delete(name) => {
-                    ui.heading(tf!("Eliminare «{}»?", name));
-                    ui.label(tr("La connessione e la sua password spariscono dalla cassaforte."));
+                    pics::hero(ui, p, Art::Delete, &tf!("Eliminare «{}»?", name), tr("La connessione e la sua password spariscono dalla cassaforte."));
                     duck::answers(ui, |ui| {
                         if duck::danger(ui, p, tr("Elimina")).clicked() {
                             keep = false;
@@ -2339,8 +2510,7 @@ impl App {
                     });
                 }
                 Dialog::DropGroup(g) => {
-                    ui.heading(tf!("Eliminare il gruppo «{}»?", g));
-                    ui.label(tr("Le sue connessioni restano salvate, senza gruppo. Spariscono le impostazioni del gruppo."));
+                    pics::hero(ui, p, Art::Delete, &tf!("Eliminare il gruppo «{}»?", g), tr("Le sue connessioni restano salvate, senza gruppo. Spariscono le impostazioni del gruppo."));
                     duck::answers(ui, |ui| {
                         if duck::danger(ui, p, tr("Elimina")).clicked() {
                             keep = false;
@@ -2354,8 +2524,7 @@ impl App {
                 Dialog::Export(d) => keep = self.export_dialog(ui, p, d),
                 Dialog::Import(d) => keep = self.import_dialog(ui, p, d),
                 Dialog::Keys { known, more } => {
-                    ui.heading(tr("Chiavi degli agenti"));
-                    ui.label(tr("Stanno nella cassaforte, e arrivano solo agli agenti aperti dalla pagina del +. Vuote: l'agente usa l'accesso che ha già."));
+                    pics::hero(ui, p, Art::Key, tr("Chiavi degli agenti"), tr("Stanno nella cassaforte, e arrivano solo agli agenti aperti dalla pagina del +. Vuote: l'agente usa l'accesso che ha già."));
                     for (name, value) in known.iter_mut() {
                         duck::caption(ui, p, name);
                         ui.add_space(-6.0);
@@ -2378,7 +2547,7 @@ impl App {
                     });
                 }
                 Dialog::Close { target, live, copies, active } => {
-                    ui.heading(if *live > 1 { tf!("Chiudere {} sessioni?", live) } else { tr("Chiudere?").into() });
+                    pics::hero(ui, p, Art::Close, &if *live > 1 { tf!("Chiudere {} sessioni?", live) } else { tr("Chiudere?").into() }, "");
                     if *copies > 0 {
                         ui.label(tr("Ci sono copie di file in corso: si fermano a metà, e ciò che è incompleto viene tolto."));
                     }
@@ -2406,7 +2575,7 @@ impl App {
                 }
                 Dialog::Broadcast { tab, command, targets, mute } => {
                     let count = targets.iter().filter(|t| t.selected).count();
-                    ui.heading(tf!("Eseguire su {} macchine?", count));
+                    pics::hero(ui, p, Art::Many, &tf!("Eseguire su {} macchine?", count), "");
                     ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.4).show(ui, |ui| {
                         ui.label(RichText::new(command.as_str()).monospace());
                         for target in targets.iter() {
@@ -2432,10 +2601,11 @@ impl App {
                     });
                 }
                 Dialog::Icon { of, filter, focus } => {
-                    match of {
-                        Whose::Tab(_) | Whose::Form => ui.heading(tr("Icona della scheda")),
-                        Whose::Group(g) => ui.heading(tf!("Icona del gruppo {}", g)),
+                    let title = match of {
+                        Whose::Tab(_) | Whose::Form => tr("Icona della scheda").to_owned(),
+                        Whose::Group(g) => tf!("Icona del gruppo {}", g),
                     };
+                    pics::hero(ui, p, Art::Look, &title, "");
                     if matches!(of, Whose::Group(_)) && !matches!(self.safe, Safe::Open(_)) {
                         duck::caption(ui, p, tr("Senza una cassaforte aperta vale fino alla chiusura di DuckTerm."));
                     }
@@ -2470,8 +2640,7 @@ impl App {
                     }
                 }
                 Dialog::Disconnect(name) => {
-                    ui.heading(tr("Disconnettere con un comando in corso?"));
-                    ui.label(tr("Il comando si interrompe a metà sulle macchine che non hanno finito, a meno che non giri in tmux o screen."));
+                    pics::hero(ui, p, Art::Close, tr("Disconnettere con un comando in corso?"), tr("Il comando si interrompe a metà sulle macchine che non hanno finito, a meno che non giri in tmux o screen."));
                     duck::answers(ui, |ui| {
                         if duck::danger(ui, p, tr("Disconnetti")).clicked() {
                             keep = false;
@@ -2483,8 +2652,7 @@ impl App {
                     });
                 }
                 Dialog::NewGroup { tab, name, focus } => {
-                    ui.heading(tr("Gruppo della sessione"));
-                    duck::caption(ui, p, tr("Nome, nuovo o esistente. Se la connessione è salvata, resta in questo gruppo."));
+                    pics::hero(ui, p, Art::Groups, tr("Gruppo della sessione"), tr("Nome, nuovo o esistente. Se la connessione è salvata, resta in questo gruppo."));
                     let r = ui.add(duck::field(name).hint_text(tr("Switch di accesso")).desired_width(f32::INFINITY));
                     if std::mem::take(focus) {
                         r.request_focus();
@@ -2501,7 +2669,7 @@ impl App {
                     });
                 }
                 Dialog::Update { version, admin } => {
-                    ui.heading(tf!("DuckTerm {} è pronto", version));
+                    pics::hero(ui, p, Art::Updates, &tf!("DuckTerm {} è pronto", version), "");
                     let open = self.tabs.iter().filter(|t| matches!(&t.page, Page::Term(x) if x.s.shared.status() == Status::Open)).count();
                     if open > 0 {
                         ui.label(tf!("Riavviando si chiudono le sessioni aperte ({}), con ciò che sta girando.", open));
@@ -2540,7 +2708,7 @@ impl App {
                 }
                 Dialog::Remove { at, dir, entries, forever } => {
                     let one = entries.len() == 1;
-                    ui.heading(if one { tf!("Eliminare «{}»?", entries[0].name) } else { tf!("Eliminare {} elementi?", entries.len()) });
+                    pics::hero(ui, p, Art::Delete, &if one { tf!("Eliminare «{}»?", entries[0].name) } else { tf!("Eliminare {} elementi?", entries.len()) }, dir);
                     let here = matches!(at.end, crate::files::Machine::Here(_));
                     let file = one && !entries[0].dir;
                     ui.label(if !*forever && here {
@@ -2558,7 +2726,6 @@ impl App {
                     } else {
                         tr("Spariscono dalla macchina remota. Non c'è un cestino.")
                     });
-                    duck::caption(ui, p, dir);
                     duck::answers(ui, |ui| {
                         if duck::danger(ui, p, tr("Elimina")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             keep = false;
@@ -2573,12 +2740,20 @@ impl App {
                         }
                     });
                 }
-                Dialog::Info(title, text) => {
-                    ui.heading(title.as_str());
-                    ui.label(text.as_str());
-                    if duck::primary(ui, p, tr("Va bene")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
-                        keep = false;
+                Dialog::Info { art, title, text, counts } => {
+                    pics::hero(ui, p, *art, title, "");
+                    if let Some([new, replaced, kept]) = counts {
+                        pics::tally(ui, p, &[(*new, tr("Nuove")), (*replaced, tr("Sostituite")), (*kept, tr("Lasciate com'erano"))]);
                     }
+                    if !text.is_empty() {
+                        ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.5).show(ui, |ui| ui.label(text.as_str()));
+                    }
+                    ui.add_space(4.0);
+                    duck::answers(ui, |ui| {
+                        if duck::primary(ui, p, tr("Va bene")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            keep = false;
+                        }
+                    });
                 }
             }
         });
@@ -2640,7 +2815,7 @@ impl App {
 }
 
 fn dialog_width(ui: &Ui) -> f32 {
-    (ui.ctx().content_rect().width() - 60.0).clamp(240.0, 440.0)
+    (ui.ctx().content_rect().width() - 60.0).clamp(240.0, 480.0)
 }
 
 fn answer(tx: oneshot::Sender<Option<Vec<String>>>, v: Option<Vec<String>>) {
@@ -2951,8 +3126,10 @@ impl eframe::App for App {
             }
         }
 
-        crate::agents::careful(self.set.warn_risky_agents);
-        crate::agents::publish(Self::seats(&self.tabs, |g| Self::reach(&self.safe, g)));
+        Self::step_down(&mut self.tabs);
+        self.check_guards();
+        crate::agents::careful(self.set.warn_risky_agents && self.set.safe_mode);
+        crate::agents::publish(Self::seats(&self.tabs, |g| Self::allowed(&self.safe, self.set.safe_mode, g)));
         self.watch_jobs(&ctx);
 
         #[cfg(target_os = "ios")]
@@ -2991,7 +3168,9 @@ impl eframe::App for App {
         self.opened_news();
         // Se nessuno ascolta la tastiera (un menu chiuso, un clic su un tasto) torna alla console.
         // Su Android vorrebbe dire far salire la tastiera da sola.
-        let asked = self.tabs.get(self.active).is_some_and(|t| matches!(&t.page, Page::Term(t) if t.ask.is_some()));
+        // Una domanda può essere di un altro riquadro: finché è aperta, ciò che si scrive non va alla console.
+        // Quella di una sessione che sta sotto aspetta che si esca dalle impostazioni.
+        let asked = !self.preferring && self.ask(&ctx, &p);
         if !duck::PHONE
             && !self.preferring
             && !asked
@@ -3001,10 +3180,6 @@ impl eframe::App for App {
             && !ctx.input(|i| i.pointer.any_down())
         {
             self.grab = true;
-        }
-        // Una domanda della sessione che sta sotto aspetta che si esca dalle impostazioni.
-        if !self.preferring {
-            self.ask(&ctx, &p);
         }
         self.dialogs(&ctx, &p);
         self.motion.finish(&ctx);
@@ -3081,15 +3256,66 @@ mod tests {
     use super::*;
     use crate::model::Reach;
 
-    fn tab(id: u64, group: &str, kind: Kind, host: &str) -> Tab {
+    pub(super) fn empty_app(ctx: &Context) -> App {
+        let logo = ctx.load_texture("test", egui::ColorImage::example(), Default::default());
+        App::empty(Default::default(), Safe::None, [logo.clone(), logo], Default::default(), None)
+    }
+
+    pub(super) fn tab(id: u64, group: &str, kind: Kind, host: &str) -> Tab {
         let p = Profile { host: host.into(), command: "sh".into(), group: group.into(), ..Profile::of(kind) };
         let mut s = Session::resume(&Context::default(), p.clone(), vec![], 10, schemes::pick("", true), b"", true);
         s.profile = p;
         if kind == Kind::Local {
             s.shared.set_token(format!("gettone {id}"));
         }
-        let page = Page::Term(Box::new(Term { private: false, s, v: View::default(), ask: None, group: group.into(), chain: vec![], parked: true, files: Default::default(), links: Default::default(), back: Back::default(), log: None, kept: Instant::now(), wipe: None }));
+        let page = Page::Term(Box::new(Term { private: false, s, v: View::default(), ask: None, group: group.into(), leads: None, chain: vec![], parked: true, files: Default::default(), links: Default::default(), back: Back::default(), log: None, kept: Instant::now(), wipe: None }));
         Tab { id, page, done: None }
+    }
+
+    /// Chiudere e riaprire la tastiera a ogni tocco di Ctrl: succede se la console perde il fuoco, anche
+    /// se lo riprende nello stesso fotogramma.
+    #[cfg(any(handheld, feature = "phone"))]
+    #[test]
+    fn the_key_bar_never_disturbs_the_keyboard() {
+        use eframe::egui::{Event, PointerButton, RawInput, Rect, pos2};
+        let ctx = Context::default();
+        let mut slot = tab(1, "", Kind::Local, "");
+        let Page::Term(t) = &mut slot.page else { unreachable!() };
+        let (set, scheme, hist) = (crate::model::Settings { suggest: false, ..Default::default() }, schemes::pick("", true), History::default());
+        let mut time = 0.0;
+        let mut frame = |t: &mut Term, events: Vec<Event>, grab: bool| {
+            time += 0.02;
+            let input = RawInput { time: Some(time), events, screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(390.0, 600.0))), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                Panel::bottom(Id::unique("tasti")).show(ui, |ui| touch_keys(ui, t, &duck::palette(true)));
+                CentralPanel::default().show(ui, |ui| drop(t.v.show(ui, 1, &t.s, "", &set, &scheme, &hist, grab)));
+            });
+            out.textures_delta.clear();
+            let ime = out.platform_output.ime;
+            (ime.is_some(), ime.is_some_and(|i| i.should_interrupt_composition))
+        };
+        frame(t, vec![], true);
+        for _ in 0..3 {
+            frame(t, vec![], false);
+        }
+        let press = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        // Tutta la barra: Ctrl, e ogni altro tasto.
+        let mut lit = 0;
+        for y in [530.0, 575.0] {
+            for x in (24..390).step_by(48) {
+                let at = pos2(x as f32, y);
+                let was = t.v.sticky_ctrl;
+                for events in [vec![Event::PointerMoved(at), press(at, true)], vec![], vec![press(at, false), Event::PointerGone], vec![]] {
+                    assert_eq!(frame(t, events, false), (true, false), "{x} {y}");
+                }
+                lit += usize::from(t.v.sticky_ctrl && !was);
+            }
+        }
+        assert_eq!(lit, 1, "Ctrl si è acceso una volta");
+        // Un programma che nasconde il cursore non chiude la tastiera.
+        let mut parser = alacritty_terminal::vte::ansi::Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new();
+        parser.advance(&mut *t.s.screen.lock(), b"\x1b[?25l");
+        assert_eq!(frame(t, vec![], false), (true, false));
     }
 
     #[test]
@@ -3229,6 +3455,58 @@ mod tests {
         for safe in [Safe::None, Safe::Locked, Safe::Working(rx)] {
             assert_eq!(App::reach(&safe, "web"), Reach::Never);
         }
+    }
+
+    #[test]
+    fn one_orchestrator_per_group_and_only_while_it_stays() {
+        let mut tabs = [tab(1, "web", Kind::Local, ""), tab(2, "web", Kind::Local, ""), tab(3, "web", Kind::Ssh, "srv")];
+        for t in &mut tabs[..2] {
+            let Page::Term(x) = &mut t.page else { unreachable!() };
+            x.s.profile.command = "agent:claude".into();
+        }
+        let sees = |tabs: &[Tab], id: u64| -> (bool, Vec<bool>) {
+            let me = format!("gettone {id}");
+            let s = App::seats(tabs, |_| Reach::Ask).into_iter().find(|s| s.me.token().as_ref() == Some(&me)).unwrap();
+            (s.leads, s.peers.iter().map(|p| p.agent).collect())
+        };
+        assert_eq!(sees(&tabs, 1), (false, vec![false]), "un agente non vede gli altri");
+        App::lead(&mut tabs, 1);
+        assert_eq!(sees(&tabs, 1), (true, vec![true, false]));
+        assert_eq!(sees(&tabs, 2), (false, vec![false]));
+        App::lead(&mut tabs, 2);
+        assert_eq!((sees(&tabs, 1).0, sees(&tabs, 2).0), (false, true), "ce n'è uno solo");
+        for g in ["db", "web"] {
+            let Page::Term(x) = &mut tabs[1].page else { unreachable!() };
+            x.group = g.into();
+            App::step_down(&mut tabs);
+            assert!(!sees(&tabs, 2).0, "uscito dal gruppo non lo riprende");
+        }
+        App::lead(&mut tabs, 1);
+        App::lead(&mut tabs, 1);
+        assert!(!sees(&tabs, 1).0);
+    }
+
+    #[test]
+    fn a_settings_file_alone_cannot_disarm_the_guards() {
+        // Ciò che scriverebbe un altro programma nel file delle preferenze.
+        let mut set: Settings = serde_json::from_str(r#"{"safe_mode":false,"warn_risky_agents":false}"#).unwrap();
+        let mut eased = std::collections::BTreeSet::new();
+        assert_eq!(App::unconfirmed(&mut set, &eased), (vec![SAFE_MODE, AGENT_RISK], vec![]));
+        eased.insert(SAFE_MODE.to_string());
+        assert_eq!(App::unconfirmed(&mut set, &eased), (vec![AGENT_RISK], vec![]));
+        // Riaccesa: la vecchia conferma se ne va, o basterebbe riscrivere il file.
+        set.safe_mode = true;
+        set.warn_risky_agents = true;
+        assert_eq!(App::unconfirmed(&mut set, &eased), (vec![], vec![SAFE_MODE]));
+    }
+
+    #[test]
+    fn safe_mode_off_never_opens_a_locked_vault() {
+        for on in [true, false] {
+            assert_eq!(App::allowed(&Safe::Locked, on, "web"), Reach::Never);
+            assert_eq!(App::allowed(&Safe::None, on, "web"), Reach::Never);
+        }
+        assert!(crate::model::Settings::default().safe_mode);
     }
 
     #[test]

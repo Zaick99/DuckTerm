@@ -6,11 +6,39 @@ use std::time::{Duration, Instant};
 use eframe::egui::Context;
 
 use super::{App, Page, Safe, Tab, Win};
-use crate::group::Group;
 use crate::keep::{self, Keeper, Old, OldWin, Saved, What};
 use crate::layout::Node;
 use crate::model::{Kind, Profile};
 use crate::vault::Vault;
+
+#[cfg(test)]
+mod common_shell_tests {
+    use super::*;
+    use crate::app::tests::{empty_app, tab};
+
+    #[test]
+    fn restore_checks_actual_tabs_before_restoring_shell_and_focus() {
+        let ctx = Context::default();
+        for connections in [1, 2] {
+            let mut original = empty_app(&ctx);
+            original.group_tab("lab"); // Vecchio salvataggio: la shell precede i membri.
+            let mut agent = tab(2, "lab", Kind::Local, "");
+            if let Page::Term(t) = &mut agent.page { t.s.profile.command = "agent:codex".into(); }
+            original.push(agent.page);
+            for i in 0..connections { original.push(tab(i + 3, "lab", Kind::Ssh, "one").page); }
+            original.grid(eframe::egui::vec2(1000.0, 800.0), "lab");
+            let mut restored = empty_app(&ctx);
+            restored.restore(&ctx, original.saved(), false);
+            assert_eq!(restored.wins.len(), 1);
+            let w = &restored.wins[0];
+            assert_eq!(w.root.panes().len(), if connections == 2 { 4 } else { 2 });
+            assert_eq!(w.focus, restored.tabs[restored.active].id);
+            assert_eq!(restored.shell_id("lab").is_some(), connections == 2);
+            assert_eq!(matches!(restored.tabs[restored.active].page, Page::Group(_)), connections == 2);
+            assert!(restored.groups().contains("lab"));
+        }
+    }
+}
 
 /// Ogni quanto si scrive il testo di chi ha scritto qualcosa.
 const REST: Duration = Duration::from_secs(20);
@@ -169,27 +197,18 @@ impl App {
         let (was, prefs) = (self.tabs.get(self.active).map(|t| (t.id, matches!(t.page, Page::Start))), self.preferring);
         let mut to: HashMap<u64, u64> = HashMap::new();
         let logs: Vec<String> = s.tabs.iter().filter_map(|o| if let What::Term { log, .. } = &o.page { Some(log.clone()) } else { None }).collect();
+        let mut shells = Vec::new();
         for o in s.tabs {
             match o.page {
-                What::Group(name) => {
-                    let had = self.tabs.iter().find(|t| matches!(&t.page, Page::Group(g) if g.name == name)).map(|t| t.id);
-                    let id = had.unwrap_or_else(|| {
-                        self.push(Page::Group(Box::new(Group::new(name))));
-                        self.next
-                    });
-                    to.insert(o.id, id);
-                }
+                What::Group(name) => shells.push((o.id, name)),
                 What::Term { profile, group, log, parked } => {
-                    if let Some(t) = self.tabs.iter().find(|t| matches!(&t.page, Page::Term(t) if !log.is_empty() && t.log.as_ref().is_some_and(|l| l.id == log))) {
-                        to.insert(o.id, t.id);
-                        continue;
-                    }
-                    // Una shell del computer già aperta prende il posto di quella di prima: mai due.
-                    if profile.kind == Kind::Local
-                        && let Some(t) = self.tabs.iter().find(|x| {
-                            !to.values().any(|id| *id == x.id) && matches!(&x.page, Page::Term(t) if !t.private && !t.log.as_ref().is_some_and(|l| logs.contains(&l.id)) && t.s.profile == Profile { cwd: t.s.profile.cwd.clone(), ..(*profile).clone() })
-                        })
-                    {
+                    // Il riquadro riusato deve riprendere anche il gruppo temporaneo.
+                    if let Some(t) = self.tabs.iter_mut().find(|x| matches!(&x.page, Page::Term(t) if
+                        (!log.is_empty() && t.log.as_ref().is_some_and(|l| l.id == log))
+                        || (profile.kind == Kind::Local && !to.values().any(|id| *id == x.id) && !t.private
+                            && !t.log.as_ref().is_some_and(|l| logs.contains(&l.id))
+                            && t.s.profile == Profile { cwd: t.s.profile.cwd.clone(), ..(*profile).clone() }))) {
+                        if let Page::Term(term) = &mut t.page { term.group = group; }
                         to.insert(o.id, t.id);
                         continue;
                     }
@@ -213,6 +232,16 @@ impl App {
                         to.insert(o.id, *id);
                     }
                 }
+            }
+        }
+        // Valuta le connessioni effettivamente tornate, non quelle elencate nel salvataggio.
+        let mut fallback = None;
+        for (old, name) in shells {
+            if self.shell_id(&name).is_some() || self.common_ready(&name) {
+                self.group_tab(&name);
+                to.insert(old, self.tabs[self.active].id);
+            } else if s.wins.get(s.active).is_some_and(|w| w.focus == old) {
+                fallback = self.tabs.iter().find(|t| Self::in_group(t, &name)).map(|t| t.id);
             }
         }
         if to.is_empty() {
@@ -254,7 +283,7 @@ impl App {
         self.next += wins.len() as u64;
         self.wins = wins;
         let here = was.filter(|w| stay || !w.1).map(|w| w.0);
-        if let Some(i) = here.or(active).and_then(|id| self.index(id)) {
+        if let Some(i) = here.or(active).or(fallback).and_then(|id| self.index(id)) {
             self.go(i);
         }
         self.preferring = prefs;

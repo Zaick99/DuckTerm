@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{
-    self, Align2, CursorIcon, Event, FontId, Id, Key, Modifiers, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, pos2, vec2,
+    self, Align2, CursorIcon, Event, FontId, Id, Key, Modifiers, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
 use super::files::{HERE, Perch, Spots, sign};
@@ -28,6 +28,32 @@ mod selection_tests;
 const ROW: f32 = if duck::PHONE { 36.0 } else { 24.0 };
 const TABS: f32 = 28.0;
 const FOOT: f32 = 28.0;
+/// Quanto è grande una casella nella vista a icone; in larghezza si allarga a riempire la fila.
+const TILE: Vec2 = vec2(82.0, 88.0);
+
+/// Come si dispongono i nomi: uno per riga, o affiancati.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Lay {
+    cols: usize,
+    size: Vec2,
+}
+
+impl Lay {
+    fn of(room: f32, tiles: bool) -> Self {
+        if !tiles {
+            return Lay { cols: 1, size: vec2(room, ROW) };
+        }
+        let cols = (room / TILE.x).floor().max(1.0);
+        Lay { cols: cols as usize, size: vec2((room / cols).floor(), TILE.y) }
+    }
+    fn lines(self, n: usize) -> usize {
+        n.div_ceil(self.cols)
+    }
+    /// Il posto del nome `n`, dalla cima dell'elenco.
+    fn at(self, n: usize) -> Rect {
+        Rect::from_min_size(pos2(self.size.x * (n % self.cols) as f32, self.size.y * (n / self.cols) as f32), self.size)
+    }
+}
 
 /// Una macchina di cui si possono vedere i file.
 pub struct Host {
@@ -89,6 +115,8 @@ pub struct Drawer {
     /// Il pannello usato per ultimo.
     at: usize,
     hidden: bool,
+    /// Icone grandi affiancate, invece dell'elenco.
+    pub tiles: bool,
     done: Done,
     /// Ciò che si sta spostando, mentre si cerca la cartella giusta.
     moving: Option<(u64, Vec<String>)>,
@@ -245,6 +273,7 @@ struct Desk<'a> {
     /// Si vedono macchine diverse: ognuna dice il suo nome.
     many: bool,
     hidden: &'a mut bool,
+    tiles: &'a mut bool,
     moving: &'a mut Option<(u64, Vec<String>)>,
     moved: &'a mut String,
     recent: &'a [(u64, String)],
@@ -486,10 +515,10 @@ impl Drawer {
             if r.width() < 130.0 || r.height() < 90.0 {
                 continue;
             }
-            shut = shut.or(self.tab_row(ui, p, n, r.with_max_y(r.top() + TABS), hosts, spots, &mut steps).map(|i| (n, i)));
-            let Self { sides, hidden, done, moving, moved, recent, keys, .. } = self;
+            shut = shut.or(self.tab_row(ui, p, n, r.with_max_y(r.top() + TABS), host, hosts, spots, &mut steps).map(|i| (n, i)));
+            let Self { sides, hidden, tiles, done, moving, moved, recent, keys, .. } = self;
             let side = &mut sides[n];
-            let mut d = Desk { hosts, many, hidden, moving, moved, recent, done, keys, out: &mut out, steps: &mut steps, spots };
+            let mut d = Desk { hosts, many, hidden, tiles, moving, moved, recent, done, keys, out: &mut out, steps: &mut steps, spots };
             side.tabs[side.on].show(ui, p, &mut d, r.with_min_y(r.top() + TABS));
         }
         if let [a, _] = rects[..] {
@@ -537,7 +566,7 @@ impl Drawer {
 
     /// Le schede di un pannello. Ognuna si trascina, e riceve ciò che le si lascia sopra.
     #[allow(clippy::too_many_arguments)]
-    fn tab_row(&mut self, ui: &mut Ui, p: &Palette, n: usize, row: Rect, hosts: &[Host], spots: &mut Spots, steps: &mut Vec<Step>) -> Option<usize> {
+    fn tab_row(&mut self, ui: &mut Ui, p: &Palette, n: usize, row: Rect, host: u64, hosts: &[Host], spots: &mut Spots, steps: &mut Vec<Step>) -> Option<usize> {
         ui.painter().hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0_f32, p.separator));
         let last = n + 1 == self.sides.len();
         let mut right = row.right() - 4.0;
@@ -584,7 +613,7 @@ impl Drawer {
             }
             ui.painter().text(r.left_center() + vec2(14.0, 0.0), Align2::CENTER_CENTER, '\u{f07b}', FontId::proportional(11.0), p.accent);
             ui.painter().galley(pos2(r.left() + 25.0, r.center().y - g.size().y * 0.5), g, p.label);
-            if f.was.starts_with('/') {
+            if f.was.starts_with('/') && hosts.iter().any(|h| h.id == f.on) {
                 spots.push(Perch { on: f.on, rect: r, path: f.was.clone() });
             }
             let c = Rect::from_center_size(pos2(r.right() - 11.0, r.center().y), vec2(18.0, 18.0));
@@ -630,8 +659,14 @@ impl Drawer {
                     steps.push(Step::Tab(on, was.clone()));
                 }
                 ui.separator();
+                let mut titled = false;
                 for h in hosts.iter().filter(|h| h.machine.is_some()) {
-                    if item(ui, '\u{eb50}', &h.name, "") {
+                    // Prima questo computer e la macchina della scheda, poi quelle del suo gruppo.
+                    if !h.here() && h.id != host && !std::mem::replace(&mut titled, true) {
+                        ui.separator();
+                        duck::menu_title(ui, tr("Nello stesso gruppo"));
+                    }
+                    if item(ui, if h.here() { '\u{f0322}' } else { '\u{eb50}' }, &h.name, "") {
                         steps.push(Step::Tab(h.id, if h.here() { "~".into() } else { String::new() }));
                     }
                 }
@@ -878,7 +913,7 @@ impl Folder {
         ui.spacing_mut().item_spacing.y = 4.0;
         let hosts = d.hosts;
         let Some(host) = hosts.iter().find(|h| h.id == self.on) else {
-            duck::caption(ui, p, tr("La sessione non è collegata."));
+            duck::caption(ui, p, tr("Questa macchina non è collegata, o non è nello stesso gruppo."));
             return;
         };
         let Some(machine) = &host.machine else {
@@ -1000,10 +1035,14 @@ impl Folder {
             if sign(ui, p, '\u{f062}', tr("Cartella superiore")).clicked() {
                 self.up();
             }
-            let room = (ui.available_width() - 2.0 * 24.0 - 4.0).max(20.0);
+            let room = (ui.available_width() - 3.0 * 24.0 - 4.0).max(20.0);
             ui.add_space(2.0);
             self.trail(ui, p, d, host, b, path, &text, room);
             ui.add_space(2.0);
+            if view_button(ui, p, *d.tiles).clicked() {
+                *d.tiles = !*d.tiles;
+                self.reveal = self.cursor.is_some();
+            }
             let loved = host.places.iter().any(|x| x == path);
             let star = sign(ui, p, '\u{f005}', tr("Preferiti e recenti"));
             if loved {
@@ -1174,6 +1213,13 @@ impl Folder {
             }
         }
         ui.separator();
+        for (tiles, name, icon) in [(false, tr("Elenco"), '\u{f03a}'), (true, tr("Icone grandi"), '\u{f009}')] {
+            if duck::option_with(ui, *d.tiles == tiles, name, Some(&duck::sign(icon))).clicked() {
+                *d.tiles = tiles;
+                self.reveal = self.cursor.is_some();
+            }
+        }
+        ui.separator();
         if duck::option_with(ui, *d.hidden, tr("File nascosti"), Some(&duck::sign('\u{eae7}'))).clicked() {
             *d.hidden = !*d.hidden;
         }
@@ -1287,7 +1333,11 @@ impl Folder {
         if !ready || egui::Popup::is_any_open(ui.ctx()) || self.band.is_some() {
             return;
         }
-        let page = ((body.height() / ROW) as isize - 2).max(1);
+        let lay = Lay::of(body.width() - 14.0, *d.tiles);
+        let step = lay.cols as isize;
+        // Affiancate, destra e sinistra scorrono la fila; nell'elenco entrano ed escono dalle cartelle.
+        let beside = *d.tiles;
+        let page = ((body.height() / lay.size.y) as isize - if beside { 0 } else { 2 }).max(1) * step;
         for e in ui.input(|i| i.events.clone()) {
             match e {
                 Event::Copy if !self.pick.is_empty() => d.out.push(Ask::Clip(self.on, self.chosen(), false)),
@@ -1309,8 +1359,10 @@ impl Folder {
                         Key::ArrowUp if m.alt || cmd => self.up(),
                         Key::ArrowLeft if m.alt => self.step(false),
                         Key::ArrowRight if m.alt => self.step(true),
-                        Key::ArrowUp => by = -1,
-                        Key::ArrowDown => by = 1,
+                        Key::ArrowUp => by = -step,
+                        Key::ArrowDown => by = step,
+                        Key::ArrowLeft if beside && !cmd => by = -1,
+                        Key::ArrowRight if beside && !cmd => by = 1,
                         Key::PageUp => by = -page,
                         Key::PageDown => by = page,
                         Key::Home => by = -(shown.len() as isize),
@@ -1355,7 +1407,11 @@ impl Folder {
                     if by != 0 && !shown.is_empty() {
                         let last = shown.len() as isize - 1;
                         let at = self.cursor.as_ref().and_then(|c| shown.iter().position(|i| list[*i].name == *c));
-                        let to = at.map_or(if by > 0 { 0 } else { last }, |n| (n as isize + by).clamp(0, last));
+                        let to = at.map_or(if by > 0 { 0 } else { last }, |n| {
+                            let n = n as isize;
+                            // Dalla prima fila non si sale di lato; in giù, da una fila piena si arriva all'ultimo.
+                            if by == -step && n + by < 0 || by == step && n / step == last / step { n } else { (n + by).clamp(0, last) }
+                        });
                         let name = list[shown[to as usize]].name.clone();
                         if self.anchor.is_none() {
                             self.anchor = self.cursor.clone();
@@ -1376,10 +1432,14 @@ impl Folder {
         let (size, when, rwx) = (if w >= 210.0 { 58.0 } else { 0.0 }, if w >= 270.0 { 78.0 } else { 0.0 }, if w >= 560.0 && list.iter().any(|e| e.mode.is_some()) { 84.0 } else { 0.0 });
         let edge = body.right() - 14.0;
         let cols = (edge - size - when - rwx, edge - size - when, edge - size, edge);
-        let mut head = body;
-        head.max.y = head.top() + 20.0;
-        self.headings(ui, p, head, cols);
-        let body = body.with_min_y(head.bottom());
+        let tiles = *d.tiles;
+        let body = if tiles {
+            body
+        } else {
+            let head = body.with_max_y(body.top() + 20.0);
+            self.headings(ui, p, head, cols);
+            body.with_min_y(head.bottom())
+        };
         if body.height() < 4.0 {
             return;
         }
@@ -1405,14 +1465,15 @@ impl Folder {
         }
         // La riga in cui si è si porta in vista quanto basta.
         let tall = body.height();
-        let full = shown.len() as f32 * ROW;
+        let lay = Lay::of(body.width() - 14.0, tiles);
+        let full = lay.lines(shown.len()) as f32 * lay.size.y;
         if std::mem::take(&mut self.reveal)
             && let Some(n) = self.cursor.as_ref().and_then(|c| shown.iter().position(|i| list[*i].name == *c))
         {
-            let (top, off) = (n as f32 * ROW, self.force.unwrap_or(self.offset));
-            self.force = Some(off.min(top).max(top + ROW - tall).max(0.0));
+            let (top, off) = (lay.at(n).top(), self.force.unwrap_or(self.offset));
+            self.force = Some(off.min(top).max(top + lay.size.y - tall).max(0.0));
         }
-        self.pull_band(&rows, body, full, list, shown);
+        self.pull_band(&rows, body, full, lay, list, shown);
         let mut area = ScrollArea::vertical().id_salt(("righe", self.id)).auto_shrink(false);
         if let Some(y) = self.force.take() {
             area = area.vertical_scroll_offset(y);
@@ -1420,13 +1481,20 @@ impl Folder {
         let now = clock::now();
         let words: Vec<String> = self.filter.split_whitespace().map(str::to_lowercase).collect();
         let some = !self.pick.is_empty();
-        let out = area.show_rows(&mut rows, ROW, shown.len(), |ui, range| {
-            for &i in &shown[range.start.min(shown.len())..range.end.min(shown.len())] {
-                let e = &list[i];
-                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width() - 6.0, ROW), Sense::click_and_drag());
-                self.row(ui, p, d, b, host, list, shown, e, r, resp, Look { cols, clip, now, words: &words, some, origin, loose, body });
+        let from = motion::mark(&rows);
+        let out = area.show_rows(&mut rows, lay.size.y, lay.lines(shown.len()), |ui, range| {
+            for line in range {
+                let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width() - 6.0, lay.size.y), Sense::hover());
+                for n in line * lay.cols..((line + 1) * lay.cols).min(shown.len()) {
+                    let e = &list[shown[n]];
+                    let r = if tiles { Rect::from_min_size(whole.min + vec2(lay.at(n).left(), 0.0), lay.size).shrink(2.0) } else { whole };
+                    let resp = ui.interact(r, ui.scope_id().with(("nome", self.id, &e.name)), Sense::click_and_drag());
+                    self.row(ui, p, d, b, host, list, shown, e, r, resp, Look { cols, clip, now, words: &words, some, origin, loose, body, tiles });
+                }
             }
         });
+        // Cambiando vista le cose arrivano da sotto.
+        motion::enter(&rows, Id::unique(("vista dei file", self.id)), u64::from(tiles), from, vec2(0.0, 14.0), 0.0);
         self.offset = out.state.clamped_offset().y;
         if let Some(b) = &self.band
             && let Some(at) = ui.input(|i| i.pointer.latest_pos())
@@ -1473,7 +1541,7 @@ impl Folder {
     }
 
     /// Il riquadro sceglie ciò che tocca; oltre il bordo l'elenco scorre da solo.
-    fn pull_band(&mut self, ui: &Ui, body: Rect, full: f32, list: &[Entry], shown: &[usize]) {
+    fn pull_band(&mut self, ui: &Ui, body: Rect, full: f32, lay: Lay, list: &[Entry], shown: &[usize]) {
         let Some(band) = &self.band else { return };
         let (at, down, dt) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down(), i.stable_dt.min(0.05)));
         let (Some(at), true) = (at, down) else {
@@ -1488,15 +1556,14 @@ impl Folder {
             ui.ctx().request_repaint();
         }
         let y = at.y - body.top() + offset;
-        let (a, z) = (band.from.y.min(y).max(0.0), band.from.y.max(y));
         self.pick.clone_from(&band.base);
-        if z > 0.0 {
-            let (a, z) = ((a / ROW) as usize, (z / ROW) as usize);
-            self.pick.extend(shown.iter().skip(a).take(z.saturating_sub(a) + 1).map(|i| list[*i].name.clone()));
-        }
+        let left = body.left() + 4.0;
+        let (one, two) = (pos2(band.from.x - left, band.from.y), pos2(at.x - left, y));
+        self.pick.extend(touched(lay, shown.len(), one, two).map(|n| list[shown[n]].name.clone()));
         // Da qui riparte Maiusc.
-        self.anchor = shown.get((band.from.y / ROW) as usize).map(|i| list[*i].name.clone());
-        self.cursor = shown.get((y.max(0.0) / ROW) as usize).map(|i| list[*i].name.clone()).or(self.cursor.take());
+        let under = |q: Pos2| touched(lay, shown.len(), q, q).next().map(|n| list[shown[n]].name.clone());
+        self.anchor = under(one);
+        self.cursor = under(two).or(self.cursor.take());
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1516,64 +1583,72 @@ impl Folder {
         }
         let name = leaf(&e.name);
         let dim = if off { p.label_3 } else if name.starts_with('.') { p.label_2 } else { p.label };
-        // La casella si vede quando serve, ma il suo posto c'è sempre.
-        let boxed = Rect::from_center_size(r.left_center() + vec2(12.0, 0.0), vec2(13.0, 13.0));
-        if loose_box(d, self.batch.is_some()) && (l.some || resp.hovered()) {
-            if on {
-                ui.painter().rect_filled(boxed, 3, p.accent);
-                ui.painter().text(boxed.center(), Align2::CENTER_CENTER, '\u{f00c}', FontId::proportional(8.0), p.on_accent);
-            } else {
-                ui.painter().rect_stroke(boxed, 3, Stroke::new(1.0_f32, p.border), StrokeKind::Inside);
+        let (resp, grip) = if l.tiles {
+            match self.tile(ui, p, d, b, e, r, resp, &l, dim, off, batch) {
+                Some(x) => x,
+                None => return,
             }
-        }
-        let (glyph, c) = icon(e, p);
-        ui.painter().text(r.left_center() + vec2(33.0, 0.0), Align2::CENTER_CENTER, glyph, FontId::proportional(12.0), if off { p.label_3 } else { c });
-        let (a, z, k, end) = l.cols;
-        let side = |x: f32, t: String| ui.painter().text(pos2(x, r.center().y), Align2::RIGHT_CENTER, t, FontId::proportional(11.0), p.label_3);
-        let start = r.left() + 46.0;
-        let mut stop = a - 6.0;
-        if let Some(n) = batch.and_then(|n| self.batch.as_ref()?.new.get(n)) {
-            // Il nome che avrà, e com'era.
-            let clash = n.1;
-            let g = duck::line(ui, &n.0, 12.5, if clash { p.red } else if n.0 == e.name { p.label } else { p.accent_text }, (end - start) * 0.6);
-            ui.painter().galley(pos2(start, r.center().y - g.size().y * 0.5), g, p.label);
-            if n.0 != e.name {
-                let g = duck::line(ui, &tf!("era {}", e.name), 11.0, p.label_3, (end - start) * 0.38);
-                ui.painter().galley(pos2(end - g.size().x, r.center().y - g.size().y * 0.5), g, p.label_3);
+        } else {
+            // La casella si vede quando serve, ma il suo posto c'è sempre.
+            let boxed = Rect::from_center_size(r.left_center() + vec2(12.0, 0.0), vec2(13.0, 13.0));
+            if loose_box(d, self.batch.is_some()) && (l.some || resp.hovered()) {
+                if on {
+                    ui.painter().rect_filled(boxed, 3, p.accent);
+                    ui.painter().text(boxed.center(), Align2::CENTER_CENTER, '\u{f00c}', FontId::proportional(8.0), p.on_accent);
+                } else {
+                    ui.painter().rect_stroke(boxed, 3, Stroke::new(1.0_f32, p.border), StrokeKind::Inside);
+                }
             }
-            return;
-        }
-        if end - k > 1.0
-            && e.dir
-            && let Some(w) = self.heavy.get_mut(&e.name)
-        {
-            w.read();
-            side(end, w.say());
-        }
-        if end - k > 1.0 && !e.dir {
-            side(end, files::size(e.size));
-        }
-        if k - z > 1.0
-            && let Some(t) = e.mtime
-        {
-            side(k, clock::ago(t.into(), l.now));
-        }
-        if z - a > 1.0
-            && let Some(m) = e.mode
-        {
-            ui.painter().text(pos2(z, r.center().y), Align2::RIGHT_CENTER, rights(m), FontId::monospace(9.5), p.label_3);
-        }
-        if e.size == 0 && e.dir && k - z < 1.0 {
-            stop = end;
-        }
-        if self.edit.as_ref().is_some_and(|x| x.old.as_ref() == Some(&e.name)) {
-            return self.edit_name(ui, d, b, e, Rect::from_min_max(pos2(start - 4.0, r.top() + 1.0), pos2(stop, r.bottom() - 1.0)));
-        }
-        let label = if e.link { format!("{name} ↗") } else { name.to_string() };
-        let g = named(ui, p, &label, e.name.strip_suffix(name).unwrap_or_default().trim_end_matches('/'), l.words, dim, stop - start);
-        let text = start + g.size().x;
-        let resp = if g.elided { resp.on_hover_text(&e.name) } else { resp };
-        ui.painter().galley(pos2(start, r.center().y - g.size().y * 0.5), g, dim);
+            let (glyph, c) = icon(e, p);
+            ui.painter().text(r.left_center() + vec2(33.0, 0.0), Align2::CENTER_CENTER, glyph, FontId::proportional(12.0), if off { p.label_3 } else { c });
+            let (a, z, k, end) = l.cols;
+            let side = |x: f32, t: String| ui.painter().text(pos2(x, r.center().y), Align2::RIGHT_CENTER, t, FontId::proportional(11.0), p.label_3);
+            let start = r.left() + 46.0;
+            let mut stop = a - 6.0;
+            if let Some(n) = batch.and_then(|n| self.batch.as_ref()?.new.get(n)) {
+                // Il nome che avrà, e com'era.
+                let clash = n.1;
+                let g = duck::line(ui, &n.0, 12.5, if clash { p.red } else if n.0 == e.name { p.label } else { p.accent_text }, (end - start) * 0.6);
+                ui.painter().galley(pos2(start, r.center().y - g.size().y * 0.5), g, p.label);
+                if n.0 != e.name {
+                    let g = duck::line(ui, &tf!("era {}", e.name), 11.0, p.label_3, (end - start) * 0.38);
+                    ui.painter().galley(pos2(end - g.size().x, r.center().y - g.size().y * 0.5), g, p.label_3);
+                }
+                return;
+            }
+            if end - k > 1.0
+                && e.dir
+                && let Some(w) = self.heavy.get_mut(&e.name)
+            {
+                w.read();
+                side(end, w.say());
+            }
+            if end - k > 1.0 && !e.dir {
+                side(end, files::size(e.size));
+            }
+            if k - z > 1.0
+                && let Some(t) = e.mtime
+            {
+                side(k, clock::ago(t.into(), l.now));
+            }
+            if z - a > 1.0
+                && let Some(m) = e.mode
+            {
+                ui.painter().text(pos2(z, r.center().y), Align2::RIGHT_CENTER, rights(m), FontId::monospace(9.5), p.label_3);
+            }
+            if e.size == 0 && e.dir && k - z < 1.0 {
+                stop = end;
+            }
+            if self.edit.as_ref().is_some_and(|x| x.old.as_ref() == Some(&e.name)) {
+                return self.edit_name(ui, d, b, e, Rect::from_min_max(pos2(start - 4.0, r.top() + 1.0), pos2(stop, r.bottom() - 1.0)));
+            }
+            let label = if e.link { format!("{name} ↗") } else { name.to_string() };
+            let g = named(ui, p, &label, e.name.strip_suffix(name).unwrap_or_default().trim_end_matches('/'), l.words, dim, stop - start);
+            let grip = r.with_max_x(start + g.size().x + 4.0);
+            let resp = if g.elided { resp.on_hover_text(&e.name) } else { resp };
+            ui.painter().galley(pos2(start, r.center().y - g.size().y * 0.5), g, dim);
+            (resp, grip)
+        };
         if self.batch.is_some() {
             return;
         }
@@ -1588,13 +1663,13 @@ impl Folder {
         }
         let m = ui.input(|i| i.modifiers);
         let from = l.origin.filter(|o| l.body.contains(*o));
-        let boxed = |at: Option<Pos2>| at.is_some_and(|o| o.x < r.left() + 22.0);
+        let boxed = |at: Option<Pos2>| !l.tiles && at.is_some_and(|o| o.x < r.left() + 22.0);
         // Al rilascio l'origine della pressione non c'è già più: per i clic vale dov'è il puntatore.
         let ticked = boxed(resp.interact_pointer_pos());
         let in_box = boxed(from);
         if resp.drag_started_by(egui::PointerButton::Primary) && l.loose {
             // Dal nome, o da ciò che è già scelto, si porta via; dal resto della riga si sceglie.
-            if !in_box && (on || from.is_some_and(|o| o.x < text + 4.0)) {
+            if !in_box && (on || from.is_some_and(|o| grip.contains(o))) {
                 if !on {
                     self.select(&e.name, list, shown, Modifiers::NONE);
                 }
@@ -1624,6 +1699,54 @@ impl Folder {
             self.select(&e.name, list, shown, Modifiers::NONE);
         }
         duck::context(&resp, |ui| self.entry_menu(ui, d, b, host, list, shown, e, &full));
+    }
+
+    /// Un nome nella vista a icone: la figura, sotto il nome su due righe al più, poi la data in piccolo; il peso è in alto a destra.
+    /// Torna da dove lo si può prendere, o niente se lo si sta rinominando.
+    #[allow(clippy::too_many_arguments)]
+    fn tile(&mut self, ui: &mut Ui, p: &Palette, d: &mut Desk, b: &Browser, e: &Entry, r: Rect, resp: egui::Response, l: &Look, dim: egui::Color32, off: bool, batch: Option<usize>) -> Option<(egui::Response, Rect)> {
+        let k = if off { 0.0 } else { duck::hover(ui, &resp) };
+        let c = pos2(r.center().x, r.top() + 22.0);
+        figure(ui, p, e, c, k, off || leaf(&e.name).starts_with('.'));
+        let top = r.top() + 36.0;
+        if self.edit.as_ref().is_some_and(|x| x.old.as_ref() == Some(&e.name)) {
+            self.edit_name(ui, d, b, e, Rect::from_min_size(pos2(r.left() + 3.0, top), vec2(r.width() - 6.0, 22.0)));
+            return None;
+        }
+        let new = batch.and_then(|n| self.batch.as_ref()?.new.get(n));
+        let name = leaf(&e.name);
+        let label = new.map_or_else(|| if e.link { format!("{name} ↗") } else { name.to_string() }, |n| n.0.clone());
+        let tone = match new {
+            Some((_, true)) => p.red,
+            Some((n, _)) if *n != e.name => p.accent_text,
+            _ => dim,
+        };
+        let mut job = lit(p, &label, "", l.words, tone);
+        job.halign = egui::Align::Center;
+        job.wrap = egui::text::TextWrapping { max_width: r.width() - 6.0, max_rows: 2, break_anywhere: true, ..Default::default() };
+        let g = ui.painter().layout_job(job);
+        let y = top + g.size().y + 2.0;
+        let grip = Rect::from_min_max(pos2(c.x - (g.size().x / 2.0).max(26.0) - 3.0, r.top()), pos2(c.x + (g.size().x / 2.0).max(26.0) + 3.0, r.bottom()));
+        let resp = if g.elided { resp.on_hover_text(&e.name) } else { resp };
+        ui.painter().galley(pos2(c.x, top), g, tone);
+        let weight = if e.dir {
+            self.heavy.get_mut(&e.name).map(|w| {
+                w.read();
+                w.say()
+            })
+        } else {
+            Some(files::size(e.size))
+        };
+        if let Some(t) = weight {
+            // Nell'angolo accanto alla figura, che per questo sta un poco più in basso.
+            let g = duck::line(ui, &t, 9.0, p.label_2, r.width() - 6.0);
+            ui.painter().galley(pos2((c.x + 13.0).min(r.right() - 2.0 - g.size().x), r.top() + 3.0), g, p.label_2);
+        }
+        if let Some(t) = e.mtime.map(|t| clock::ago(t.into(), l.now)) {
+            let g = duck::line(ui, &t, 9.5, p.label_3, r.width() - 4.0);
+            ui.painter().galley(pos2(c.x - g.size().x / 2.0, y), g, p.label_3);
+        }
+        Some((resp, grip))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2031,6 +2154,65 @@ struct Look<'a> {
     origin: Option<Pos2>,
     loose: bool,
     body: Rect,
+    /// Una casella con l'icona grande, invece di una riga.
+    tiles: bool,
+}
+
+/// I nomi toccati dal riquadro fra due punti, misurati dalla cima dell'elenco. In una riga conta solo l'altezza.
+fn touched(lay: Lay, n: usize, a: Pos2, z: Pos2) -> impl Iterator<Item = usize> {
+    let mut r = Rect::from_two_pos(a, z);
+    if lay.cols == 1 && lay.size.y == ROW {
+        (r.min.x, r.max.x) = (0.0, 1.0);
+    }
+    let first = (r.top().max(0.0) / lay.size.y) as usize * lay.cols;
+    let last = if r.bottom() < 0.0 { 0 } else { ((r.bottom() / lay.size.y) as usize + 1) * lay.cols };
+    (first..last.min(n)).filter(move |i| {
+        let q = lay.at(*i);
+        q.left() <= r.right() && r.left() < q.right() && q.top() <= r.bottom() && r.top() < q.bottom()
+    })
+}
+
+/// Il tasto che cambia vista: quattro caselle che diventano tre righe, e viceversa.
+fn view_button(ui: &mut Ui, p: &Palette, tiles: bool) -> egui::Response {
+    let name = if tiles { tr("Vedi come elenco") } else { tr("Vedi con icone grandi") };
+    let (r, resp) = ui.allocate_exact_size(vec2(24.0, 22.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let hot = duck::hover(ui, &resp);
+    ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover.gamma_multiply(hot));
+    // Mostra la vista in cui si passa.
+    let k = ui.ctx().animate_bool_with_time_and_easing(resp.id.with("vista"), !tiles, 0.22, motion::out);
+    let c = p.label_2.lerp_to_gamma(p.label, hot);
+    for (x, y) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        // Da casella a mezza riga: si appiattisce e si allunga verso il centro.
+        let size = vec2(5.0 + 1.6 * (1.0 - k), 5.0 * k + 1.6 * (1.0 - k));
+        ui.painter().rect_filled(Rect::from_center_size(r.center() + vec2(x * 3.25, y * (3.25 + 1.0 * (1.0 - k))), size), 1, c);
+    }
+    if k < 1.0 {
+        ui.painter().rect_filled(Rect::from_center_size(r.center(), vec2(13.0, 1.6)), 1, c.gamma_multiply(1.0 - k));
+    }
+    resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(name)
+}
+
+/// La figura grande di una cartella, che sotto il mouse (`k`) si socchiude, o di un file il segno del suo tipo.
+fn figure(ui: &Ui, p: &Palette, e: &Entry, c: Pos2, k: f32, dim: bool) {
+    let g = ui.painter();
+    let fade = |x: egui::Color32| if dim { x.gamma_multiply(0.4) } else { x };
+    let s = 0.5 * (1.0 + 0.08 * k);
+    let v = |x: f32, y: f32| c + vec2(x, y) * s;
+    if e.dir {
+        let (back, front) = (p.accent.lerp_to_gamma(egui::Color32::BLACK, 0.28), p.accent);
+        g.add(egui::Shape::convex_polygon(vec![v(-24.0, -17.0), v(-8.0, -17.0), v(-3.0, -11.5), v(-24.0, -11.5)], fade(back), Stroke::NONE));
+        g.rect_filled(Rect::from_two_pos(v(-24.0, -12.5), v(24.0, 17.0)), 2, fade(back));
+        // Il foglio che spunta aprendola.
+        g.rect_filled(Rect::from_two_pos(v(-19.0, -9.5 - 4.0 * k), v(19.0, 10.0)), 1, fade(egui::Color32::from_gray(0xF2)));
+        let (lean, top) = (5.0 * k, -7.0 + 4.0 * k);
+        g.add(egui::Shape::convex_polygon(vec![v(-24.0 - lean * 0.2, top), v(24.0 + lean, top), v(24.0, 18.0), v(-24.0, 18.0)], fade(front), Stroke::NONE));
+        g.line_segment([v(-23.0, top + 1.0), v(23.0 + lean * 0.8, top + 1.0)], Stroke::new(1.0_f32, fade(egui::Color32::from_white_alpha(0x50))));
+        return;
+    }
+    // Così piccolo un foglio disegnato non direbbe che file è: lo dice il segno del suo tipo.
+    let (glyph, tone) = icon(e, p);
+    g.text(c, Align2::CENTER_CENTER, glyph, duck::glyph(21.0 * (1.0 + 0.08 * k)), fade(tone.lerp_to_gamma(p.label_2, 0.5 + 0.5 * k)));
 }
 
 fn loose_box(d: &Desk, batch: bool) -> bool {
@@ -2072,6 +2254,12 @@ fn named(ui: &Ui, p: &Palette, name: &str, under: &str, words: &[String], c: egu
     if words.is_empty() && under.is_empty() {
         return duck::line(ui, name, 12.5, c, room);
     }
+    let mut job = lit(p, name, under, words, c);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
+    ui.painter().layout_job(job)
+}
+
+fn lit(p: &Palette, name: &str, under: &str, words: &[String], c: egui::Color32) -> egui::text::LayoutJob {
     let f = |size: f32, color| egui::text::TextFormat { font_id: FontId::proportional(size), color, ..Default::default() };
     let mut job = egui::text::LayoutJob::default();
     let mut put = |text: &str, size: f32, c: egui::Color32| {
@@ -2093,8 +2281,7 @@ fn named(ui: &Ui, p: &Palette, name: &str, under: &str, words: &[String], c: egu
     if !under.is_empty() {
         put(&format!("  › {under}"), 11.5, p.label_3);
     }
-    job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
-    ui.painter().layout_job(job)
+    job
 }
 
 #[cfg(test)]
@@ -2114,6 +2301,23 @@ mod tests {
         assert_eq!(names(arrange(&l, "FOTO 1", By::Size, false, true)), ["foto10"]);
         assert_eq!(arrange(&l, "", By::Name, true, true).len(), 5);
         assert_eq!(natural("a01", "a1"), std::cmp::Ordering::Equal);
+    }
+
+    #[test]
+    fn names_side_by_side() {
+        let lay = Lay::of(340.0, true);
+        assert_eq!((lay.cols, lay.lines(9)), (4, 3));
+        assert_eq!(Lay::of(60.0, true).cols, 1);
+        let q = |x: f32, y: f32| pos2(lay.size.x * x, lay.size.y * y);
+        let hit = |a, z| touched(lay, 9, a, z).collect::<Vec<_>>();
+        // Il riquadro prende solo le colonne che tocca, in qualsiasi verso lo si tiri.
+        assert_eq!(hit(q(1.2, 0.5), q(2.5, 1.5)), [1, 2, 5, 6]);
+        assert_eq!(hit(q(2.5, 1.5), q(1.2, 0.5)), [1, 2, 5, 6]);
+        assert_eq!(hit(q(0.5, 2.5), q(3.5, 9.0)), [8]);
+        assert!(hit(q(0.5, -2.0), q(3.5, -1.0)).is_empty());
+        // Nell'elenco conta solo l'altezza.
+        let rows = Lay::of(420.0, false);
+        assert_eq!(touched(rows, 9, pos2(900.0, ROW * 1.5), pos2(950.0, ROW * 3.5)).collect::<Vec<_>>(), [1, 2, 3]);
     }
 
     #[test]

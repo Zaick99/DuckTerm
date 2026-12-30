@@ -62,6 +62,10 @@ pub struct Drag {
     pub fresh: bool,
     /// Col dito, finché si resta sulla barra si scorrono le schede.
     left_bar: bool,
+    /// Quando la si è presa.
+    since: f64,
+    /// La scheda della fila a cui si sta agganciando, da quando, e se è già presa.
+    hook: Option<(u64, f64, bool)>,
     /// Dove finirebbe lasciandola adesso: i riquadri si dispongono già così.
     drop: Option<Drop>,
     /// Prima di quale scheda si apre lo spazio.
@@ -94,6 +98,8 @@ pub struct Face {
     pub tone: Color32,
     /// Dentro c'è un agente che può usare le altre schede.
     pub agent: bool,
+    /// Dirige gli altri agenti del suo gruppo.
+    leads: bool,
 }
 
 impl Face {
@@ -105,7 +111,10 @@ impl Face {
     fn job(&self, fg: Color32, accent: Color32) -> egui::text::LayoutJob {
         let mut j = egui::text::LayoutJob::default();
         j.append(&self.name, 0.0, egui::TextFormat::simple(FontId::proportional(13.0), fg));
-        if self.agent {
+        if self.leads {
+            j.append("\u{f01a5}", 8.0, egui::TextFormat { valign: egui::Align::Center, ..egui::TextFormat::simple(duck::glyph(13.0), accent) });
+            j.append(tr("orchestratore"), 4.0, egui::TextFormat::simple(FontId::proportional(11.0), accent));
+        } else if self.agent {
             j.append(&format!("● {}", tr("agente")), 8.0, egui::TextFormat::simple(FontId::proportional(11.0), accent));
         }
         j
@@ -172,6 +181,9 @@ impl Face {
     }
 }
 
+/// Quanto ci si ferma sulla scheda di una console sola prima che le due facciano un gruppo.
+const REST: f64 = 0.22;
+
 #[derive(Clone, PartialEq, Debug)]
 enum Drop {
     /// Una scheda propria, prima di quella indicata o in fondo.
@@ -185,6 +197,12 @@ enum Drop {
     Group(String),
     /// Dentro la scheda di un gruppo, solo per ora.
     Join(String),
+    /// Sulla scheda di una console sola: le due fanno un gruppo.
+    Meet(u64),
+    /// Dai lati della pagina iniziale: si apre da sola, al posto della pagina.
+    Alone(Side),
+    /// Su un gruppo della pagina iniziale: si apre lì dentro.
+    Into(String),
 }
 
 /// Dove sono finite le cose nell'ultimo fotogramma: serve a capire dove si lascia.
@@ -195,6 +213,8 @@ pub struct Zones {
     content: Option<Rect>,
     panes: Vec<(u64, Rect)>,
     pub groups: Vec<GroupZone>,
+    /// I gruppi della pagina iniziale.
+    pub tiles: Vec<GroupZone>,
     /// I cassetti dei file e le loro cartelle.
     /// Le cartelle che si vedono, con la scheda che le mostra.
     pub files: Vec<(u64, super::files::Perch)>,
@@ -399,12 +419,13 @@ impl App {
             _ => '\u{f120}',
         };
         let agent = inside.iter().any(|t| matches!(&t.page, Page::Term(x) if crate::agents::active(&x.s.shared).is_some()));
-        Some((Face { agent, name: cut(&name, 28), icon, sign, dot, done: self.ended(w).map(|d| (d.bad, d.at)), group: group.filter(|g| !g.is_empty()), tone }, i))
+        let leads = inside.iter().any(|t| matches!(&t.page, Page::Term(x) if x.leads.is_some()));
+        Some((Face { agent, leads, name: cut(&name, 28), icon, sign, dot, done: self.ended(w).map(|d| (d.bad, d.at)), group: group.filter(|g| !g.is_empty()), tone }, i))
     }
 
     /// `was`: la scheda da staccare, dove si vede.
     pub(super) fn start_drag(&mut self, thing: Thing, was: Option<Rect>, p: &Palette, ctx: &Context) {
-        let plain = |name: &str, dot, icon: String| Face { agent: false, name: cut(name, 28), sign: '\u{f120}', dot, done: None, group: None, tone: glyphs::tone(ctx, &icon).unwrap_or(p.accent), icon };
+        let plain = |name: &str, dot, icon: String| Face { agent: false, leads: false, name: cut(name, 28), sign: '\u{f120}', dot, done: None, group: None, tone: glyphs::tone(ctx, &icon).unwrap_or(p.accent), icon };
         let face = match &thing {
             Thing::Win(w) => self.wins.iter().find(|x| x.id == *w).and_then(|w| self.face(w, p, ctx)).map(|f| f.0),
             Thing::Pane(id) => self.tabs.iter().find(|t| t.id == *id).map(|t| self.look(t, p)).map(|(name, dot, icon)| plain(&name, dot, icon)),
@@ -422,7 +443,7 @@ impl App {
             _ => None,
         };
         self.zones.landing = None;
-        self.drag = Some(Drag { thing, face, hold, wide, fresh: true, left_bar, drop: None, gap });
+        self.drag = Some(Drag { thing, face, hold, wide, fresh: true, left_bar, since: ctx.input(|i| i.time), hook: None, drop: None, gap });
     }
 
     /// Il mouse premuto qui si è mosso di `by`: si comincia, senza la soglia di egui.
@@ -797,7 +818,11 @@ impl App {
             }
             let room = (title.right() - x).max(0.0);
             let g = duck::line(ui, &name, 12.0, fg, room);
+            let end = x + g.size().x;
             ui.painter().galley(pos2(x, r.center().y - g.size().y / 2.0), g, fg);
+            if matches!(&self.tabs[i].page, Page::Term(t) if t.leads.is_some()) && end + 22.0 < x + room {
+                ui.painter().text(pos2(end + 8.0, r.center().y), egui::Align2::LEFT_CENTER, '\u{f01a5}', duck::glyph(13.0), p.accent_text);
+            }
             let b = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(24.0, HEAD));
             let q = ui.interact(b, Id::unique(("chiudi", id)), Sense::click()).on_hover_text(tr("Chiudi"));
             q.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Chiudi")));
@@ -891,24 +916,30 @@ impl App {
 
     /// Tutte le console insieme, con la shell comune sotto.
     pub(super) fn grid(&mut self, area: Vec2, name: &str) {
-        let Some(group) = self.tabs.iter().find(|t| matches!(&t.page, Page::Group(g) if g.name == name)).map(|t| t.id) else { return };
+        let shell = self.shell_id(name);
         let ids: Vec<u64> = self.tabs.iter().filter(|t| Self::in_group(t, name)).map(|t| t.id).collect();
         if ids.is_empty() {
             return;
         }
-        let at = self.wins.iter().position(|w| w.root.has(group)).unwrap_or(self.wins.len());
-        let rows = match Node::grid(&ids, vec2(area.x, area.y * (1.0 - COMMON))) {
-            Node::Split { stacked: true, kids } => kids.into_iter().map(|k| k.0).collect(),
-            one => vec![one],
+        let focus = shell.or_else(|| self.tabs.get(self.active).map(|t| t.id).filter(|id| ids.contains(id))).unwrap_or(ids[0]);
+        let at = self.wins.iter().position(|w| w.root.has(focus)).unwrap_or(self.wins.len());
+        let root = if let Some(group) = shell {
+            let rows = match Node::grid(&ids, vec2(area.x, area.y * (1.0 - COMMON))) {
+                Node::Split { stacked: true, kids } => kids.into_iter().map(|k| k.0).collect(),
+                one => vec![one],
+            };
+            let each = (1.0 - COMMON) / rows.len() as f32;
+            let kids = rows.into_iter().map(|r| (r, each)).chain([(Node::Pane(group), COMMON)]).collect();
+            Node::Split { stacked: true, kids }
+        } else {
+            Node::grid(&ids, area)
         };
-        let each = (1.0 - COMMON) / rows.len() as f32;
-        let kids = rows.into_iter().map(|r| (r, each)).chain([(Node::Pane(group), COMMON)]).collect();
-        for id in ids.into_iter().chain([group]) {
+        for id in ids.into_iter().chain(shell) {
             self.detach(id);
         }
-        let win = Win { id: self.own(group).id, root: Node::Split { stacked: true, kids }, focus: group, big: None, fit: true };
+        let win = Win { id: self.own(focus).id, root, focus, big: None, fit: true };
         self.wins.insert(at.min(self.wins.len()), win);
-        if let Some(i) = self.index(group) {
+        if let Some(i) = self.index(focus) {
             self.go(i);
         }
     }
@@ -963,6 +994,14 @@ impl App {
         w.root.panes().into_iter().find_map(|id| self.group_of(id))
     }
 
+    fn shared_name(&self, w: &Win) -> Option<String> {
+        let ids = w.root.panes();
+        if ids.len() < 2 { return None; }
+        let Page::Term(t) = &self.tabs[self.index(ids[0])?].page else { return None };
+        (!t.group.is_empty() && ids.iter().all(|id| self.index(*id).is_some_and(|i| Self::in_group(&self.tabs[i], &t.group))))
+            .then(|| t.group.clone())
+    }
+
     /// Portata fuori, una sessione che era lì solo per ora torna al suo gruppo.
     fn go_home(&mut self, id: u64) {
         let Some(i) = self.index(id) else { return };
@@ -975,8 +1014,8 @@ impl App {
 
     /// Le sessioni entrano nella scheda del gruppo; le connessioni salvate restano come sono.
     pub(super) fn join(&mut self, area: Vec2, group: &str, ids: &[u64]) {
-        let Some(shell) = self.tabs.iter().map(|t| t.id).find(|id| self.group_of(*id).as_deref() == Some(group)) else { return };
-        let grid = self.gridded(shell, group);
+        let shell = self.shell_id(group);
+        let grid = shell.is_none_or(|id| self.gridded(id, group));
         for id in ids {
             if let Some(i) = self.index(*id)
                 && let Page::Term(t) = &mut self.tabs[i].page
@@ -984,9 +1023,11 @@ impl App {
                 t.group = group.into();
             }
         }
+        self.focus_group(group);
         if grid || self.tabs.iter().filter(|t| Self::in_group(t, group)).all(|t| ids.contains(&t.id)) {
             return self.grid(area, group);
         }
+        let Some(shell) = shell else { return };
         // Le altre stanno ognuna nella sua scheda: qui entrano solo queste, sopra alla shell comune.
         for id in ids {
             self.detach(*id);
@@ -999,27 +1040,93 @@ impl App {
         }
     }
 
+    fn groupable(&self, thing: &Thing) -> bool {
+        matches!(thing, Thing::Saved(_)) || !self.dragged_terms(thing).is_empty()
+    }
+
+    /// Nessuna console di gruppo lì dentro.
+    fn bare(&self, w: &Win) -> bool {
+        w.root.panes().into_iter().filter_map(|id| self.index(id)).all(|i| !matches!(self.tabs[i].page, Page::Group(_)))
+    }
+
+    /// Cosa succede lasciandola sulla scheda `w` della fila: entra nel suo gruppo, o ne nasce uno.
+    fn welcomes(&self, w: u64, thing: &Thing) -> Option<Drop> {
+        let win = self.wins.iter().find(|x| x.id == w)?;
+        let own = match thing {
+            Thing::Win(x) => *x == w,
+            Thing::Pane(id) => win.root.has(*id),
+            Thing::Saved(_) => false,
+        };
+        if own || !self.groupable(thing) {
+            return None;
+        }
+        if let Some(g) = self.group_in(win).or_else(|| self.shared_name(win)) {
+            return Some(Drop::Join(g));
+        }
+        let guest = match thing {
+            Thing::Win(x) => self.wins.iter().find(|y| y.id == *x).is_some_and(|y| self.bare(y)),
+            _ => true,
+        };
+        (guest && self.bare(win) && self.terms(win) > 0).then_some(Drop::Meet(w))
+    }
+
+    /// L'aggancio alle schede della fila. Quella di un gruppo prende appena ci si è sopra; quella di una
+    /// console sola quando ci si ferma, perché passandoci si sta riordinando. Presa, si tiene finché non
+    /// ci si allontana davvero.
+    fn hook(&mut self, ctx: &Context, at: Pos2, thing: &Thing) -> Option<Drop> {
+        let was = self.drag.as_ref()?.hook;
+        let held = was.filter(|h| h.2).and_then(|h| self.zones.strip.iter().find(|x| x.0 == h.0)).filter(|x| x.1.expand2(vec2(6.0, 18.0)).contains(at));
+        let near = |r: Rect| r.shrink2(vec2((r.width() * 0.12).min(14.0), 0.0)).contains(at);
+        let over = held.or_else(|| self.zones.strip.iter().find(|x| near(x.1))).map(|x| x.0);
+        let drop = over.and_then(|w| self.welcomes(w, thing));
+        let (now, slow) = ctx.input(|i| (i.time, i.pointer.velocity().length() < 120.0));
+        let next = over.filter(|_| drop.is_some()).map(|w| {
+            let (since, held) = was.filter(|h| h.0 == w).map_or((now, false), |h| (if slow || h.2 { h.1 } else { now }, h.2));
+            (w, since, held || matches!(drop, Some(Drop::Join(_))) || now - since > REST)
+        });
+        if next.is_some_and(|h| !h.2) {
+            ctx.request_repaint();
+        }
+        if let Some(d) = &mut self.drag {
+            d.hook = next;
+        }
+        drop.filter(|_| next.is_some_and(|h| h.2))
+    }
+
+    /// Le schede della fila pronte ad accogliere: quelle dei gruppi respirano, quella su cui ci si ferma si
+    /// riempie, e presa mostra il segno.
+    fn welcome(&self, ctx: &Context, paint: &egui::Painter, p: &Palette, drop: Option<&Drop>) {
+        let Some(d) = self.drag.as_ref().filter(|_| ctx.input(|i| i.pointer.any_down())) else { return };
+        let now = ctx.input(|i| i.time);
+        let beat = ((now * 3.2).sin() * 0.5 + 0.5) as f32;
+        for (w, r) in &self.zones.strip {
+            let Some(what) = self.welcomes(*w, &d.thing) else { continue };
+            let r = r.shrink2(vec2(2.0, 3.0));
+            let k = ctx.animate_bool_with_time_and_easing(Id::unique(("aggancio", w)), drop == Some(&what) && d.hook.is_some_and(|h| h.0 == *w), 0.16, motion::out);
+            if matches!(what, Drop::Join(_)) && k < 1.0 {
+                paint.rect_stroke(r, ROUND, Stroke::new(1.0_f32, duck::alpha(p.accent, (70.0 + 80.0 * beat) as u8)), StrokeKind::Inside);
+                ctx.request_repaint();
+            }
+            if let Some((_, since, false)) = d.hook.filter(|h| h.0 == *w) {
+                let full = ((now - since) / REST).clamp(0.0, 1.0) as f32;
+                paint.rect_filled(r.with_min_y(r.bottom() - r.height() * full), ROUND, duck::alpha(p.accent, 0x38));
+            }
+            if k > 0.0 {
+                let r = r.expand(2.0 * k);
+                paint.rect(r, ROUND, duck::alpha(p.accent, (0x48 as f32 * k) as u8), Stroke::new(2.0 * k, p.accent), StrokeKind::Inside);
+                let c = r.right_center() - vec2(14.0, 0.0);
+                paint.circle_filled(c, 9.0 * k, p.accent);
+                paint.text(c, egui::Align2::CENTER_CENTER, '\u{ea60}', duck::glyph(11.0 * k), p.on_accent);
+                ctx.request_repaint();
+            }
+        }
+    }
+
     /// `mid`: il centro della scheda portata; nella fila conta quello, non il punto da cui la si tiene.
     fn target(&self, at: Pos2, mid: f32, thing: &Thing) -> Option<Drop> {
         let z = &self.zones;
-        let groupable = matches!(thing, Thing::Saved(_)) || !self.dragged_terms(thing).is_empty();
+        let groupable = self.groupable(thing);
         if z.bar.is_some_and(|b| b.contains(at)) {
-            for (w, r) in &z.strip {
-                let win = self.wins.iter().find(|x| x.id == *w)?;
-                let own = match thing {
-                    Thing::Win(x) => x == w,
-                    Thing::Pane(id) => win.root.has(*id),
-                    Thing::Saved(_) => false,
-                };
-                // Il centro della scheda di un gruppo accoglie; i bordi servono a riordinare.
-                if groupable
-                    && !own
-                    && (at.x - r.center().x).abs() < r.width() * 0.3
-                    && let Some(g) = self.group_in(win)
-                {
-                    return Some(Drop::Join(g));
-                }
-            }
             // Appena presa è ancora nella fila: davanti a sé stessa non c'è spazio da aprire.
             let next = z.strip.iter().find(|(w, r)| *thing != Thing::Win(*w) && mid < r.center().x).map(|x| x.0);
             return Some(Drop::Strip(next));
@@ -1034,6 +1141,16 @@ impl App {
             return None;
         }
         let area = z.content.filter(|c| c.contains(at))?;
+        // Sulla pagina iniziale si sceglie solo come aprirla: in un gruppo, o da sola ai lati.
+        if matches!(thing, Thing::Saved(_))
+            && let Some(page) = self.opening()
+            && page.contains(at)
+        {
+            if let Some((g, _)) = z.tiles.iter().find(|x| x.1.contains(at)) {
+                return Some(Drop::Into(g.clone()));
+            }
+            return wings(page).into_iter().find(|w| w.1.contains(at)).map(|w| Drop::Alone(w.0));
+        }
         let inside = |id: u64| match thing {
             Thing::Win(w) => self.wins.iter().any(|x| x.id == *w && x.root.has(id)),
             Thing::Pane(p) => *p == id,
@@ -1067,6 +1184,12 @@ impl App {
         Some(Drop::Side(id, Side::nearest(r, at)))
     }
 
+    /// La pagina iniziale, se si vede.
+    fn opening(&self) -> Option<Rect> {
+        let shown = |id: u64| self.index(id).is_some_and(|i| matches!(self.tabs[i].page, Page::Start));
+        self.zones.panes.iter().find(|x| shown(x.0) && !self.preferring).map(|x| x.1)
+    }
+
     /// Una volta per fotogramma, a cose disegnate: mostra dove si finirebbe e, al rilascio, lo fa.
     pub(super) fn drag_step(&mut self, ctx: &Context, p: &Palette) {
         self.zones.stuck &= ctx.input(|i| i.pointer.any_down());
@@ -1082,13 +1205,17 @@ impl App {
         let now = ctx.input(|i| i.time);
         let on_bar = self.zones.bar.is_some_and(|b| b.contains(at));
         d.left_bar |= !on_bar;
+        let left_bar = d.left_bar;
         let thing = d.thing.clone();
-        if !d.left_bar {
+        if !left_bar {
             if !down {
                 self.drag = None;
             }
             return;
         }
+        let hooked = self.hook(ctx, at, &thing);
+        // Agganciata, un dito che scivola appena sotto la barra non la perde.
+        let on_bar = on_bar || hooked.is_some();
         // La scheda visibile portata giù lascia vedere quella accanto, per poterle unire.
         if let Thing::Win(w) = thing
             && !on_bar
@@ -1104,7 +1231,7 @@ impl App {
             ctx.request_repaint();
             return;
         }
-        let drop = self.target(at, float.center().x, &thing);
+        let drop = hooked.or_else(|| self.target(at, float.center().x, &thing));
         if !down {
             // La fila di questo fotogramma è già disegnata senza di lei.
             self.preview(ctx, p, float, None);
@@ -1133,7 +1260,7 @@ impl App {
             d.gap = match &drop {
                 Some(Drop::Strip(next)) => Some(*next),
                 // Richiudere lo spazio toglierebbe la scheda del gruppo da sotto il puntatore.
-                Some(Drop::Join(_)) if on_bar => d.gap,
+                Some(Drop::Join(_) | Drop::Meet(_)) if on_bar => d.gap,
                 _ => None,
             };
             if d.drop != drop {
@@ -1171,18 +1298,22 @@ impl App {
             paint.rect(r, ROUND, duck::alpha(p.accent, 0x48), Stroke::new(2.0_f32, p.accent), StrokeKind::Inside);
         };
         let mut say = None;
+        if let Some(d) = self.drag.as_ref().filter(|d| matches!(d.thing, Thing::Saved(_)) && ctx.input(|i| i.pointer.any_down()))
+            && let Some(page) = self.opening()
+        {
+            self.landings(ctx, &paint, p, page, d.since, drop);
+        }
+        self.welcome(ctx, &paint, p, drop);
         match drop {
+            Some(Drop::Alone(_)) => say = Some(tr("si apre da sola").to_string()),
+            Some(Drop::Into(g)) => say = Some(tf!("si apre in {}", g)),
             Some(Drop::Swap(_)) => say = Some(tr("scambia").to_string()),
+            Some(Drop::Meet(_)) => say = Some(tr("insieme in un gruppo").to_string()),
             Some(x) if self.drag.as_ref().is_some_and(|d| self.meets(&d.thing, x)) => say = Some(tr("insieme in un gruppo").to_string()),
             Some(Drop::Group(g) | Drop::Join(g)) => {
                 let tab = |id: u64| self.group_of(id).as_deref() == Some(g);
                 for (_, r) in z.groups.iter().filter(|x| x.0 == *g) {
                     paint.rect_filled(*r, 4, duck::alpha(p.accent, 0x48));
-                }
-                for (w, r) in &z.strip {
-                    if matches!(drop, Some(Drop::Join(_))) && self.wins.iter().any(|x| x.id == *w && x.root.panes().into_iter().any(tab)) {
-                        area(r.shrink2(vec2(2.0, 3.0)));
-                    }
                 }
                 drop_area(z.panes.iter().filter(|_| !self.preferring).find(|x| tab(x.0)).map(|x| x.1), area);
                 say = Some(match drop {
@@ -1194,6 +1325,9 @@ impl App {
             _ => {}
         }
         let Some(d) = &self.drag else { return };
+        // Agganciata a un'altra scheda scende un poco, o la coprirebbe.
+        let low = ctx.animate_bool_with_time_and_easing(Id::unique("agganciata"), d.hook.is_some_and(|h| h.2), 0.14, motion::out);
+        let float = float.translate(vec2(0.0, 30.0 * low));
         // La scheda stessa, attaccata al cursore nel punto in cui la si è presa.
         let ui = Ui::new(ctx.clone(), Id::unique("in mano"), egui::UiBuilder::new().layer_id(paint.layer_id()).max_rect(ctx.content_rect()));
         let r = float.shrink2(vec2(2.0, 3.0));
@@ -1209,6 +1343,40 @@ impl App {
         paint.galley(min + vec2(8.0, 4.0), g, p.label);
     }
 
+    /// Dove si può lasciare una connessione sulla pagina iniziale: i due lati entrano scorrendo, e i
+    /// gruppi si accendono.
+    fn landings(&self, ctx: &Context, paint: &egui::Painter, p: &Palette, page: Rect, since: f64, drop: Option<&Drop>) {
+        let now = ctx.input(|i| i.time);
+        let k = motion::out(((now - since) / 0.28) as f32);
+        let paint = paint.with_clip_rect(page);
+        let warm = |id: Id, on: bool| ctx.animate_bool_with_time_and_easing(id, on, 0.16, motion::out);
+        for (side, r) in wings(page) {
+            let hot = warm(Id::unique(("lato", side == Side::Left)), drop == Some(&Drop::Alone(side)));
+            let away = if side == Side::Left { -1.0 } else { 1.0 } * (1.0 - k) * (r.width() + 12.0);
+            let r = r.translate(vec2(away, 0.0));
+            paint.rect(r, duck::CARD, p.solid.lerp_to_gamma(p.accent_soft, hot), Stroke::NONE, StrokeKind::Inside);
+            let edge = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+            // Il tratteggio scorre: è un posto che aspetta qualcosa.
+            let run = (now * 14.0).rem_euclid(10.0) as f32;
+            paint.extend(egui::Shape::dashed_line_with_offset(&edge, Stroke::new(1.0 + hot, p.border.lerp_to_gamma(p.accent, 0.5 + 0.5 * hot)), &[6.0], &[4.0], run));
+            let c = r.center() - vec2(0.0, 14.0);
+            super::pics::opening(&paint, p, c, hot, now);
+            let g = paint.layout(tr("Apri da sola").into(), FontId::proportional(12.0), p.label, r.width() - 12.0);
+            paint.galley(pos2(c.x - g.size().x / 2.0, c.y + 34.0), g, p.label);
+        }
+        let beat = ((now * 3.2).sin() * 0.5 + 0.5) as f32;
+        for (g, r) in self.zones.tiles.iter().filter(|t| t.1.height() > 8.0) {
+            let hot = warm(Id::unique(("gruppo che accoglie", g)), matches!(drop, Some(Drop::Into(x)) if x == g));
+            paint.rect(r.expand(3.0 * hot), duck::PANEL, duck::alpha(p.accent, (0x12 as f32 + 0x34 as f32 * hot) as u8), Stroke::new(1.0 + hot, duck::alpha(p.accent, (90.0 + 70.0 * beat * (1.0 - hot) + 165.0 * hot) as u8)), StrokeKind::Outside);
+            if hot > 0.0 {
+                let c = r.right_center() - vec2(20.0, 5.0 * (1.0 - hot) - 2.0 * beat);
+                paint.circle_filled(c, 11.0 * hot, p.accent);
+                paint.text(c, egui::Align2::CENTER_CENTER, '\u{ea60}', duck::glyph(13.0 * hot), p.on_accent);
+            }
+        }
+        ctx.request_repaint();
+    }
+
     /// Vero se qualcosa è cambiato.
     fn drop_on(&mut self, ctx: &Context, thing: &Thing, drop: Drop) -> bool {
         let area = ctx.content_rect().size();
@@ -1220,11 +1388,49 @@ impl App {
                 return true;
             }
             (Drop::Group(_), _) => return false,
+            (Drop::Alone(_) | Drop::Into(_), Thing::Saved(name)) => {
+                let Some(q) = self.profiles().into_iter().find(|p| p.name == *name) else { return false };
+                let page = self.zones.panes.iter().map(|x| x.0).find(|id| self.index(*id).is_some_and(|i| matches!(self.tabs[i].page, Page::Start)));
+                self.used(&q);
+                self.quick.clear();
+                let Drop::Into(g) = &drop else {
+                    self.open(ctx, q, page.and_then(|id| self.index(id)));
+                    return true;
+                };
+                // Se nel gruppo c'è già si va lì, invece di aprirne una seconda.
+                if self.holds(g, &q) {
+                    self.focus_group(g);
+                } else {
+                    let before = self.next;
+                    self.lend(ctx, g, q);
+                    if self.next == before {
+                        return false;
+                    }
+                }
+                if self.set.grid && area.x >= 700.0 {
+                    self.grid(area, g);
+                }
+                if let Some(i) = page.and_then(|id| self.index(id)).filter(|_| self.tabs.len() > 1) {
+                    let here = self.tabs[self.active].id;
+                    self.close(i);
+                    if let Some(i) = self.index(here) {
+                        self.go(i);
+                    }
+                }
+                return true;
+            }
+            (Drop::Alone(_) | Drop::Into(_), _) => return false,
             (Drop::Join(g), Thing::Saved(name)) => {
                 if let Some(q) = self.profiles().into_iter().find(|p| p.name == *name) {
                     self.lend(ctx, g, q);
                 }
                 return true;
+            }
+            (Drop::Meet(w), _) => {
+                // Si apre quella scheda e ci si mette accanto: da lì il gruppo nasce come sempre.
+                let Some(k) = self.wins.iter().position(|x| x.id == *w) else { return false };
+                self.go_win(k);
+                return self.drop_on(ctx, thing, Drop::Side(self.wins[k].focus, Side::Right));
             }
             (Drop::Join(g), _) => {
                 self.join(area, g, &self.dragged_terms(thing));
@@ -1240,6 +1446,7 @@ impl App {
         // Dove si va, prima di staccare: la finestra d'arrivo può cambiare posto nell'elenco.
         let dest = self.wins[self.win()].id;
         let meet = self.meets(thing, &drop);
+        let named = self.shared_name(&self.wins[self.win()]);
         let (root, focus) = match thing {
             Thing::Win(w) => {
                 if drop == Drop::Strip(Some(*w)) {
@@ -1313,7 +1520,7 @@ impl App {
             }
         }
         if let Some(w) = self.wins.iter().position(|w| w.id == dest).filter(|_| meet) {
-            self.unite(w);
+            self.unite(w, named);
         }
         self.show_pane(focus)
     }
@@ -1324,13 +1531,12 @@ impl App {
             return false;
         }
         let here = &self.wins[self.win()];
-        let bare = |w: &Win| w.root.panes().into_iter().filter_map(|id| self.index(id)).all(|i| !matches!(self.tabs[i].page, Page::Group(_)));
         let guest = match thing {
-            Thing::Win(w) => self.wins.iter().find(|x| x.id == *w).is_some_and(|x| x.id != here.id && bare(x) && self.terms(x) > 0),
+            Thing::Win(w) => self.wins.iter().find(|x| x.id == *w).is_some_and(|x| x.id != here.id && self.bare(x) && self.terms(x) > 0),
             Thing::Pane(id) => !here.root.has(*id) && self.index(*id).is_none_or(|i| matches!(self.tabs[i].page, Page::Term(_))),
             Thing::Saved(_) => true,
         };
-        guest && bare(here) && self.terms(here) > 0
+        guest && self.bare(here) && self.terms(here) > 0
     }
 
     /// Quante console ci sono in quella finestra.
@@ -1340,14 +1546,15 @@ impl App {
 
     /// Le console di quella finestra diventano un gruppo, con la sua console sotto. Se il gruppo che
     /// hanno già ne ha altre altrove se ne fa uno nuovo: un comando non deve finire dove non si vede.
-    fn unite(&mut self, w: usize) {
+    fn unite(&mut self, w: usize, named: Option<String>) {
         let ids: Vec<u64> = self.wins[w].root.panes().into_iter().filter(|id| self.index(*id).is_some_and(|i| matches!(self.tabs[i].page, Page::Term(_)))).collect();
         if ids.len() < 2 {
             return;
         }
         let own = self.index(ids[0]).and_then(|i| if let Page::Term(t) = &self.tabs[i].page { Some(t.group.clone()) } else { None });
         let own = own.filter(|g| !g.is_empty() && self.tabs.iter().all(|t| Self::in_group(t, g) == ids.contains(&t.id)));
-        let name = own.unwrap_or_else(|| {
+        let named = named.filter(|g| self.tabs.iter().all(|t| !Self::in_group(t, g) || ids.contains(&t.id)));
+        let name = named.or(own).unwrap_or_else(|| {
             let taken = self.groups();
             let shell = |n: &String| self.tabs.iter().any(|t| matches!(&t.page, Page::Group(g) if g.name == *n));
             (1..).map(|n| tf!("Gruppo {}", n)).find(|n| !taken.contains(n) && !shell(n)).unwrap_or_default()
@@ -1360,6 +1567,7 @@ impl App {
             }
         }
         let dest = self.wins[w].id;
+        if self.shell_id(&name).is_none() && !self.common_ready(&name) { return; }
         self.group_tab(&name);
         let shell = self.tabs[self.active].id;
         self.detach(shell);
@@ -1404,6 +1612,72 @@ impl App {
         }
         true
     }
+}
+
+#[cfg(test)]
+mod common_shell_tests {
+    use super::*;
+    use crate::app::tests::{empty_app, tab};
+    use crate::model::Kind;
+
+    #[test]
+    fn opening_a_group_respects_grid_and_manual_shell_below_threshold() {
+        let ctx = Context::default();
+        for grid in [false, true] {
+            let mut app = empty_app(&ctx);
+            app.set.grid = grid;
+            let mut agent = tab(1, "lab", Kind::Local, "");
+            if let Page::Term(t) = &mut agent.page { t.s.profile.command = "agent:codex".into(); }
+            app.push(agent.page);
+            app.push(tab(2, "lab", Kind::Ssh, "one").page);
+            app.push(tab(3, "other", Kind::Ssh, "outside").page);
+            for t in &app.tabs {
+                if let Page::Term(x) = &t.page { x.s.shared.set_status(crate::term::Status::Open); }
+            }
+            app.open_group(&ctx, "lab");
+            assert!(app.shell_id("lab").is_none());
+            assert!(App::in_group(&app.tabs[app.active], "lab"));
+            let panes = app.wins[app.win()].root.panes();
+            assert_eq!(panes.len(), if grid { 2 } else { 1 });
+            assert!(!panes.contains(&3));
+            app.act(&ctx, super::super::Deed::Common("lab".into()));
+            assert_eq!(app.shell_id("lab"), Some(app.tabs[app.active].id));
+        }
+    }
+
+    #[test]
+    fn joining_an_agent_then_a_second_connection_keeps_group_and_focus() {
+        let ctx = Context::default();
+        let mut app = empty_app(&ctx);
+        app.push(tab(1, "", Kind::Ssh, "one").page);
+        let mut agent = tab(2, "", Kind::Local, "");
+        if let Page::Term(t) = &mut agent.page { t.s.profile.command = "agent:claude".into(); }
+        app.push(agent.page);
+        app.go(0);
+        assert!(app.drop_on(&ctx, &Thing::Pane(2), Drop::Side(1, Side::Right)));
+        assert_eq!(app.tabs.len(), 2);
+        let name = app.groups().into_iter().next().unwrap();
+        let w = &app.wins[app.win()];
+        let id = w.id;
+        assert_eq!(w.focus, 2);
+        assert_eq!(app.face(w, &duck::window_palette(true), &ctx).unwrap().0.name, name);
+        app.push(tab(3, "", Kind::Ssh, "two").page);
+        let landing = app.welcomes(id, &Thing::Pane(3)).unwrap();
+        assert_eq!(landing, Drop::Join(name.clone()));
+        assert!(app.drop_on(&ctx, &Thing::Pane(3), landing));
+        let shell = &app.tabs[app.active];
+        assert!(matches!(&shell.page, Page::Group(g) if g.name == name));
+        assert_eq!(app.wins.len(), 1);
+        assert_eq!(app.wins[0].root.panes(), [1, 2, 3, shell.id]);
+        assert_eq!(app.wins[0].focus, shell.id);
+    }
+}
+
+/// I due lati della pagina iniziale in cui una connessione si apre da sola.
+fn wings(page: Rect) -> [(Side, Rect); 2] {
+    let wide = ((page.width() - 700.0) / 2.0 - 28.0).clamp(76.0, 190.0).min(page.width() * 0.3);
+    let r = page.shrink(12.0);
+    [(Side::Left, r.with_max_x(r.left() + wide)), (Side::Right, r.with_min_x(r.right() - wide))]
 }
 
 /// La linea che dice a cosa si è agganciato un confine.

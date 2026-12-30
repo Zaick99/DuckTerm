@@ -147,6 +147,11 @@ async fn network(p: Profile, chain: Vec<Profile>, mut sink: Sink, rx: UnboundedR
         } => Ok(()),
     };
     shared.set_remote(None);
+    // Se non è mai entrata, la domanda sull'impronta o sulla password non vale più: chi la fa si ferma
+    // solo un attimo dopo, e intanto la si potrebbe mostrare a sessione già chiusa.
+    if shared.status() == Status::Connecting {
+        shared.drop_asks();
+    }
     match end {
         Ok(()) => {
             sink.note(tr("Connessione chiusa"));

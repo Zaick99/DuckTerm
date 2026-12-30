@@ -86,6 +86,9 @@ pub struct Contents {
     pub places: std::collections::BTreeMap<String, Vec<String>>,
     /// Le variabili che riceve solo chi gira come agente: di solito la chiave della sua API.
     pub keys: std::collections::BTreeMap<String, String>,
+    /// Le protezioni dagli agenti spente da qui. Le preferenze stanno in un file che anche un agente può
+    /// riscrivere: senza la conferma in questa lista non valgono.
+    pub eased: std::collections::BTreeSet<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -259,8 +262,12 @@ fn merge(base: &Contents, mine: &Contents, other: Contents) -> Contents {
     blend(&base.groups, &mine.groups, &mut out.groups);
     blend(&base.teams, &mine.teams, &mut out.teams);
     blend(&base.folders, &mine.folders, &mut out.folders);
+    blend(&base.places, &mine.places, &mut out.places);
     blend(&base.keys, &mine.keys, &mut out.keys);
     out.folded.clone_from(&mine.folded);
+    if mine.eased != base.eased {
+        out.eased.clone_from(&mine.eased);
+    }
     out
 }
 
@@ -708,6 +715,20 @@ mod tests {
 
     fn sample() -> Profile {
         Profile { name: "nas".into(), host: "nas.example.local".into(), password: "hunter2".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn two_windows_keep_each_others_places_and_guards() {
+        let base = Contents::default();
+        let (mut mine, mut other) = (base.clone(), base.clone());
+        mine.places.insert("a".into(), vec!["/srv".into()]);
+        mine.eased.insert("safe_mode".into());
+        other.places.insert("b".into(), vec!["/etc".into()]);
+        let both = merge(&base, &mine, other.clone());
+        assert_eq!(both.places.len(), 2);
+        assert!(both.eased.contains("safe_mode"));
+        // Riaccesa nell'altra finestra: chi non l'ha toccata non la rispegne.
+        assert!(merge(&mine, &mine, other).eased.is_empty());
     }
 
     #[test]

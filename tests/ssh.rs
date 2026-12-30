@@ -131,6 +131,37 @@ fn automatic_prompt_holds_the_session_until_the_last_command_finishes() {
     until(&s, yes, |s| screen(s).contains("end-finished") && s.shared.claim().is_some());
 }
 
+/// Un prompt che finisce col percorso, come quello di Starship senza simbolo: niente `$`, `%` o `❯`.
+#[test]
+fn scripts_run_whatever_the_prompt_ends_with() {
+    let dir = std::env::temp_dir().join(format!("duck-prompt-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(".zshrc"), "print -P '%B%F{blue}benvenuto%f%b 100%%'\nPROMPT='%n@mac %~ '\n").unwrap();
+    for (program, command) in [("zsh", "zsh"), ("bash", "/bin/bash --norc -i")] {
+        // La bash di macOS è la 3.2: non dice quando aspetta un comando.
+        if Command::new(program).arg("--version").output().is_err() || program == "bash" && cfg!(target_os = "macos") {
+            eprintln!("{program}: non provata");
+            continue;
+        }
+        let mark = dir.join(format!("{program}-uscita"));
+        let mut p = Profile::of(Kind::Local);
+        p.command = command.into();
+        p.env = format!("ZDOTDIR={}\nHISTFILE=\nPS1=duck@mac \\w ", dir.display());
+        p.dressed = false;
+        p.startup.enabled = true;
+        p.startup.lines = "cd /\nsleep 0.6; echo uno-$((40+2))\necho due-$((40+3))-$PWD".into();
+        p.exit_script = format!("echo fatto > {}", mark.display());
+        let s = open(p, vec![]);
+        until(&s, yes, |s| screen(s).contains("due-43-/") && s.shared.claim().is_some());
+        let text = screen(&s);
+        assert!(text.find("uno-42").unwrap() < text.find("due-43-/").unwrap(), "{program}: {text}");
+        s.disconnect();
+        until(&s, yes, |s| s.shared.status() == Status::Closed(None));
+        assert!(mark.exists(), "{program}: lo script di uscita non è partito");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn saved_local_startup_runs_once_in_the_same_shell() {
     let s = startup_shell("cd /\r\n\nexport DUCK_TEST=quack\nprintf 'ok=%s:%s\\n' \"$DUCK_TEST\" \"$PWD\"", 350);
@@ -202,7 +233,7 @@ fn lab_members(shells: &[Session]) -> Vec<duckterm::group::Member<'_>> {
             tab: i as u64,
             name: i.to_string(),
             s,
-            asking: false,
+            agent: false, asking: false,
         })
         .collect()
 }
@@ -244,6 +275,24 @@ fn group_distinct_questions_require_selection() {
 }
 
 #[test]
+fn group_agents_receive_only_after_opt_in() {
+    use duckterm::group::Group;
+    let shells = lab_shells(2);
+    let mut m = lab_members(&shells);
+    m[1].agent = true;
+    let mut g = Group::default();
+    for (enabled, command) in [(false, "echo first"), (true, "echo second"), (false, "echo third")] {
+        if command != "echo first" { g.select_recipient(&m[1], enabled); }
+        assert_eq!(g.targets(&m).iter().map(|t| t.selected).collect::<Vec<_>>(), [true, enabled]);
+        let before = shells[1].shared.typed();
+        g.run(command, &m);
+        lab_wait(&mut g, |g| !g.busy());
+        assert_eq!(g.runs.last().unwrap().machines.len(), if enabled { 2 } else { 1 });
+        assert_eq!(shells[1].shared.typed() > before, enabled);
+    }
+}
+
+#[test]
 fn group_result_prepares_without_sending() {
     use duckterm::group::{Group, Selection, State};
     let shells = lab_shells(12);
@@ -262,7 +311,7 @@ fn group_result_prepares_without_sending() {
     });
     let before: Vec<_> = shells.iter().map(|s| s.shared.typed()).collect();
     assert_eq!(g.prepare_selection(Selection::Failed, &members), 2);
-    assert!(members.iter().all(|m| g.excluded(m.tab) == (m.tab >= 2)));
+    assert!(members.iter().all(|m| g.excluded(m.tab, m.agent) == (m.tab >= 2)));
     assert_eq!(
         before,
         shells.iter().map(|s| s.shared.typed()).collect::<Vec<_>>()
@@ -367,9 +416,9 @@ fn group_unreached_and_different_are_disjoint() {
     g.run("if [ $ROLE = 1 ]; then echo odd; else echo same; fi", &members);
     lab_wait(&mut g, |g| !g.busy());
     assert_eq!(g.prepare_selection(Selection::Unreached, &members), 1);
-    assert!(!g.excluded(3));
+    assert!(!g.excluded(3, false));
     assert_eq!(g.prepare_selection(Selection::Different, &members), 1);
-    assert!(!g.excluded(1));
+    assert!(!g.excluded(1, false));
 }
 
 #[test]
@@ -422,7 +471,7 @@ fn group_reply_only_reaches_waiting_shell() {
         until(&s, yes, |s| screen(s).trim_end().ends_with('#'));
         s
     });
-    let members: Vec<_> = shells.iter().enumerate().map(|(i, s)| Member { tab: i as u64, name: i.to_string(), s, asking: false }).collect();
+    let members: Vec<_> = shells.iter().enumerate().map(|(i, s)| Member { tab: i as u64, name: i.to_string(), s, agent: false, asking: false }).collect();
     let mut g = Group::new("lab".into());
     // Un agente ha già prenotato la prima sessione. Il comando comune deve restare fuori.
     let claim = shells[0].shared.claim().unwrap();
@@ -473,7 +522,7 @@ fn group_deadline_is_local_and_observing_does_not_send_input() {
         until(&s, yes, |s| screen(s).trim_end().ends_with('#'));
         s
     });
-    let members: Vec<_> = shells.iter().enumerate().map(|(i, s)| Member { tab: i as u64, name: i.to_string(), s, asking: false }).collect();
+    let members: Vec<_> = shells.iter().enumerate().map(|(i, s)| Member { tab: i as u64, name: i.to_string(), s, agent: false, asking: false }).collect();
     let mut g = Group::new("lab".into());
     g.run("read x; echo got-$x", &members);
     let before = shells[0].shared.typed();
@@ -526,7 +575,7 @@ fn group_runs_everywhere_and_sorts_the_answers() {
         until(s, yes, |s| screen(s).trim_end().ends_with('#'));
     }
     let members: Vec<Member> =
-        all.iter().enumerate().map(|(i, s)| Member { tab: i as u64, name: names[i].into(), s, asking: false }).collect();
+        all.iter().enumerate().map(|(i, s)| Member { tab: i as u64, name: names[i].into(), s, agent: false, asking: false }).collect();
     let mut g = Group::new("prova".into());
     let mut go = |cmd: &str, answer: Option<&str>| -> Vec<(Option<Outcome>, String)> {
         g.run(cmd, &members);

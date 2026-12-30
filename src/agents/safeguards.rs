@@ -163,7 +163,7 @@ pub(super) fn protect(rows: &mut [Value], policy: &Policy, op: &str) {
         row["truncated"] = json!(truncated);
         if row["source"].is_null() {
             row["source"] = json!(match op {
-                "read" | "send" => "screen",
+                "read" | "send" | "ask" => "screen",
                 "run" => "capture",
                 _ => "local",
             });
@@ -243,7 +243,7 @@ fn append_audit(path: &std::path::Path, events: Vec<Value>) -> Result<(), String
 }
 
 pub(super) async fn propose(q: &Request, s: &Seat, epoch: u64) -> Result<Value, String> {
-    let Targets { to, slots, mut out } = targets(s, &q.on)?;
+    let Targets { to, slots, mut out } = targets(s, &q.on, "propose")?;
     if q.text.trim().is_empty()
         || q.text.chars().any(char::is_control)
         || q.text.len() > 4096
@@ -303,7 +303,7 @@ pub(super) async fn act(q: Request) -> Result<Value, String> {
     if q.op == "link" {
         return Ok(json!(tied(&q).await));
     }
-    if !matches!(q.op.as_str(), "list" | "read" | "send" | "run" | "propose")
+    if !matches!(q.op.as_str(), "list" | "read" | "send" | "run" | "propose" | "ask")
         || !matches!(q.filter.as_str(), "" | "all" | "errors" | "differences")
     {
         return Err("Unknown operation or filter".into());

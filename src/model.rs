@@ -527,6 +527,9 @@ pub struct Settings {
     pub warn_risky: bool,
     /// Lo stesso per quelli dati da un agente.
     pub warn_risky_agents: bool,
+    /// Spenta, gli agenti usano il loro gruppo senza chiedere niente, neppure per i comandi rischiosi.
+    /// I gruppi in sola lettura o vietati restano tali.
+    pub safe_mode: bool,
     /// Colora indirizzi, interfacce, percorsi ed esiti nel testo che non ha già un colore.
     pub tint: bool,
     /// Propone i comandi già dati mentre si scrive.
@@ -535,7 +538,8 @@ pub struct Settings {
     pub shell: String,
     /// Aprendo un gruppo, tutte le sue console insieme.
     pub grid: bool,
-    pub hide_group_hint: bool,
+    /// Nell'esplora file, icone grandi affiancate invece dell'elenco.
+    pub file_tiles: bool,
     /// Prompt di due righe e icone dei file nelle shell locali.
     pub dress: bool,
     /// Una goccia quando si apre una scheda e quando ci si collega.
@@ -579,11 +583,12 @@ impl Default for Settings {
             warn_multiline_paste: true,
             warn_risky: true,
             warn_risky_agents: true,
+            safe_mode: true,
             tint: true,
             suggest: true,
             shell: String::new(),
             grid: true,
-            hide_group_hint: false,
+            file_tiles: false,
             dress: true,
             sounds: true,
             update: true,

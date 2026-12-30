@@ -4303,20 +4303,6 @@ Supprimer le filtre
 Filter entfernen
 Remover filtro
 
-Prova due shell locali
-Try two local shells
-Probar dos consolas locales
-Essayer deux consoles locales
-Zwei lokale Shells testen
-Testar dois terminais locais
-
-Trascina una scheda su un’altra per creare un gruppo.
-Drag one tab onto another to create a group.
-Arrastra una pestaña sobre otra para crear un grupo.
-Glissez un onglet sur un autre pour créer un groupe.
-Ziehe einen Tab auf einen anderen, um eine Gruppe zu erstellen.
-Arraste uma aba sobre outra para criar um grupo.
-
 Anteprima del gruppo temporaneo
 Preview temporary group
 Vista previa del grupo temporal
@@ -4477,13 +4463,6 @@ No hay perfiles SSH para compartir
 Aucun profil SSH à partager
 Keine SSH-Profile zum Teilen
 Nenhum perfil SSH para compartilhar
-
-Prova di importazione: nessuna modifica
-Import preview: no changes made
-Prueba de importación: sin cambios
-Essai d’importation : aucune modification
-Testimport: keine Änderungen
-Teste de importação: nenhuma alteração
 
 Aggiungi tag e completa i campi vuoti solo a parità di host e porta
 Add tags and fill empty fields only if host and port match
@@ -5122,13 +5101,6 @@ Importer une configuration
 Konfiguration importieren
 Importar uma configuração
 
-Il file .duckterm: scrivi il percorso, o trascinalo sulla finestra
-The .duckterm file: type its path, or drop it on the window
-El archivo .duckterm: escribe la ruta o arrástralo a la ventana
-Le fichier .duckterm : saisissez son chemin ou déposez-le sur la fenêtre
-Die .duckterm-Datei: Pfad eingeben oder auf das Fenster ziehen
-O arquivo .duckterm: escreva o caminho ou arraste-o para a janela
-
 Sostituisci le connessioni e i gruppi con lo stesso nome
 Replace connections and groups with the same name
 Reemplazar las conexiones y los grupos con el mismo nombre
@@ -5163,13 +5135,6 @@ Configuración importada
 Configuration importée
 Konfiguration importiert
 Configuração importada
-
-Connessioni nuove: {}\nSostituite: {}\nLasciate com'erano: {}
-New connections: {}\nReplaced: {}\nLeft as they were: {}
-Conexiones nuevas: {}\nReemplazadas: {}\nSin cambios: {}
-Nouvelles connexions : {}\nRemplacées : {}\nLaissées telles quelles : {}
-Neue Verbindungen: {}\nErsetzt: {}\nUnverändert: {}
-Conexões novas: {}\nSubstituídas: {}\nDeixadas como estavam: {}
 
 Agenti AI
 AI agents
@@ -7298,3 +7263,304 @@ Los cambios en los permisos de agentes se aplican de inmediato.
 Les modifications des autorisations des agents prennent effet immédiatement.
 Änderungen an Agentenrechten gelten sofort.
 As alterações nas permissões dos agentes têm efeito imediato.
+
+Sessione privata · safe mode degli agenti spenta
+Private session · agent safe mode off
+Sesión privada · safe mode de agentes desactivado
+Session privée · safe mode des agents désactivé
+Private Sitzung · Safe Mode für Agenten aus
+Sessão privada · safe mode dos agentes desligado
+
+Sessione privata e agenti
+Private session and agents
+Sesión privada y agentes
+Session privée et agents
+Private Sitzung und Agenten
+Sessão privada e agentes
+
+Safe mode degli agenti
+Agent safe mode
+Safe mode de agentes
+Safe mode des agents
+Safe Mode für Agenten
+Safe mode dos agentes
+
+Accesa: un agente chiede il permesso, e conferma i comandi rischiosi.
+On: an agent asks for permission, and confirms risky commands.
+Activado: un agente pide permiso y confirma los comandos peligrosos.
+Activé : un agent demande la permission et confirme les commandes risquées.
+An: Ein Agent fragt um Erlaubnis und lässt riskante Befehle bestätigen.
+Ligado: um agente pede permissão e confirma os comandos arriscados.
+
+Spenta: chi entra in un gruppo legge ed esegue subito, senza conferme neppure per rm o reboot.
+Off: an agent that joins a group reads and runs at once, with no confirmation even for rm or reboot.
+Desactivado: quien entra en un grupo lee y ejecuta enseguida, sin confirmar ni rm ni reboot.
+Désactivé : un agent qui entre dans un groupe lit et exécute aussitôt, sans confirmation même pour rm ou reboot.
+Aus: Wer in eine Gruppe kommt, liest und führt sofort aus, ohne Rückfrage selbst bei rm oder reboot.
+Desligado: quem entra num grupo lê e executa logo, sem confirmar nem rm nem reboot.
+
+Conferme e permessi degli agenti, tutti insieme
+Agent confirmations and permissions, all at once
+Confirmaciones y permisos de los agentes, todo junto
+Confirmations et autorisations des agents, d'un seul coup
+Rückfragen und Rechte der Agenten, alles auf einmal
+Confirmações e permissões dos agentes, tudo junto
+
+Non vale adesso: con la safe mode spenta non si chiede niente
+Not in effect now: with safe mode off nothing is asked
+Ahora no se aplica: con el safe mode desactivado no se pregunta nada
+Sans effet pour l'instant : safe mode désactivé, rien n'est demandé
+Gilt gerade nicht: Bei ausgeschaltetem Safe Mode wird nichts gefragt
+Não vale agora: com o safe mode desligado nada é perguntado
+
+Safe mode spenta: gli agenti leggono ed eseguono senza chiedere, anche i comandi rischiosi.
+Safe mode off: agents read and run without asking, risky commands included.
+Safe mode desactivado: los agentes leen y ejecutan sin preguntar, también los comandos peligrosos.
+Safe mode désactivé : les agents lisent et exécutent sans demander, même les commandes risquées.
+Safe Mode aus: Agenten lesen und führen ohne Rückfrage aus, auch riskante Befehle.
+Safe mode desligado: os agentes leem e executam sem perguntar, mesmo os comandos arriscados.
+
+Apri da sola
+Open on its own
+Abrir sola
+Ouvrir seule
+Einzeln öffnen
+Abrir sozinha
+
+si apre da sola
+opens on its own
+se abre sola
+s'ouvre seule
+öffnet sich einzeln
+abre sozinha
+
+si apre in {}
+opens in {}
+se abre en {}
+s'ouvre dans {}
+öffnet sich in {}
+abre em {}
+
+Nello stesso gruppo
+In the same group
+En el mismo grupo
+Dans le même groupe
+In derselben Gruppe
+No mesmo grupo
+
+Questa macchina non è collegata, o non è nello stesso gruppo.
+This machine is not connected, or is not in the same group.
+Esta máquina no está conectada o no está en el mismo grupo.
+Cette machine n'est pas connectée, ou n'est pas dans le même groupe.
+Diese Maschine ist nicht verbunden oder nicht in derselben Gruppe.
+Esta máquina não está conectada ou não está no mesmo grupo.
+
+Elenco
+List
+Lista
+Liste
+Liste
+Lista
+
+Icone grandi
+Large icons
+Iconos grandes
+Grandes icônes
+Große Symbole
+Ícones grandes
+
+Vedi come elenco
+View as list
+Ver como lista
+Afficher en liste
+Als Liste anzeigen
+Ver como lista
+
+Vedi con icone grandi
+View as large icons
+Ver con iconos grandes
+Afficher en grandes icônes
+Mit großen Symbolen anzeigen
+Ver com ícones grandes
+
+Rendi orchestratore
+Make orchestrator
+Hacer orquestador
+Nommer orchestrateur
+Zum Orchestrator machen
+Tornar orquestrador
+
+Non è più orchestratore
+No longer orchestrator
+Ya no es orquestador
+N'est plus orchestrateur
+Nicht mehr Orchestrator
+Deixa de ser orquestrador
+
+Tornerà un agente come gli altri del gruppo
+It goes back to being an agent like the others in the group
+Volverá a ser un agente como los demás del grupo
+Il redevient un agent comme les autres du groupe
+Er wird wieder ein Agent wie die anderen der Gruppe
+Volta a ser um agente como os outros do grupo
+
+Potrà parlare agli altri agenti del gruppo, dare loro compiti e leggere cosa rispondono. Ce n'è uno per gruppo
+It can talk to the other agents in the group, give them tasks and read their answers. One per group
+Podrá hablar con los demás agentes del grupo, darles tareas y leer lo que responden. Hay uno por grupo
+Il pourra parler aux autres agents du groupe, leur donner des tâches et lire leurs réponses. Un par groupe
+Er kann mit den anderen Agenten der Gruppe sprechen, ihnen Aufgaben geben und ihre Antworten lesen. Einer pro Gruppe
+Poderá falar com os outros agentes do grupo, dar-lhes tarefas e ler as respostas. Há um por grupo
+
+Orchestratore degli agenti in {}
+Orchestrator of the agents in {}
+Orquestador de los agentes en {}
+Orchestrateur des agents dans {}
+Orchestrator der Agenten in {}
+Orquestrador dos agentes em {}
+
+orchestratore
+orchestrator
+orquestador
+orchestrateur
+Orchestrator
+orquestrador
+
+Dirigerà gli altri agenti: potrà dare loro compiti e rispondere alle loro domande.
+It will direct the other agents: it can give them tasks and answer their questions.
+Dirigirá a los demás agentes: podrá darles tareas y responder a sus preguntas.
+Il dirigera les autres agents : il pourra leur donner des tâches et répondre à leurs questions.
+Er leitet die anderen Agenten: Er kann ihnen Aufgaben geben und ihre Fragen beantworten.
+Vai dirigir os outros agentes: poderá dar-lhes tarefas e responder às suas perguntas.
+
+Questa protezione si spegne solo a cassaforte aperta.
+This protection can be turned off only while the vault is open.
+Esta protección solo se desactiva con la caja fuerte abierta.
+Cette protection ne se désactive que coffre ouvert.
+Dieser Schutz lässt sich nur bei geöffnetem Tresor ausschalten.
+Esta proteção só se desliga com o cofre aberto.
+
+Protezione dagli agenti riaccesa
+Agent protection turned back on
+Protección frente a los agentes reactivada
+Protection contre les agents réactivée
+Schutz vor Agenten wieder eingeschaltet
+Proteção contra agentes religada
+
+Nelle preferenze era spenta, ma non risulta spenta da te in questa cassaforte: può averla cambiata un altro programma, o una versione precedente. Se la vuoi spenta, spegnila di nuovo in Impostazioni › Permessi.
+It was off in the preferences, but this vault has no record of you turning it off: another program, or an earlier version, may have changed it. If you want it off, turn it off again in Settings › Permissions.
+En las preferencias estaba desactivada, pero en esta caja fuerte no consta que la desactivaras tú: puede haberla cambiado otro programa o una versión anterior. Si la quieres desactivada, desactívala de nuevo en Ajustes › Permisos.
+Elle était désactivée dans les préférences, mais ce coffre n'indique pas que vous l'ayez fait : un autre programme ou une version précédente a pu la changer. Pour la désactiver, refaites-le dans Réglages › Autorisations.
+In den Einstellungen war er aus, aber dieser Tresor weiß nichts davon, dass du ihn ausgeschaltet hast: Ein anderes Programm oder eine frühere Version kann das geändert haben. Schalte ihn bei Bedarf unter Einstellungen › Berechtigungen wieder aus.
+Nas preferências estava desligada, mas neste cofre não consta que a tenha desligado: outro programa ou uma versão anterior pode tê-la mudado. Se a quiser desligada, desligue-a de novo em Configurações › Permissões.
+
+Questi dati agiscono su questo computer: comandi che partono aprendo una connessione, e variabili date agli agenti.
+This data acts on this computer: commands that start when a connection opens, and variables given to agents.
+Estos datos actúan en este equipo: comandos que arrancan al abrir una conexión y variables que reciben los agentes.
+Ces données agissent sur cet ordinateur : commandes lancées à l'ouverture d'une connexion et variables données aux agents.
+Diese Daten wirken auf diesem Computer: Befehle, die beim Öffnen einer Verbindung starten, und Variablen für Agenten.
+Estes dados agem neste computador: comandos que arrancam ao abrir uma conexão e variáveis dadas aos agentes.
+
+Importa anche questi, li ho letti
+Import these too, I have read them
+Importar también estos, los he leído
+Importer aussi ceux-ci, je les ai lus
+Auch diese importieren, ich habe sie gelesen
+Importar também estes, já os li
+
+Script all’avvio fermo: prompt non riconosciuto
+Startup script stopped: prompt not recognized
+Script de inicio detenido: prompt no reconocido
+Script de démarrage arrêté : prompt non reconnu
+Startskript gestoppt: Prompt nicht erkannt
+Script de início parado: prompt não reconhecido
+
+Avviso
+Notice
+Aviso
+Avis
+Hinweis
+Aviso
+
+Fatto
+Done
+Hecho
+Terminé
+Fertig
+Feito
+
+Configurazione
+Configuration
+Configuración
+Configuration
+Konfiguration
+Configuração
+
+Nuove
+New
+Nuevas
+Nouvelles
+Neu
+Novas
+
+Sostituite
+Replaced
+Sustituidas
+Remplacées
+Ersetzt
+Substituídas
+
+Lasciate com'erano
+Left as they were
+Sin cambios
+Laissées telles quelles
+Unverändert
+Mantidas como estavam
+
+File e password
+File and password
+Archivo y contraseña
+Fichier et mot de passe
+Datei und Passwort
+Arquivo e senha
+
+Controllo
+Review
+Revisión
+Vérification
+Prüfung
+Verificação
+
+Trascina qui il file .duckterm
+Drop the .duckterm file here
+Arrastra aquí el archivo .duckterm
+Déposez ici le fichier .duckterm
+.duckterm-Datei hierher ziehen
+Arraste aqui o arquivo .duckterm
+
+Oppure scrivi il percorso
+Or type its path
+O escribe la ruta
+Ou écrivez le chemin
+Oder Pfad eingeben
+Ou escreva o caminho
+
+Controlla cosa arriva: finché non premi Importa non cambia niente.
+Check what arrives: nothing changes until you press Import.
+Comprueba qué llega: nada cambia hasta que pulses Importar.
+Vérifiez ce qui arrive : rien ne change avant d'appuyer sur Importer.
+Prüfe, was ankommt: Bis du auf Importieren drückst, ändert sich nichts.
+Confira o que chega: nada muda até você apertar Importar.
+
+Connessioni, gruppi e preferenze da un altro computer.
+Connections, groups and preferences from another computer.
+Conexiones, grupos y preferencias de otro equipo.
+Connexions, groupes et préférences d'un autre ordinateur.
+Verbindungen, Gruppen und Einstellungen von einem anderen Computer.
+Conexões, grupos e preferências de outro computador.
+
+Un file cifrato, da portare su un altro computer.
+An encrypted file, to take to another computer.
+Un archivo cifrado, para llevar a otro equipo.
+Un fichier chiffré, à emporter sur un autre ordinateur.
+Eine verschlüsselte Datei für einen anderen Computer.
+Um arquivo cifrado, para levar a outro computador.

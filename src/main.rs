@@ -77,6 +77,17 @@ fn check_keyboard() {
     }
 }
 
+/// A cassaforte aperta le password sono in memoria: gli altri programmi dello stesso utente, agenti
+/// compresi, non devono poterla leggere, né finire in un core dump. Le shell aperte da qui non lo ereditano.
+#[cfg(target_os = "linux")]
+fn seal_memory() {
+    // SAFETY: cambia solo un attributo di questo processo; fallire non toglie niente.
+    unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) };
+}
+
+#[cfg(not(target_os = "linux"))]
+fn seal_memory() {}
+
 fn main() -> eframe::Result {
     #[cfg(target_os = "ios")]
     duckterm::ready();
@@ -111,6 +122,7 @@ fn main() -> eframe::Result {
     });
     #[cfg(target_os = "linux")]
     check_keyboard();
+    seal_memory();
     duckterm::store::private();
     duckterm::run(duckterm::app::options(), open)
 }

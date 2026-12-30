@@ -23,5 +23,5 @@ cargo test --locked --lib --bins "${other[@]}"
 cargo test --locked --doc
 for suite in ssh roads; do
   echo "### $suite" >> "${GITHUB_STEP_SUMMARY:-/dev/stderr}"
-  cargo test --locked --test "$suite" -- --show-output --format pretty "${args[@]}" | tee /dev/stderr | python3 scripts/quality.py report
+  cargo test --locked --test "$suite" -- --show-output --format pretty "${args[@]}" | tee >(cat >&2) | python3 scripts/quality.py report
 done

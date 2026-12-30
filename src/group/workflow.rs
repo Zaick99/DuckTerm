@@ -234,7 +234,7 @@ impl Group {
         ) else {
             return false;
         };
-        let mut remaining: Vec<_> = members.iter().filter(|m| !self.excluded(m.tab)).collect();
+        let mut remaining: Vec<_> = members.iter().filter(|m| !self.excluded(m.tab, m.agent)).collect();
         if remaining.is_empty() {
             return false;
         }
@@ -369,7 +369,7 @@ impl Group {
                         if self.workflow.confirm_selection {
                             let names = members
                                 .iter()
-                                .filter(|m| !self.excluded(m.tab))
+                                .filter(|m| !self.excluded(m.tab, m.agent))
                                 .map(|m| m.name.as_str())
                                 .collect::<Vec<_>>();
                             ui.label(format!("{} · {}", names.len(), names.join(", ")));

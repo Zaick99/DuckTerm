@@ -330,8 +330,8 @@ fn an_agent_uses_its_group_and_nothing_else() {
     let t = screen(&me);
     let at: String = t[t.find("<127.").unwrap() + 1..].split('>').next().unwrap().split_whitespace().collect();
     let place = |group: &str, reach| {
-        let peers = vec![Peer { name: "far".into(), kind: "SSH", shared: far.shared.clone(), screen: far.screen.clone() }];
-        agents::publish(vec![Seat { me: me.shared.clone(), group: group.into(), reach, agent: false, peers: if group.is_empty() { vec![] } else { peers } }]);
+        let peers = vec![Peer { name: "far".into(), kind: "SSH", agent: false, shell: false, shared: far.shared.clone(), screen: far.screen.clone() }];
+        agents::publish(vec![Seat { me: me.shared.clone(), group: group.into(), reach, agent: false, leads: false, peers: if group.is_empty() { vec![] } else { peers } }]);
     };
     let on = json!({ "on": ["far"], "command": "echo $((6*7)); cd /tmp" });
     let mut c = Client::new(&at);
@@ -387,10 +387,10 @@ fn an_agent_uses_its_group_and_nothing_else() {
     until(&busy, yes, is_open);
     let claim = busy.shared.claim().unwrap();
     let peers = vec![
-        Peer { name: "busy".into(), kind: "local", shared: busy.shared.clone(), screen: busy.screen.clone() },
-        Peer { name: "far".into(), kind: "SSH", shared: far.shared.clone(), screen: far.screen.clone() },
+        Peer { name: "busy".into(), kind: "local", agent: false, shell: false, shared: busy.shared.clone(), screen: busy.screen.clone() },
+        Peer { name: "far".into(), kind: "SSH", agent: false, shell: false, shared: far.shared.clone(), screen: far.screen.clone() },
     ];
-    agents::publish(vec![Seat { me: me.shared.clone(), group: "web".into(), reach: Reach::Full, agent: false, peers }]);
+    agents::publish(vec![Seat { me: me.shared.clone(), group: "web".into(), reach: Reach::Full, agent: false, leads: false, peers }]);
     let (ok, t) = c.call("send_keys", json!({ "on": ["busy", "far"], "text": "echo pronto", "enter": true }));
     assert!(ok && t.contains("busy [busy") && t.contains("far [sent]") && t.contains("pronto"), "{t}");
     let folder = duckterm::store::dir().join("agents");

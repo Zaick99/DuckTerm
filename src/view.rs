@@ -424,9 +424,16 @@ impl View {
         let mut out = vec![];
         let id = focus_id(tab);
         let rect = ui.available_rect_before_wrap();
+        // Toccando la barra dei tasti la console non deve perdere il fuoco neppure per un istante:
+        // riprenderlo subito dopo vale come cambiarlo, e il telefono chiude e riapre la tastiera.
+        let hold = std::mem::take(&mut self.hold) && self.typed;
+        let usual = ui.options(|o| o.input_options.surrender_focus_on);
+        if hold {
+            ui.options_mut(|o| o.input_options.surrender_focus_on = egui::SurrenderFocusOn::Never);
+        }
         let resp = ui.interact(rect, id, Sense::click_and_drag());
-        if std::mem::take(&mut self.hold) && self.typed {
-            resp.request_focus();
+        if hold {
+            ui.options_mut(|o| o.input_options.surrender_focus_on = usual);
         }
         ui.advance_cursor_after_rect(rect);
         if grab || resp.clicked() || resp.drag_started() {
@@ -517,6 +524,7 @@ impl View {
             _ => area,
         };
         self.paint(ui, s, rect, area, &font, scheme);
+        let mut caret = Rect::from_min_size(area.min, cell);
         if let Some((shape, at, wide, c)) = cursor {
             let r = Rect::from_min_size(
                 area.min + vec2(at.column.0 as f32 * cell.x, at.line as f32 * cell.y),
@@ -525,18 +533,14 @@ impl View {
             let live = focused && s.shared.status() == Status::Open;
             self.paint_cursor(ui, r, shape, live, c, &font, at, scheme);
             self.paint_ghost(ui, area, r, shape, &font, scheme);
-            if focused {
-                // Dice al sistema dove aprire la finestra di composizione, e su Android tiene
-                // aperta la tastiera.
-                ui.output_mut(|o| {
-                    o.ime = Some(egui::output::IMEOutput {
-                        purpose: egui::IMEPurpose::Terminal,
-                        rect,
-                        cursor_rect: r,
-                        should_interrupt_composition: false,
-                    });
-                });
-            }
+            caret = r;
+        }
+        if focused {
+            // Dice al sistema dove aprire la finestra di composizione, e sul telefono tiene aperta la
+            // tastiera: anche quando un programma nasconde il cursore.
+            ui.output_mut(|o| {
+                o.ime = Some(egui::output::IMEOutput { purpose: egui::IMEPurpose::Terminal, rect, cursor_rect: caret, should_interrupt_composition: false });
+            });
         }
         self.paint_found(ui, rect, s, accent);
         if s.shared.take_bell() {
@@ -1000,6 +1004,19 @@ impl View {
         }
 
         let off = t.grid().display_offset();
+        // Il testo di un collegamento lo sceglie il server: prima di aprirlo si legge dove porta.
+        if mods.command
+            && let Some(pos) = resp.hover_pos()
+            && let Some(url) = link_at(&t, viewport_to_point(off, self.cell_at(area, pos).0))
+        {
+            let host = host_of(&url);
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            egui::Tooltip::for_widget(&resp).at_pointer().show(|ui| {
+                ui.set_max_width(420.0);
+                ui.label(egui::RichText::new(host).strong());
+                ui.label(egui::RichText::new(&url).monospace().size(11.0));
+            });
+        }
         if let Some(pos) = resp.interact_pointer_pos() {
             let (at, side) = self.cell_at(area, pos);
             let point = viewport_to_point(off, at);
@@ -1453,6 +1470,14 @@ fn report(mode: TermMode, code: u8, at: Point<usize>, pressed: bool) -> Vec<u8> 
     vec![0x1b, b'[', b'M', 32 + if pressed { code } else { 3 }, 32 + x as u8, 32 + y as u8]
 }
 
+/// Il server a cui porta un indirizzo, senza ciò che gli si può mettere davanti per confondere:
+/// `https://banca.it@altro.example/` porta ad altro.example.
+fn host_of(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |x| x.1);
+    let rest = &rest[..rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len())];
+    rest.rsplit('@').next().unwrap_or(rest)
+}
+
 fn link_at(t: &alacritty_terminal::Term<crate::term::Proxy>, at: Point) -> Option<String> {
     let web = |u: &str| u.starts_with("https://") || u.starts_with("http://");
     if let Some(h) = t.grid()[at].hyperlink() {
@@ -1566,6 +1591,19 @@ fn blocks(c: char, r: Rect, fg: Color32, ppp: f32) -> Option<Vec<egui::Shape>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_says_where_it_really_goes() {
+        for (url, host) in [
+            ("https://example.org/a?b=@c", "example.org"),
+            ("https://bank.example@other.test/login", "other.test"),
+            ("https://bank.example:443@other.test:8443", "other.test:8443"),
+            ("http://[::1]:80/x", "[::1]:80"),
+            ("https://other.test\\@bank.example/", "other.test"),
+        ] {
+            assert_eq!(host_of(url), host, "{url}");
+        }
+    }
 
     #[test]
     fn terminal_clipboard_keys() {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The drawings of the connection types and of Permissions: assets/settings/kind_*.png and permits.png, 192 px, black tile, white and orange.
+"""The drawings of the connection types, of Permissions and of the dialogs: assets/settings/kind_*.png, permits.png and say_*.png, 192 px, black tile, white and orange.
 
     python tools/make_kinds.py        # needs Pillow
 
@@ -107,5 +107,149 @@ def permits():
     t.save("permits")
 
 
-for draw in (ssh, telnet, serial, tcp, local, permits):
+def shield(t, c):
+    t.d.polygon([(x * K, y * K) for x, y in [(96, 34), (146, 52), (146, 98), (134, 126), (96, 158), (58, 126), (46, 98), (46, 52)]], fill=c)
+    t.line([(96, 38), (142, 54), (142, 98), (130, 124), (96, 154), (62, 124), (50, 98), (50, 54), (96, 38)], 10, c)
+
+
+def warn():
+    """A triangle that asks for attention."""
+    t = Tile()
+    t.d.polygon([(x * K, y * K) for x, y in [(96, 44), (152, 142), (40, 142)]], fill=WHITE)
+    t.line([(96, 46), (150, 140), (42, 140), (96, 46)], 18, WHITE)
+    t.line([(96, 78), (96, 108)], 13, ORANGE)
+    t.dot(96, 129, 7.5, ORANGE)
+    t.save("say_warn")
+
+
+def guard():
+    """The shield, back in place in front of an agent."""
+    t = Tile()
+    shield(t, WHITE)
+    t.box(70, 74, 122, 116, 12, INK)
+    t.dot(85, 95, 6.5, ORANGE)
+    t.dot(107, 95, 6.5, ORANGE)
+    t.line([(96, 72), (96, 62)], 7, INK)
+    t.dot(96, 60, 5.5, INK)
+    t.save("say_guard")
+
+
+def private():
+    """An eye crossed out."""
+    t = Tile()
+    # A lens: one arc above, the same below.
+    lens = [(30 + n * 132 / 40, 96 - k * 44 * (1 - (n / 20 - 1) ** 2)) for k in (1, -1) for n in (range(41) if k > 0 else range(40, -1, -1))]
+    t.d.polygon([(x * K, y * K) for x, y in lens], fill=WHITE)
+    t.line(lens, 6, WHITE)
+    t.dot(96, 96, 25, INK)
+    t.dot(96, 96, 11, WHITE)
+    t.line([(48, 148), (144, 44)], 26, INK)
+    t.line([(48, 148), (144, 44)], 12, ORANGE)
+    t.save("say_private")
+
+
+def tray(t):
+    t.line([(44, 112), (44, 148), (148, 148), (148, 112)], 15, WHITE)
+
+
+def bring():
+    """Something that comes in."""
+    t = Tile()
+    tray(t)
+    t.line([(96, 42), (96, 114)], 15, ORANGE)
+    t.line([(68, 88), (96, 116), (124, 88)], 15, ORANGE)
+    t.save("say_import")
+
+
+def send_out():
+    """Something that goes out."""
+    t = Tile()
+    tray(t)
+    t.line([(96, 46), (96, 116)], 15, ORANGE)
+    t.line([(68, 72), (96, 44), (124, 72)], 15, ORANGE)
+    t.save("say_export")
+
+
+def done():
+    """All right."""
+    t = Tile()
+    t.dot(96, 96, 58, WHITE)
+    t.line([(70, 98), (89, 117), (124, 78)], 15, ORANGE)
+    t.save("say_done")
+
+
+def trash():
+    t = Tile()
+    t.box(78, 36, 114, 56, 8, WHITE)
+    t.box(87, 45, 105, 60, 3, INK)
+    t.box(40, 52, 152, 67, 7, WHITE)
+    t.d.polygon([(x * K, y * K) for x, y in [(52, 76), (140, 76), (132, 156), (60, 156)]], fill=WHITE)
+    t.line([(82, 92), (84, 138)], 9, ORANGE)
+    t.line([(110, 92), (108, 138)], 9, ORANGE)
+    t.save("say_delete")
+
+
+def paste():
+    """A clipboard with several lines."""
+    t = Tile()
+    t.box(48, 46, 144, 160, 14, WHITE)
+    t.box(72, 32, 120, 60, 9, INK)
+    t.box(78, 36, 114, 56, 7, WHITE)
+    for y, w, c in [(80, 62, INK), (102, 62, INK), (124, 38, ORANGE)]:
+        t.box(65, y, 65 + w, y + 10, 4, c)
+    t.save("say_paste")
+
+
+def agent():
+    """The head of a robot."""
+    t = Tile()
+    t.line([(96, 66), (96, 44)], 10, WHITE)
+    t.dot(96, 40, 10, ORANGE)
+    t.box(44, 66, 148, 146, 22, WHITE)
+    t.box(28, 90, 38, 122, 5, WHITE)
+    t.box(154, 90, 164, 122, 5, WHITE)
+    t.dot(76, 100, 10, INK)
+    t.dot(116, 100, 10, INK)
+    t.box(76, 122, 116, 131, 4, ORANGE)
+    t.save("say_agent")
+
+
+def key():
+    t = Tile()
+    t.dot(70, 96, 36, WHITE)
+    t.dot(70, 96, 15, INK)
+    t.box(100, 88, 164, 104, 4, WHITE)
+    t.box(128, 96, 140, 124, 3, ORANGE)
+    t.box(150, 96, 162, 118, 3, ORANGE)
+    t.save("say_key")
+
+
+def many():
+    """One command, several machines."""
+    t = Tile()
+    t.line([(60, 96), (112, 96)], 9, ORANGE)
+    t.line([(88, 52), (88, 140)], 9, ORANGE)
+    for y in (52, 140):
+        t.line([(88, y), (112, y)], 9, ORANGE)
+    t.box(28, 74, 72, 118, 10, WHITE)
+    t.line([(42, 87), (51, 96), (42, 105)], 7, INK)
+    for y in (52, 96, 140):
+        t.box(112, y - 16, 164, y + 16, 8, WHITE)
+        t.dot(151, y, 5, INK)
+    t.save("say_many")
+
+
+def close():
+    """A window that closes."""
+    t = Tile()
+    t.box(34, 42, 158, 150, 14, WHITE)
+    t.box(44, 68, 148, 140, 6, INK)
+    for x in (52, 66, 80):
+        t.dot(x, 55, 4.5, INK)
+    t.line([(80, 88), (112, 120)], 12, ORANGE)
+    t.line([(112, 88), (80, 120)], 12, ORANGE)
+    t.save("say_close")
+
+
+for draw in (ssh, telnet, serial, tcp, local, permits, warn, guard, private, bring, send_out, done, trash, paste, agent, key, many, close):
     draw()

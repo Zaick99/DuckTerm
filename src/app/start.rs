@@ -186,10 +186,27 @@ impl App {
         if open {
             let area = ui.available_rect_before_wrap();
             let area = area.shrink2(vec2(side(area.width()), 0.0)).with_min_y(area.top() + 14.0);
-            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| self.ask_bar(ui, grab, i == self.active, &mut deed));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), duck::HEIGHT + 6.0), Layout::right_to_left(Align::Center), |ui| {
+                    let new = tr("Nuova connessione…");
+                    fresh = if ui.available_width() < 480.0 { duck::icon_button(ui, p, '\u{ea60}', new, false) } else { duck::primary_with(ui, p, Some('\u{ea60}'), new) }.clicked();
+                    self.ask_bar(ui, grab, i == self.active, &mut deed);
+                });
+            });
             ui.add_space(4.0);
         }
+        self.zones.tiles.clear();
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            // Portando una connessione verso un bordo si arriva anche ai gruppi che non si vedono.
+            if self.drag.is_some()
+                && let Some(at) = ui.input(|i| i.pointer.latest_pos()).filter(|at| ui.clip_rect().contains(*at))
+            {
+                let c = ui.clip_rect();
+                let by = if at.y < c.top() + 36.0 { 9.0 } else if at.y > c.bottom() - 36.0 { -9.0 } else { 0.0 };
+                if by != 0.0 {
+                    ui.scroll_with_delta(vec2(0.0, by));
+                }
+            }
             let side = side(ui.available_width());
             let view = ui.clip_rect().height();
             let area = ui.available_rect_before_wrap();
@@ -227,26 +244,6 @@ impl App {
                 if !duck::PHONE {
                     self.agent_tiles(ui, p, &mut deed);
                     self.saved_tiles(ui, p, &goal, &mut deed);
-                }
-                ui.add_space(16.0);
-                ui.horizontal_wrapped(|ui| {
-                    fresh = duck::primary(ui, p, tr("Nuova connessione…")).clicked();
-                    if !duck::PHONE && self.quick.trim().is_empty() {
-                        if duck::soft(ui, tr("Prova due shell locali")).clicked() {
-                            batch = vec![Profile::of(Kind::Local); 2];
-                        }
-                        #[cfg(not(handheld))]
-                        if duck::soft(ui, tr("Importa")).clicked() { self.import(); }
-                    }
-                });
-                if !duck::PHONE && !self.set.hide_group_hint && self.quick.is_empty() {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(tr("Trascina una scheda su un’altra per creare un gruppo."));
-                        if ui.small_button("×").clicked() {
-                            self.set.hide_group_hint = true;
-                            self.save_settings();
-                        }
-                    });
                 }
                 ui.add_space(20.0);
             });
@@ -414,8 +411,7 @@ impl App {
             if self.next != before { ids.push(self.next); }
             if self.dialog.is_some() { break; }
         }
-        if ids.len() > 1 {
-            self.group_tab(&name);
+        if !ids.is_empty() {
             self.join(ctx.content_rect().size(), &name, &ids);
         }
     }
@@ -445,6 +441,7 @@ impl App {
         if list.is_empty() || (all.len() < MANY && list.iter().all(|x| x.0.is_some() || !x.1.name.is_empty())) {
             return;
         }
+        let mut drag = None;
         shelf(ui, p, tr("Recenti"), |ui, wide| {
             for (group, q) in list {
                 if let Some(g) = group {
@@ -452,11 +449,19 @@ impl App {
                     if (Tile { icon: &self.group_icon(&g), sign: '\u{f009}', name: &g, note: &count(n), first: false }).show(ui, p, wide).clicked() {
                         *deed = Some(Deed::Gather(g));
                     }
-                } else if (Tile { icon: &q.icon, sign: '\u{f0c1}', name: &q.title(), note: &place(&q), first: false }).show(ui, p, wide).clicked() {
-                    *deed = Some(Deed::Open(q));
+                } else {
+                    let r = Tile { icon: &q.icon, sign: '\u{f0c1}', name: &q.title(), note: &place(&q), first: false }.show(ui, p, wide);
+                    if r.drag_started() && !duck::PHONE && !q.name.is_empty() {
+                        drag = Some(q.name);
+                    } else if r.clicked() {
+                        *deed = Some(Deed::Open(q));
+                    }
                 }
             }
         });
+        if let Some(n) = drag {
+            self.start_drag(Thing::Saved(n), None, p, ui.ctx());
+        }
     }
 
     /// La shell scelta nelle impostazioni, poi le altre trovate.
@@ -519,6 +524,7 @@ impl App {
                 for (g, n) in &groups {
                     let first = matches!(goal, Some(Goal::Group(x)) if x == g);
                     let r = Tile { icon: &self.group_icon(g), sign: '\u{f009}', name: g, note: &count(*n), first }.show(ui, p, wide);
+                    self.zones.tiles.push((g.clone(), r.rect.intersect(ui.clip_rect())));
                     if r.clicked() {
                         *deed = Some(Deed::Gather(g.clone()));
                     }

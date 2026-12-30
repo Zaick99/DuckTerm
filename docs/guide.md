@@ -14,8 +14,10 @@ included, and the tabs open a gap: what you see is what you get when you let go.
 
 | Drag | Onto | What happens |
 |---|---|---|
+| a connection on the start page | either side of the page | it opens on its own |
+| a connection on the start page | a group on the same page | it opens inside that group, for now; the saved group does not change |
 | a tab | another place in the bar | the tabs change order |
-| a tab | the side of a terminal | the window splits on that side, as many times as you like; two consoles that meet become a group, with its common shell below |
+| a tab | the side of a terminal | the window splits on that side, as many times as you like; two consoles that meet become a group, with a common shell below only when at least two non-agent connections are present |
 | the title of a pane | another pane | it moves to that side; on the centre, the two swap |
 | the title of a pane | the edge of the window | it takes the whole side |
 | the title of a pane | the bar | it becomes a tab again |
@@ -23,6 +25,7 @@ included, and the tabs open a gap: what you see is what you get when you let go.
 | the point where lines cross | anywhere | they move together, in both directions |
 | a tab or a pane | the line between two panes | in the middle it goes between them, near the top above both, near the bottom below both |
 | a tab or a pane | the tab of a group | it goes inside, just for now; what is saved does not change |
+| a tab or a pane | the tab of a single console | hold it there for a moment: the two become a group. Moving past only changes the order |
 | a saved connection | a pane, the bar | it opens there; onto another group of the list, in the settings, it changes group |
 
 When the tabs are too many only their icons stay; the one under the pointer shows its name.
@@ -42,7 +45,8 @@ git status
 ```
 
 - The initial delay is in milliseconds. DuckTerm waits for a quiet prompt **before each command**.
-  For a custom prompt, enter its literal suffix. Automatic recognition is a heuristic, not evidence that
+  zsh, fish and recent bash say themselves when they wait for a command, so any prompt works. For other shells with
+  a custom prompt, enter its literal suffix. Automatic recognition is a heuristic, not evidence that
   the previous command succeeded. Use `cd ~/Desktop/DuckTerm && git status` when success matters.
 - Typing cancels unsent lines. A prompt not recognized within 30 seconds after the initial delay stops
   further sends. Avoid multi-line shell constructs, interactive questions and secrets. Commands can be
@@ -96,6 +100,8 @@ git status
 | space bar, or the eye | text, pictures and folders are shown there, without opening them |
 | right click | open beside, open a console here, copy, cut, paste, duplicate, copy the path, size of a folder, move, rename, delete |
 | click a column | sorts by it, again to turn it around |
+| the squares, next to the star | large icons side by side, with name and date below and the size in the corner; press again for the list |
+| the **+** | another folder of this computer or of the machine of the tab; other machines only if they are in the same group |
 | the star | favourite folders of that machine, and the recent ones |
 
 - **Editing a remote file.** The editor works on a private local copy. DuckTerm only sends a save back automatically
@@ -123,7 +129,7 @@ In **Connections**, enter an environment (one word, such as `prod`) and tags sep
 On the new tab page, `#roma #edge env:prod` requires **both** tags and the exact environment.
 A filter never doubles as an SSH address. Save it in the unlocked vault, or open the preview to see
 which enabled profiles will open in a temporary group. This starts real sessions and their configured
-startup scripts. It does not change the saved groups. To practise with no servers, use **Try two local shells**.
+startup scripts. It does not change the saved groups.
 
 **Import** reads regular OpenSSH config files under `~/.ssh`, including relative paths, quoted names
 and `*`/`?` in the filename. Limits: 8 levels, 64 file attempts, 1 MiB total, 4096 entries per directory.
@@ -146,7 +152,7 @@ count. That is a text check, not proof of exit status. Missing evidence stops th
 review the terminal before deciding what to do. Markers are terminal data, not authenticated receipts.
 
 **One command, every machine, only the useful answers.** Give the same **Group** to several
-connections, click it in the page of the **+** and type in the common shell. The command runs in the real
+connections, click it in the page of the **+** and type in the common shell. Agent tabs do not count toward the two connections needed to open the common shell automatically. They also start unchecked in the recipient menu: check an agent there to include it in shared commands, or uncheck it to stop. The command runs in the real
 session of each machine, and **Matches** shows only the ones that found
 something: `show mac address-table address 0011.22aa.bbcc` answers with the one switch that
 has it, `find / -name app.conf` with the servers that have the file.
@@ -206,6 +212,13 @@ from the page of the **+**, which shows the ones installed on this computer, and
   Its tab has the same mark. (On Windows, in local shells, the line is missing: the commands are still there.)
 - **Commands that can do damage ask for you every time**, whatever the group allows, unless you turn it off in
   **Settings › Permissions**.
+- **One agent can direct the others.** Right click on an agent in a group, **Make orchestrator**: it sees the other agents of the
+  group, gives them tasks, waits for them and reads their answers (`ask_agent`, or `DuckTerm --agent ask`). There is one per group,
+  marked with a crown; it stops when its tab leaves the group. The other agents do not see each other. Its messages count as yours for
+  the agent that receives them, so choose an agent you trust.
+- **Safe mode** is in the shield menu at the top right and in **Settings › Permissions**. Turned off, agents read and run in their
+  group at once, with no permission and no confirmation, even for commands that delete or shut down. A red dot stays on the
+  shield. Groups set to read only or never keep their rule, and a locked vault still denies access.
 - **Take back the agent's permission**, on its tab, or **Revoke** in **Settings › Permissions**, clears the current consent. For standing read or run access,
   **Block the agent** stops access for that tab without changing the policy of other tabs. Blocking survives moving the tab to another group;
   it cannot undo commands already sent. Locking the vault also denies access.
@@ -329,6 +342,8 @@ is the one thing sealed without that secret, because it is saved while the vault
 agents, known servers and preferences in one `.duckterm` file, encrypted like the vault and opened only by the password the
 vault has at that moment. **Import** on another computer, or drop the file on the window: if there is no vault yet, one is made
 with that password. What you already have stays, unless you ask to replace it.
+Commands that would start on this computer (`ProxyCommand`, local commands) and the variables of the agents are listed before
+importing, and arrive only if you tick them. An imported connection never takes the password of a group you already had.
 
 **Locks by itself**, in **Settings › Vault**, decides it: when DuckTerm closes, when the computer restarts, after some
 minutes without touching DuckTerm (the open sessions stay connected), or never. With the last two the system keeps
@@ -341,6 +356,13 @@ the key, so whoever uses your account on that computer opens the vault:
 | Linux | in memory, in `XDG_RUNTIME_DIR` | Secret Service, if `secret-tool` is installed |
 
 Closing the vault by hand always takes the key away.
+
+**Turning off the protections against agents is written in the vault too.** Safe mode and the confirmation of agents' risky commands
+are preferences, in a file that any program of yours can rewrite, an agent included. If the vault has no record that you turned them
+off, DuckTerm turns them back on and says so. After an update from a version without this check, turn them off once more.
+
+**On Linux other programs of the same user cannot read DuckTerm's memory**, where the passwords are while the vault is open, and it
+leaves no core dump. An administrator still can.
 
 On the network, SSH proposes `mlkem768x25519-sha256` first; **More options** can refuse
 servers without a post-quantum exchange. Telnet and raw TCP are not encrypted at all.

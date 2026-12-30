@@ -2,7 +2,47 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.3.20] - 2026-12-30
+
+### Security
+
+- Turning off **Safe mode** or the confirmation of agents' risky commands is recorded in the vault. A program that rewrites the preferences file can no longer disarm them: DuckTerm turns them back on and says so. If you had turned one off before this version, turn it off again.
+- Importing a configuration lists the commands and agent variables that would act on this computer, and leaves them out unless you tick them.
+- An imported connection no longer inherits the password of a group that was already here.
+- Holding Ctrl (⌘ on macOS) over a link shows the server it really opens.
+- **Linux:** other programs of the same user cannot read DuckTerm's memory, and it leaves no core dump.
+- **Android 13 and later:** the recent apps screen no longer shows the console.
+- Every pull request checks the dependencies against known vulnerabilities; the build actions are pinned to an exact revision and keep no token.
+
+### Added
+
+- **Drag a connection on the start page** to either side to open it on its own, or onto a group to open it there.
+- **Safe mode for agents** in the shield menu and in **Settings › Permissions**, on by default. Turned off, agents use their group with no permission or confirmation, risky commands included. Read-only and forbidden groups keep their rule.
+- **Large icons** in the file panel, with name and date below and the size in the corner.
+- **Make orchestrator**, in the right click on an agent: it can give tasks to the other agents of its group, wait for them and read their answers. One per group.
+- **Hold a tab over another tab** to make a group of the two.
+
+### Changed
+
+- **Notices, questions and confirmations** have a drawing and a heading. **Import** is in two steps: drop the file and type the password, then check what arrives, with **Back** to change it.
+- Groups open the common shell on their own only from two connections onward, agents not counted. Agent tabs start unchecked among its recipients and can be ticked one by one.
+- Agents no longer see the tabs of the other agents in their group, unless they are the orchestrator.
+- The tab of a group lights up while you drag, takes the tab from anywhere on its name and holds it until you move well away.
+- **New connection** is at the top of the start page. **Import** is only in **Settings**; **Try two local shells** and the hint about groups are gone.
+- The file panel offers this computer and the machine of the tab; other machines only when they are in the same group.
+- File sizes are in KB, MB and GB of 1024, as in Windows.
+- The water drop in **Appearance** is redrawn and falls.
+
+### Fixed
+
+- **Local startup and closing scripts** run whatever the prompt ends with. They waited for a sign such as `$`, `%` or `❯`, so a prompt ending with the path, as some Starship themes have, never got them. If a script still cannot start, the console says so. On macOS closing scripts now work without shell integration marks.
+- **Android, iOS:** touching Ctrl or any key of the bar no longer closes and reopens the keyboard, nor does a program that hides the cursor.
+- Favourite folders added in two windows are both kept.
+- A question about a host key no longer outlives its closed session.
+- With a group open, the first drag of another tab was lost.
+- Typing while an agent's question is open no longer reaches the console below with letters missing.
+
+[Download DuckTerm 0.3.20](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.20).
 
 ## [0.3.19] - 2026-12-30
 

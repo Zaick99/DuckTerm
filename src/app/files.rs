@@ -210,6 +210,11 @@ pub fn strips(ui: &mut Ui, p: &Palette, area: Rect, low: bool, all: Vec<Strip>) 
     gone
 }
 
+/// Due schede nello stesso gruppo; senza un gruppo ognuna sta per conto suo.
+fn together(a: &str, b: &str) -> bool {
+    !a.is_empty() && a == b
+}
+
 impl App {
     /// La sessione attiva ha file da mostrare.
     pub(super) fn has_files(&self, i: usize) -> bool {
@@ -228,7 +233,8 @@ impl App {
         }
     }
 
-    /// Le macchine di cui l'esplora file di una scheda può mostrare i file: la sua, questo computer, le altre collegate.
+    /// Le macchine di cui l'esplora file di una scheda può mostrare i file: questo computer, la sua, e le altre
+    /// solo se stanno nello stesso gruppo.
     fn hosts(&self, i: usize) -> Vec<Host> {
         let Page::Term(own) = &self.tabs[i].page else { return vec![] };
         let host = |id: u64, t: &Term| {
@@ -249,6 +255,7 @@ impl App {
         let mut out = if local { vec![here] } else { vec![host(self.tabs[i].id, own), here] };
         for t in self.tabs.iter().filter(|t| t.id != self.tabs[i].id) {
             if let Page::Term(x) = &t.page
+                && together(&own.group, &x.group)
                 && x.s.shared.remote().is_some_and(|r| !out.iter().any(|h| matches!(&h.machine, Some(Machine::There(q)) if Arc::ptr_eq(q, &r))))
             {
                 out.push(host(t.id, x));
@@ -283,7 +290,10 @@ impl App {
         let mut clip = ui.new_child(UiBuilder::new().max_rect(area));
         clip.set_clip_rect(area.intersect(ui.clip_rect()));
         let mut spots = vec![];
+        t.files.tiles = self.set.file_tiles;
         let asks = t.files.show(&mut clip, p, id, &hosts, whole, area.width(), &mut spots);
+        let flipped = t.files.tiles != self.set.file_tiles;
+        self.set.file_tiles = t.files.tiles;
         if !t.files.full {
             let r = Rect::from_center_size(pos2(edge, area.center().y), vec2(7.0, area.height()));
             let g = ui.interact(r, grip, Sense::drag()).on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal);
@@ -299,6 +309,9 @@ impl App {
             if g.drag_stopped() {
                 self.save_settings();
             }
+        }
+        if flipped {
+            self.save_settings();
         }
         self.zones.files.extend(spots.into_iter().map(|s| (id, s)));
         for a in asks {
@@ -369,7 +382,7 @@ impl App {
                 }
                 // I nomi delle cartelle di una macchina non si scrivono in chiaro.
                 if self.locked() {
-                    return self.info(tr("Cassaforte chiusa"), tr("I preferiti di una macchina stanno nella cassaforte: sbloccala e riprova."));
+                    return self.tell(super::pics::Art::Vault, tr("Cassaforte chiusa"), tr("I preferiti di una macchina stanno nella cassaforte: sbloccala e riprova."));
                 }
                 let door = self.index(on).and_then(|i| if let Page::Term(t) = &self.tabs[i].page { Some(t.s.profile.door_name()) } else { None });
                 if let Some(d) = door {
@@ -869,7 +882,7 @@ impl App {
                 let Some(Page::Group(g)) = self.tabs.iter().find(|t| t.id == tab).map(|t| &t.page) else { return };
                 let from = if let Load::There(t, _) = &load { Some(*t) } else { None };
                 // Chi è escluso dai comandi lo è anche dai file.
-                let to: Vec<u64> = self.tabs.iter().filter(|t| Self::in_group(t, &g.name) && Some(t.id) != from && !g.excluded(t.id)).map(|t| t.id).collect();
+                let to: Vec<u64> = Self::members(&self.tabs, &g.name).iter().filter(|m| Some(m.tab) != from && !g.excluded(m.tab, m.agent)).map(|m| m.tab).collect();
                 // Una domanda sola, con una risposta per tutte.
                 let to: Vec<_> = to.into_iter().filter_map(|t| Some((self.remote_of(t)?, self.title_of(t)?))).collect();
                 if to.is_empty() {
@@ -964,6 +977,12 @@ fn quote(s: &str, shell: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn other_machines_only_from_the_same_group() {
+        assert!(super::together("web", "web"));
+        assert!(!super::together("web", "db") && !super::together("", "") && !super::together("", "web"));
+    }
+
     #[test]
     fn a_dropped_name_is_one_word() {
         use super::{program, quote};

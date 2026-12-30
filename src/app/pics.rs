@@ -1,9 +1,10 @@
 //! Le figure delle impostazioni: le illustrazioni in testa alle sezioni, i tasti della tastiera e i
 //! disegnini che mostrano cosa fa una riga.
 
-use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Shape, Stroke, StrokeKind, TextureHandle, Ui, Vec2, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Shape, Stroke, StrokeKind, TextureHandle, Ui, Pos2, Vec2, pos2, vec2};
 
 use crate::duck::{self, Palette};
+use crate::lang::tr;
 use crate::model::Kind;
 
 macro_rules! arts {
@@ -23,6 +24,153 @@ arts! {
     Info "info", Look "look", Connections "connections", Groups "groups", Shell "shell", Hints "hints", Edit "edit",
     Vault "vault", VaultOpen "vault_open", VaultNew "vault_new", Updates "updates", Permits "permits",
     Ssh "kind_ssh", Telnet "kind_telnet", Serial "kind_serial", Tcp "kind_tcp", Local "kind_local",
+    Warn "say_warn", Guard "say_guard", Private "say_private", Import "say_import", Export "say_export", Done "say_done",
+    Delete "say_delete", Paste "say_paste", Agent "say_agent", Key "say_key", Many "say_many", Close "say_close",
+}
+
+impl Art {
+    /// Di cosa parla un dialogo con questa figura.
+    fn about(self) -> &'static str {
+        match self {
+            Art::Vault | Art::VaultOpen | Art::VaultNew => tr("Cassaforte"),
+            Art::Guard | Art::Private | Art::Permits => tr("Sicurezza"),
+            Art::Import | Art::Export => tr("Configurazione"),
+            Art::Agent => tr("Agenti AI"),
+            Art::Key => tr("Accesso"),
+            Art::Groups | Art::Many => tr("Gruppi"),
+            Art::Updates => tr("Aggiornamenti"),
+            Art::Look => tr("Aspetto"),
+            Art::Ssh | Art::Telnet | Art::Serial | Art::Tcp | Art::Local | Art::Connections => tr("Connessioni"),
+            Art::Done => tr("Fatto"),
+            Art::Paste | Art::Close => tr("Sessioni"),
+            _ => tr("Avviso"),
+        }
+    }
+}
+
+/// La cornice di un dialogo.
+pub fn dialog_frame(style: &egui::Style) -> egui::Frame {
+    egui::Frame::popup(style).inner_margin(20).corner_radius(14)
+}
+
+/// La testata di un dialogo: la figura, di cosa si parla, il titolo e una riga di spiegazione. Figura e
+/// testo entrano uno dopo l'altra.
+pub fn hero(ui: &mut Ui, p: &Palette, a: Art, title: &str, note: &str) {
+    let small = ui.available_width() < 340.0;
+    let side = if small { 48.0 } else { 64.0 };
+    let bad = matches!(a, Art::Warn | Art::Delete);
+    let id = ui.scope_id().with(("testata", title));
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        let from = crate::motion::mark(ui);
+        let (r, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+        art(ui, p, a, r);
+        crate::motion::enter(ui, id.with("figura"), 0, from, vec2(-14.0, 0.0), 0.0);
+        let from = crate::motion::mark(ui);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            let lines = ui.painter().layout(title.into(), duck::display(17.0), p.label, ui.available_width()).rows.len();
+            // Una riga sola sta a metà della figura.
+            if note.is_empty() && lines == 1 {
+                ui.add_space((side - 40.0) / 2.0);
+            }
+            ui.label(egui::RichText::new(a.about().to_uppercase()).size(10.5).color(if bad { p.red } else { p.accent_text }));
+            ui.add(egui::Label::new(egui::RichText::new(title).font(duck::display(17.0)).color(p.label)).wrap());
+            if !note.is_empty() {
+                ui.add(egui::Label::new(egui::RichText::new(note).size(12.5).color(p.label_2)).wrap());
+            }
+        });
+        crate::motion::enter(ui, id.with("testo"), 0, from, vec2(12.0, 0.0), 0.06);
+    });
+    ui.add_space(10.0);
+}
+
+/// Quante cose, in grande, col loro nome sotto; i numeri salgono comparendo.
+pub fn tally(ui: &mut Ui, p: &Palette, items: &[(usize, &str)]) {
+    let gap = 8.0;
+    let wide = ((ui.available_width() - gap * (items.len() - 1) as f32) / items.len() as f32).floor();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for (i, (n, label)) in items.iter().enumerate() {
+            let (r, resp) = ui.allocate_exact_size(vec2(wide, 62.0), Sense::hover());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{label}: {n}")));
+            let k = crate::motion::slide(ui.ctx(), resp.id.with("conta"), 0.0, *n as f32, 0.5, crate::motion::out);
+            let hot = *n > 0 && i == 0;
+            ui.painter().rect(r, duck::CARD, p.bg_field_alt, Stroke::new(1.0_f32, if hot { duck::alpha(p.accent, 0x60) } else { p.separator }), StrokeKind::Inside);
+            ui.painter().text(r.center() - vec2(0.0, 9.0), Align2::CENTER_CENTER, k.round() as usize, duck::display(20.0), if hot { p.accent_text } else { p.label });
+            let g = duck::line(ui, label, 11.0, p.label_2, wide - 8.0);
+            ui.painter().galley(pos2(r.center().x - g.size().x / 2.0, r.bottom() - 21.0), g, p.label_2);
+        }
+    });
+}
+
+/// Dove lasciare un file: il tratteggio scorre, e si accende quando il file ci arriva sopra.
+pub fn landing(ui: &mut Ui, p: &Palette, file: Option<(&str, &str)>, empty: &str, over: bool) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 92.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, file.map_or(empty, |f| f.0)));
+    let k = ui.ctx().animate_bool_with_time_and_easing(resp.id.with("sopra"), over, 0.18, crate::motion::out).max(0.5 * duck::hover(ui, &resp));
+    let now = ui.input(|i| i.time);
+    ui.painter().rect_filled(r, duck::CARD, p.bg_field_alt);
+    let q = r.shrink(1.0);
+    let line = Stroke::new(1.2 + 0.8 * k, p.border.lerp_to_gamma(p.accent, if file.is_some() { 0.8 } else { 0.35 + 0.65 * k }));
+    if file.is_some() && !over {
+        ui.painter().rect_stroke(q, duck::CARD, line, StrokeKind::Inside);
+    } else {
+        let edge = [q.left_top(), q.right_top(), q.right_bottom(), q.left_bottom(), q.left_top()];
+        ui.painter().extend(Shape::dashed_line_with_offset(&edge, line, &[7.0], &[5.0], (now * 14.0).rem_euclid(12.0) as f32));
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+    }
+    // Un foglio con la freccia che scende: trovato il file, la spunta.
+    let c = pos2(r.left() + 48.0, r.center().y);
+    let sheet = [(-15.0, -20.0), (6.0, -20.0), (15.0, -11.0), (15.0, 20.0), (-15.0, 20.0)].map(|(x, y)| c + vec2(x, y));
+    ui.painter().add(Shape::convex_polygon(sheet.to_vec(), p.solid, Stroke::new(1.4_f32, p.label_3)));
+    ui.painter().line(vec![c + vec2(6.0, -20.0), c + vec2(6.0, -11.0), c + vec2(15.0, -11.0)], Stroke::new(1.4_f32, p.label_3));
+    let ink = Stroke::new(2.4_f32, p.accent);
+    if file.is_some() {
+        ui.painter().line([vec2(-6.5, 4.0), vec2(-1.5, 9.0), vec2(7.0, -1.0)].map(|v| c + v).to_vec(), ink);
+    } else {
+        let y = 2.5 * ((now * 2.6).sin() as f32);
+        ui.painter().line_segment([c + vec2(0.0, -7.0 + y), c + vec2(0.0, 9.0 + y)], ink);
+        ui.painter().line([vec2(-6.0, 3.5 + y), vec2(0.0, 9.5 + y), vec2(6.0, 3.5 + y)].map(|v| c + v).to_vec(), ink);
+    }
+    let (x, room) = (r.left() + 84.0, r.width() - 98.0);
+    match file {
+        Some((name, place)) => {
+            let g = duck::line(ui, name, 14.0, p.label, room);
+            ui.painter().galley(pos2(x, r.center().y - 19.0), g, p.label);
+            let g = duck::path_line(ui, place, 11.5, p.label_2, room);
+            ui.painter().galley(pos2(x, r.center().y + 3.0), g, p.label_2);
+        }
+        None => {
+            let g = ui.painter().layout(empty.into(), FontId::proportional(13.0), p.label, room);
+            ui.painter().galley(pos2(x, r.center().y - g.size().y / 2.0), g, p.label);
+        }
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Ciò che agirebbe su questo computer, una riga per volta: di chi è, e il testo com'è.
+pub fn acts(ui: &mut Ui, p: &Palette, items: &[(String, String)], key: &str) {
+    egui::Frame::new().fill(p.bg_field_alt).stroke(Stroke::new(1.0_f32, p.separator)).corner_radius(duck::PANEL).inner_margin(egui::Margin::symmetric(10, 4)).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (i, (name, text)) in items.iter().enumerate() {
+            if i > 0 {
+                ui.separator();
+            }
+            ui.horizontal(|ui| {
+                ui.set_min_height(36.0);
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+                duck::plate(ui, p, r, if name == key { '\u{eb11}' } else { '\u{ea85}' });
+                ui.vertical(|ui| {
+                    ui.add_space(3.0);
+                    ui.label(egui::RichText::new(name).size(11.0).color(p.label_2));
+                    let text: String = text.chars().map(|c| if c.is_control() { '·' } else { c }).collect();
+                    ui.add(egui::Label::new(egui::RichText::new(text).monospace().size(11.5)).wrap());
+                    ui.add_space(4.0);
+                });
+            });
+        }
+    });
 }
 
 /// L'illustrazione di un tipo di connessione.
@@ -124,6 +272,143 @@ pub enum Pic {
 
 pub const SIZE: Vec2 = vec2(64.0, 42.0);
 
+/// Quanto dura la caduta, coi cerchi che si allargano.
+const FALL: f64 = 1.6;
+
+/// Una goccia che cade nell'acqua. A `t` = 1 è ferma, appesa sopra ai suoi cerchi.
+fn water(g: &egui::Painter, r: Rect, blue: Color32, t: f32) {
+    let pool = r.center_bottom() - vec2(0.0, 7.0);
+    let rest = pool - vec2(0.0, 18.0);
+    let ring = |w: f32, a: f32| g.add(Shape::ellipse_stroke(pool, vec2(w, w * 0.22), Stroke::new(1.4_f32, blue.gamma_multiply(a))));
+    // Prima cade, poi l'acqua si muove, poi ne nasce un'altra.
+    let (fall, wave, born) = ((t / 0.28).min(1.0), ((t - 0.26) / 0.5).clamp(0.0, 1.0), ((t - 0.62) / 0.38).clamp(0.0, 1.0));
+    let still = born * born;
+    ring(24.0, 0.30 * still);
+    ring(13.0, 0.65 * still);
+    if wave > 0.0 && wave < 1.0 {
+        for lag in [0.0, 0.22] {
+            let k = crate::motion::out((wave - lag) / (1.0 - lag));
+            if wave > lag {
+                ring(4.0 + 25.0 * k, 0.9 * (1.0 - k));
+            }
+        }
+        // Gli schizzi.
+        for x in [-1.0_f32, 0.35, 1.0] {
+            let up = wave * (1.0 - wave) * 4.0;
+            g.circle_filled(pool + vec2(x * 13.0 * wave, -11.0 * up * (1.0 - 0.3 * x.abs())), 1.6 * (1.0 - wave), blue);
+        }
+    }
+    if fall < 1.0 {
+        drop_shape(g, rest.lerp(pool - vec2(0.0, 4.0), fall * fall), 1.0, 1.0 + 0.25 * fall, blue);
+    } else if born > 0.0 {
+        let k = crate::motion::back(born);
+        drop_shape(g, rest - vec2(0.0, 5.0 * (1.0 - k)), k, 1.0, blue);
+    }
+}
+
+/// La goccia: chiara in alto a sinistra e più scura sul fondo, col suo riflesso. `long` la allunga cadendo.
+fn drop_shape(g: &egui::Painter, c: Pos2, k: f32, long: f32, blue: Color32) {
+    const N: usize = 40;
+    let (wide, tall) = (9.4 * k / long.sqrt(), 13.0 * k * long);
+    // La punta sta in alto; i fianchi rientrano appena, come in una goccia vera.
+    let at = |i: usize| {
+        let a = std::f32::consts::TAU * i as f32 / N as f32;
+        c + vec2(wide * 1.3 * a.sin() * (a / 2.0).sin().powf(1.5), -tall * a.cos())
+    };
+    let (light, deep) = (blue.lerp_to_gamma(Color32::WHITE, 0.45), blue.lerp_to_gamma(Color32::BLACK, 0.22));
+    let tone = |q: Pos2| {
+        let d = (q - c) / vec2(wide.max(0.1), tall.max(0.1));
+        light.lerp_to_gamma(deep, (0.5_f32 + 0.34 * d.y + 0.2 * d.x).clamp(0.0, 1.0))
+    };
+    let mut m = egui::Mesh::default();
+    m.colored_vertex(c + vec2(0.0, tall * 0.3), tone(c));
+    let edge: Vec<Pos2> = (0..N).map(at).collect();
+    for q in &edge {
+        m.colored_vertex(*q, tone(*q));
+    }
+    for i in 0..N as u32 {
+        m.add_triangle(0, i + 1, (i + 1) % N as u32 + 1);
+    }
+    g.add(m);
+    g.add(Shape::closed_line(edge, Stroke::new(1.0_f32, deep)));
+    // Il riflesso, una virgola sul fianco sinistro.
+    let shine: Vec<Pos2> = (0..8).map(|i| { let a = 2.55 + 1.0 * i as f32 / 7.0; c + vec2(a.cos() * wide * 0.62, tall * 0.34 + a.sin() * wide * 0.62) }).collect();
+    g.add(Shape::line(shine, Stroke::new(1.8 * k, Color32::from_white_alpha(0xD0))));
+}
+
+/// Una finestra col suo prompt, che si apre: `k` è quanto la si sta scegliendo.
+pub fn opening(g: &egui::Painter, p: &Palette, c: Pos2, k: f32, now: f64) {
+    let r = Rect::from_center_size(c, vec2(54.0, 38.0) * (1.0 + 0.12 * k));
+    g.rect(r, 5, p.bg_field, Stroke::new(1.4_f32, p.label_3.lerp_to_gamma(p.accent, k)), StrokeKind::Inside);
+    g.hline(r.x_range().shrink(1.0), r.top() + 9.0, Stroke::new(1.0_f32, p.separator));
+    for i in 0..3 {
+        g.circle_filled(r.min + vec2(6.0 + 5.0 * i as f32, 5.0), 1.3, p.label_3);
+    }
+    let q = r.min + vec2(9.0, 17.0);
+    g.line(vec![q, q + vec2(4.0, 4.0), q + vec2(0.0, 8.0)], Stroke::new(1.7_f32, p.accent));
+    if k < 0.5 || now.fract() < 0.55 {
+        g.rect_filled(Rect::from_min_size(q + vec2(9.0, 7.0), vec2(4.0 + 12.0 * k, 1.8)), 1, p.label);
+    }
+}
+
+/// La safe mode degli agenti: accesa, ciò che chiedono si ferma allo scudo; spenta, lo scudo si apre e
+/// passa tutto. Si preme ovunque.
+pub fn safe_mode(ui: &mut Ui, p: &Palette, on: bool) -> egui::Response {
+    const TALL: f32 = 76.0;
+    let name = tr("Safe mode degli agenti");
+    let note = if on { tr("Accesa: un agente chiede il permesso, e conferma i comandi rischiosi.") } else { tr("Spenta: chi entra in un gruppo legge ed esegue subito, senza conferme neppure per rm o reboot.") };
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), TALL * 2.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, on, name));
+    let now = ui.input(|i| i.time);
+    let k = crate::motion::slide(ui.ctx(), resp.id.with("scudo"), f32::from(u8::from(on)), f32::from(u8::from(on)), 0.45, crate::motion::out);
+    let tone = p.red.lerp_to_gamma(p.green, k);
+    let g = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
+    let card = r.shrink2(vec2(8.0, 3.0));
+    let hot = duck::hover(ui, &resp);
+    g.rect(card, duck::CARD, p.bg_field.lerp_to_gamma(p.over, hot * 0.6), Stroke::new(1.0_f32, p.separator.lerp_to_gamma(tone, 0.55)), StrokeKind::Inside);
+    // La scena: a sinistra l'agente, in mezzo lo scudo, a destra la console.
+    let scene = Rect::from_min_max(card.min, pos2(card.right(), card.top() + TALL - 6.0));
+    let wide = (scene.width() * 0.36).min(130.0);
+    let mid = scene.center() + vec2(0.0, 3.0);
+    let (a, z) = (mid - vec2(wide, 0.0), mid + vec2(wide, 0.0));
+    g.hline(a.x + 20.0..=z.x - 26.0, mid.y, Stroke::new(1.0_f32, p.separator));
+    for i in 0..4 {
+        let t = ((now * 0.42 + f64::from(i) * 0.25).fract()) as f32;
+        let (from, to) = (a.x + 22.0, z.x - 28.0);
+        let x = from + (to - from) * t;
+        // Con lo scudo chiuso arrivano fin lì e svaniscono.
+        let wall = mid.x - 18.0;
+        let held = ((x - (wall - 14.0)) / 14.0).clamp(0.0, 1.0) * k;
+        let seen = (t * 8.0).min((1.0 - t) * 8.0).clamp(0.0, 1.0) * (1.0 - held);
+        g.circle_filled(pos2(x, mid.y), 2.6, p.accent.gamma_multiply(seen));
+    }
+    g.circle(a, 18.0, p.bg_pressed, Stroke::new(1.0_f32, p.border));
+    g.text(a, Align2::CENTER_CENTER, '\u{f06a9}', duck::glyph(19.0), p.accent);
+    opening(&g, p, z, 1.0 - k, now);
+    // Lo scudo è in due metà: spegnendola si aprono e si inclinano.
+    let gap = 13.0 * (1.0 - k);
+    for s in [-1.0_f32, 1.0] {
+        let half = [(0.0, -17.0), (14.0, -12.0), (14.0, 3.0), (9.5, 12.0), (0.0, 18.0)];
+        let turn = egui::emath::Rot2::from_angle(s * 0.30 * (1.0 - k));
+        let line: Vec<Pos2> = half.iter().map(|(x, y)| mid + vec2(s * gap, 0.0) + turn * vec2(s * x, *y)).collect();
+        g.add(Shape::convex_polygon(line, p.solid.lerp_to_gamma(tone, 0.30 + 0.5 * k), Stroke::new(1.6_f32, tone)));
+    }
+    if k > 0.0 {
+        let tick = [vec2(-6.0, 0.0), vec2(-1.5, 5.0), vec2(7.0, -5.5)].map(|v| mid + v * k);
+        g.line(tick.to_vec(), Stroke::new(2.4 * k, Color32::WHITE.gamma_multiply(k)));
+    }
+    // Il nome, lo stato e l'interruttore.
+    let low = Rect::from_min_max(pos2(card.left() + 14.0, scene.bottom()), card.max - vec2(12.0, 6.0));
+    let g2 = duck::line(ui, name, 13.0, p.label, low.width() - 50.0);
+    g.galley(low.min, g2, p.label);
+    let about = g.layout(note.into(), FontId::proportional(11.5), p.label_2.lerp_to_gamma(p.red, 1.0 - k), low.width() - 50.0);
+    g.galley(low.min + vec2(0.0, 20.0), about, p.label_2);
+    duck::knob(ui, p, Rect::from_center_size(pos2(low.right() - 18.0, low.top() + 22.0), vec2(36.0, 18.0)), resp.id.with("acceso"), on);
+    // La scena si muove finché la si guarda.
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 pub fn pic(ui: &mut Ui, p: &Palette, what: Pic) {
     let (r, _) = ui.allocate_exact_size(SIZE, Sense::hover());
     let g = ui.painter().with_clip_rect(r.expand(1.0).intersect(ui.clip_rect()));
@@ -160,13 +445,20 @@ pub fn pic(ui: &mut Ui, p: &Palette, what: Pic) {
             }
         }
         Pic::Drop => {
-            let c = r.center() + vec2(0.0, 1.0);
-            let ring = |w: f32, a: u8| g.add(Shape::ellipse_stroke(c + vec2(0.0, 13.0), vec2(w, w * 0.24), Stroke::new(1.4_f32, duck::alpha(blue, a))));
-            ring(25.0, 0x50);
-            ring(14.0, 0xA0);
-            g.add(Shape::convex_polygon(vec![c + vec2(0.0, -20.0), c + vec2(6.6, -5.6), c + vec2(-6.6, -5.6)], blue, Stroke::NONE));
-            g.circle_filled(c + vec2(0.0, -2.5), 7.3, blue);
-            g.circle_filled(c + vec2(-2.6, -1.0), 1.7, Color32::from_white_alpha(0xC0));
+            // Cade una volta comparendo, e di nuovo finché ci si sta sopra.
+            let now = ui.input(|i| i.time);
+            let me = egui::Id::unique("goccia che cade");
+            let over = ui.rect_contains_pointer(r.expand(6.0));
+            let (mut since, seen) = ui.data(|d| d.get_temp::<(f64, f64)>(me)).unwrap_or((now, now));
+            if now - seen > 0.5 || (over && now - since > FALL) {
+                since = now;
+            }
+            ui.data_mut(|d| d.insert_temp(me, (since, now)));
+            let t = ((now - since) / FALL) as f32;
+            if t < 1.0 || over {
+                ui.ctx().request_repaint();
+            }
+            water(&g, r, blue, t.min(1.0));
         }
         Pic::Grid => {
             for k in 0..4 {

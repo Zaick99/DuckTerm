@@ -1022,17 +1022,37 @@ impl App {
 
     /// Le conferme, e gli agenti: chi può usare cosa, adesso e la prossima volta.
     fn permit_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
+        if !cfg!(handheld) {
+            sheet.card(ui, tr("Agenti AI"), |ui, sheet| {
+                // Il disegno è già il suo interruttore; cercando, è una riga come le altre.
+                if sheet.hits.is_some() {
+                    return sheet.row(ui, tr("Safe mode degli agenti"), tr("Conferme e permessi degli agenti, tutti insieme"), |_| {});
+                }
+                sheet.first = false;
+                if pics::safe_mode(ui, sheet.p, self.set.safe_mode).clicked() {
+                    self.ease(super::SAFE_MODE, !self.set.safe_mode);
+                }
+            });
+        }
         let set = &mut self.set;
         let (mine, theirs) = (set.warn_risky, set.warn_risky_agents);
+        let mut wanted = theirs;
         sheet.card(ui, tr("Conferma i comandi rischiosi"), |ui, sheet| {
             sheet.show(ui, &mut set.warn_risky, tr("Comandi rischiosi nella shell comune"), if mine { tr("rm, reboot, reload, mkfs e simili, prima che partano su tutte le macchine") } else { tr("Spento: rm, reboot e simili partono subito su tutte le macchine") }, Pic::Risk);
             if !cfg!(handheld) {
-                sheet.show(ui, &mut set.warn_risky_agents, tr("Comandi rischiosi degli agenti"), if theirs { tr("Ogni volta, anche se l'agente ha già accesso al gruppo") } else { tr("Spento: un agente con accesso al gruppo può cancellare o spegnere senza chiederlo") }, Pic::RiskAgent);
+                let note = if !set.safe_mode {
+                    tr("Non vale adesso: con la safe mode spenta non si chiede niente")
+                } else if theirs { tr("Ogni volta, anche se l'agente ha già accesso al gruppo") } else { tr("Spento: un agente con accesso al gruppo può cancellare o spegnere senza chiederlo") };
+                sheet.show(ui, &mut wanted, tr("Comandi rischiosi degli agenti"), note, Pic::RiskAgent);
             }
         });
+        if wanted != theirs {
+            self.ease(super::AGENT_RISK, wanted);
+        }
         if cfg!(handheld) {
             return;
         }
+        let safe_mode = self.set.safe_mode;
         let open = matches!(self.safe, Safe::Open(_));
         sheet.card(ui, tr("Accesso degli agenti"), |ui, sheet| {
             let mut any = false;
@@ -1051,11 +1071,14 @@ impl App {
                     None => tr("finché resta nel gruppo").to_owned(),
                 };
                 let mut note = format!("{} · {until}", t.group);
+                if t.leads.is_some() {
+                    note = format!("{} · {note}", tr("orchestratore"));
+                }
                 if let Some(l) = a.last {
                     note = format!("{note} · {l}");
                 }
                 sheet.row(ui, &t.s.profile.title(), &note, |ui| {
-                    if duck::soft(ui, if no { tr("Può richiederlo") } else if matches!(Self::reach(&self.safe, &t.group), Reach::Full | Reach::Read) { tr("Blocca l'agente") } else { tr("Revoca") }).clicked() {
+                    if duck::soft(ui, if no { tr("Può richiederlo") } else if matches!(Self::allowed(&self.safe, safe_mode, &t.group), Reach::Full | Reach::Read) { tr("Blocca l'agente") } else { tr("Revoca") }).clicked() {
                         *act = Some(Do::Revoke(tab.id));
                     }
                 });

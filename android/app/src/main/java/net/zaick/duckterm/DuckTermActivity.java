@@ -4,6 +4,8 @@ import android.app.NativeActivity;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 
 import java.io.IOException;
@@ -14,6 +16,13 @@ public final class DuckTermActivity extends NativeActivity {
     private static final int DOCUMENT = 201;
     // Solo sul thread UI. Il chiamante JNI aspetta invece sul worker del bundle.
     private CompletableFuture<String> pending;
+
+    // L'anteprima fra le app recenti resta sul telefono, con ciò che c'era in console. Gli screenshot
+    // fatti apposta continuano a funzionare.
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false);
+    }
 
     public String pickDocument(boolean create) throws InterruptedException, ExecutionException {
         CompletableFuture<String> result = new CompletableFuture<>();

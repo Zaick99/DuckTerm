@@ -196,7 +196,7 @@ impl App {
         for t in &mut self.tabs {
             match &mut t.page {
                 Page::Term(t) => {
-                    for g in [&mut t.group, &mut t.s.profile.group] {
+                    for g in [&mut t.group, &mut t.s.profile.group].into_iter().chain(&mut t.leads) {
                         if g == was {
                             *g = now.into();
                         }
@@ -323,7 +323,7 @@ impl App {
                 Safe::Open(_) => self.teams.begin(false),
                 // Un gruppo si ricorda nella cassaforte: prima va creata.
                 Safe::None => *act = Some(Do::Create),
-                _ => self.info(tr("Cassaforte chiusa"), tr("Sblocca o crea la cassaforte per dare impostazioni al gruppo.")),
+                _ => self.tell(super::pics::Art::Vault, tr("Cassaforte chiusa"), tr("Sblocca o crea la cassaforte per dare impostazioni al gruppo.")),
             }
         }
         let mut pick = None;
@@ -663,6 +663,7 @@ impl App {
 
     pub(super) fn reach_note(&self, r: Reach) -> &'static str {
         match r {
+            Reach::Ask if !self.set.safe_mode => tr("Safe mode spenta: gli agenti leggono ed eseguono senza chiedere, anche i comandi rischiosi."),
             Reach::Ask => tr("Lo chiede una volta, quando l'agente entra nel gruppo: scegli se vale finché ci resta o per qualche minuto."),
             Reach::Read => tr("Gli agenti leggono gli schermi, ma non scrivono e non eseguono."),
             Reach::Full if self.set.warn_risky_agents => tr("Gli agenti leggono ed eseguono senza chiedere. I comandi che cancellano o spengono si confermano comunque."),

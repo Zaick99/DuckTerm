@@ -39,6 +39,7 @@ jobs:
       fresh: ${{ steps.v.outputs.fresh }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
       - run: python3 -B scripts/quality_test.py && python3 scripts/quality.py check
       - id: v
         env:
@@ -59,9 +60,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libudev-dev openssh-server xauth
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with: { python-version: '3.12' }
       - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -83,6 +85,7 @@ jobs:
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
       - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal && rustup target add aarch64-pc-windows-msvc
       - run: cargo build --release --locked --target x86_64-pc-windows-msvc
       - run: cargo build --release --locked --target aarch64-pc-windows-msvc
@@ -105,6 +108,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
       - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal && rustup target add x86_64-apple-darwin aarch64-apple-darwin
       - run: cargo build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin
       - run: packaging/macos/build.sh
@@ -128,6 +132,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
       - run: sudo apt-get update && sudo apt-get install -y libudev-dev
       - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal
       - run: cargo build --release --locked
@@ -142,6 +147,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
@@ -189,6 +195,7 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
       - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal && rustup target add aarch64-apple-ios
       - run: packaging/ios/build.sh
       - run: test "$(plutil -extract CFBundleShortVersionString raw target/ios/Payload/DuckTerm.app/Info.plist)" = "${{ needs.version.outputs.version }}"

@@ -34,6 +34,8 @@ pub struct Member<'a> {
     pub s: &'a Session,
     /// Sta mostrando (o ha in coda) una domanda: password, impronta.
     pub asking: bool,
+    /// Dentro c'è un agente.
+    pub agent: bool,
 }
 
 const WATCH: Duration = Duration::from_secs(120);
@@ -56,6 +58,7 @@ pub enum Completion {
 }
 
 pub struct Machine {
+    agent: bool,
     sent: bool,
     context: String,
     pub completion: Option<Completion>,
@@ -438,6 +441,8 @@ pub struct Group {
     recall: usize,
     filter: Filter,
     off: HashSet<u64>,
+    /// Solo una scelta esplicita include un agente nella scrittura multipla.
+    opted_agents: HashSet<u64>,
     /// L'ultimo comando dato, da ricordare.
     pub ran: Option<String>,
     /// La riga sta raccogliendo una password.
@@ -513,8 +518,18 @@ impl Route {
 
 impl Group {
     /// Non riceve i comandi.
-    pub fn excluded(&self, tab: u64) -> bool {
-        self.off.contains(&tab)
+    pub fn excluded(&self, tab: u64, agent: bool) -> bool {
+        self.off.contains(&tab) || (agent && !self.opted_agents.contains(&tab))
+    }
+
+    pub fn select_recipient(&mut self, m: &Member, on: bool) {
+        if on {
+            self.off.remove(&m.tab);
+            if m.agent { self.opted_agents.insert(m.tab); }
+        } else {
+            self.off.insert(m.tab);
+            self.opted_agents.remove(&m.tab);
+        }
     }
 
     pub fn new(name: String) -> Self {
@@ -539,7 +554,7 @@ impl Group {
                 generation: m.s.shared.generation(),
                 typed: m.s.shared.typed(),
                 label,
-                selected: !self.off.contains(&m.tab),
+                selected: !self.excluded(m.tab, m.agent),
                 ready: !m.asking && m.s.shared.status() == Status::Open,
             }
         }).collect()
@@ -558,7 +573,7 @@ impl Group {
         let act = digest::acts(command);
         let machines = members
             .iter()
-            .filter(|m| batch.map_or_else(|| !self.off.contains(&m.tab), |tabs| tabs.contains(&m.tab)))
+            .filter(|m| !self.excluded(m.tab, m.agent) && batch.is_none_or(|tabs| tabs.contains(&m.tab)))
             .map(|m| {
                 let shared = m.s.shared.clone();
                 let full = m.s.screen.lock().mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN);
@@ -580,7 +595,7 @@ impl Group {
                 };
                 let p = &m.s.profile;
                 let context = format!("{:?} · {} · {} · {:?} · {}", p.kind, p.user, p.environment, p.tags, p.jump);
-                Machine { sent: claim.is_some(), context, deadline: Instant::now() + WATCH, completion: None, tab: m.tab, name: m.name.clone(), state, text: String::new(), starts: vec![], long: vec![], errors: vec![], shared, claim, act, digest: None, rows: vec![], open: Open::Shut, more: false, turn: None }
+                Machine { agent: m.agent, sent: claim.is_some(), context, deadline: Instant::now() + WATCH, completion: None, tab: m.tab, name: m.name.clone(), state, text: String::new(), starts: vec![], long: vec![], errors: vec![], shared, claim, act, digest: None, rows: vec![], open: Open::Shut, more: false, turn: None }
             })
             .collect();
         self.down = true;
@@ -664,7 +679,7 @@ impl Group {
     fn routes(&self) -> Vec<Route> {
         let Some(run) = self.runs.last().filter(|_| self.busy()) else { return vec![] };
         let mut routes: Vec<Route> = vec![];
-        for m in run.machines.iter().filter(|m| !self.off.contains(&m.tab)) {
+        for m in run.machines.iter().filter(|m| !self.excluded(m.tab, m.agent)) {
             let State::Waiting(w) = &m.state else {continue};
             let context = format!("{}\n{}", m.context, m.text);
             let target = (m.tab, m.shared.typed());
@@ -702,7 +717,7 @@ impl Group {
             return routes.into_iter().find(|r| self.choice.as_ref()==Some(r))
                 .unwrap_or(Route {run:Some(run.started), ..Default::default()});
         }
-        let targets = run.machines.iter().filter(|m| !self.off.contains(&m.tab) && matches!(m.state,State::Running))
+        let targets = run.machines.iter().filter(|m| !self.excluded(m.tab, m.agent) && matches!(m.state,State::Running))
             .map(|m| (m.tab,m.shared.typed())).collect();
         Route {run:Some(run.started), targets, ..Default::default()}
     }
@@ -865,7 +880,7 @@ impl Group {
         let route = self.route();
         let changed = self.displayed.as_ref().is_some_and(|last| *last != route);
         let detached = self.runs.last().is_some_and(|run| run.machines.iter().any(|m| {
-            m.busy() && !self.off.contains(&m.tab) && !members.iter().any(|member| member.tab == m.tab && Arc::ptr_eq(&member.s.shared, &m.shared))
+            m.busy() && !self.excluded(m.tab, m.agent) && !members.iter().any(|member| member.tab == m.tab && Arc::ptr_eq(&member.s.shared, &m.shared))
         }));
         self.displayed = Some(route.clone());
         // La riga dei comandi è l'ultima della console: stesso fondo, stesso carattere, Invio la manda.
@@ -1005,7 +1020,7 @@ impl Group {
             Status::Closed(None) => (p.label_3, tr("scollegata")),
             Status::Closed(Some(_)) => (p.red, tr("caduta")),
         };
-        let on = members.iter().filter(|m| !self.off.contains(&m.tab)).count();
+        let on = members.iter().filter(|m| !self.excluded(m.tab, m.agent)).count();
         // Il punto dice il peggio: una caduta si vede senza aprire l'elenco.
         let worst = [p.red, p.accent, p.label_3, p.green].into_iter().find(|c| members.iter().any(|m| state(m).0 == *c)).unwrap_or(p.label_3);
         let label = RichText::new(format!("    {on}/{}     ", members.len())).size(11.5);
@@ -1019,7 +1034,7 @@ impl Group {
                 // Il nome, come sta, e la spunta di chi riceve.
                 let font = FontId::proportional(11.0);
                 for m in members {
-                    let on = !self.off.contains(&m.tab);
+                    let on = !self.excluded(m.tab, m.agent);
                     let (tone, tip) = state(m);
                     let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ui.spacing().interact_size.y), egui::Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, format!("{}, {tip}", m.name)));
@@ -1030,8 +1045,8 @@ impl Group {
                     let g = duck::line(ui, &m.name, 13.0, c, say.left() - r.left() - 30.0);
                     ui.painter().galley(r.left_center() + egui::vec2(22.0, -g.size().y / 2.0), g, c);
                     duck::tick(ui, r, on);
-                    if resp.on_hover_text(tr("Riceve i comandi")).clicked() && !self.off.remove(&m.tab) {
-                        self.off.insert(m.tab);
+                    if resp.on_hover_text(tr("Riceve i comandi")).clicked() {
+                        self.select_recipient(m, !on);
                     }
                 }
             });

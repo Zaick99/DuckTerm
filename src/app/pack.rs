@@ -1,5 +1,6 @@
 //! Esportare e importare tutta la configurazione, in un file che si apre con la password.
 
+use super::pics::{self, Art};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
@@ -38,7 +39,7 @@ pub struct Export {
 }
 
 pub struct Import {
-    preview: Option<(bundle::Open, [bundle::Count; 2])>,
+    preview: Option<(bundle::Open, [bundle::Count; 2], Vec<(String, String)>)>,
     path: String,
     #[cfg(target_os = "android")]
     picker: Job<Option<Vec<u8>>>,
@@ -147,7 +148,7 @@ fn password(ui: &mut Ui, pw: &mut String, focus: &mut bool) -> bool {
 impl App {
     /// Falso quando il dialogo ha finito.
     pub(super) fn export_dialog(&mut self, ui: &mut Ui, p: &Palette, d: &mut Export) -> bool {
-        ui.heading(tr("Esporta la configurazione"));
+        pics::hero(ui, p, Art::Export, tr("Esporta la configurazione"), tr("Un file cifrato, da portare su un altro computer."));
         ui.add_enabled_ui(d.ready.is_none() && d.preparing.is_none() && d.job.is_none(), |ui| {
             if duck::check(ui, p, &mut d.shared, tr("Squadra: solo profili SSH senza credenziali")) {
                 d.pw.clear();
@@ -218,8 +219,8 @@ impl App {
             Some(Ok(None)) => d.focus = true,
             #[cfg(target_os = "android")]
             Some(Ok(Some(()))) => {
-                self.info(
-                    tr("Configurazione esportata"),
+                self.tell(
+                    Art::Done, tr("Configurazione esportata"),
                     tr("File riletto e verificato. Prima di rimuovere l’app, prova l’importazione su un altro profilo o dispositivo."),
                 );
                 return false;
@@ -231,8 +232,8 @@ impl App {
                 {
                     crate::opened::launch(d);
                 }
-                self.info(
-                    tr("Configurazione esportata"),
+                self.tell(
+                    Art::Done, tr("Configurazione esportata"),
                     tf!("Il file è {}.\n\nSu un altro computer: Impostazioni, Cassaforte, Importa.", at.display()),
                 );
                 return false;
@@ -302,36 +303,64 @@ impl App {
     }
 
     pub(super) fn import_dialog(&mut self, ui: &mut Ui, p: &Palette, d: &mut Import) -> bool {
-        ui.heading(tr("Importa una configurazione"));
-        if let Some((o, counts)) = &d.preview {
-            ui.heading(tr("Prova di importazione: nessuna modifica"));
-            if o.shared {
-                ui.label(tr("Squadra: solo profili SSH senza credenziali"));
-                duck::check(ui, p, &mut d.over, tr("Aggiungi tag e completa i campi vuoti solo a parità di host e porta"));
-            } else {
-                duck::check(ui, p, &mut d.over, tr("Sostituisci le connessioni e i gruppi con lo stesso nome"));
-                if o.settings.is_some() {
-                    duck::check(ui, p, &mut d.prefs, tr("Prendi anche le preferenze"));
-                }
-            }
+        let second = d.preview.is_some();
+        let note = if second { tr("Controlla cosa arriva: finché non premi Importa non cambia niente.") } else { tr("Connessioni, gruppi e preferenze da un altro computer.") };
+        pics::hero(ui, p, Art::Import, tr("Importa una configurazione"), note);
+        ui.vertical_centered(|ui| duck::steps(ui, p, &[tr("File e password"), tr("Controllo")], usize::from(second)));
+        ui.add_space(2.0);
+        if let Some((o, counts, local)) = &mut d.preview {
             let n = &counts[usize::from(d.over)];
-            ui.label(tf!("Connessioni nuove: {}\nSostituite: {}\nLasciate com'erano: {}", n.new, n.replaced, n.kept));
-            eframe::egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
-                use bundle::KeyState::*;
-                for (name, state) in &o.inventory {
+            pics::tally(ui, p, &[(n.new, tr("Nuove")), (n.replaced, tr("Sostituite")), (n.kept, tr("Lasciate com'erano"))]);
+            let room = (ui.ctx().content_rect().height() - 400.0).max(120.0);
+            eframe::egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 10.0;
+                if o.shared {
+                    ui.label(tr("Squadra: solo profili SSH senza credenziali"));
+                    duck::check(ui, p, &mut d.over, tr("Aggiungi tag e completa i campi vuoti solo a parità di host e porta"));
+                } else {
+                    duck::check(ui, p, &mut d.over, tr("Sostituisci le connessioni e i gruppi con lo stesso nome"));
+                    if o.settings.is_some() {
+                        duck::check(ui, p, &mut d.prefs, tr("Prendi anche le preferenze"));
+                    }
+                }
+                // Chi usa le chiavi di questo computer non porta niente: non c'è nulla da leggere.
+                for (name, state) in o.inventory.iter().filter(|x| x.1 != bundle::KeyState::LocalIdentity) {
+                    use bundle::KeyState::*;
                     let label = match state {
-                        LocalIdentity => tr("Identità locale"),
                         Inline | Attached => tr("Credenziali incluse"),
                         Missing => tr("File assente: solo riferimento"),
-                        External | Excluded => tr("Riferimento esterno"),
+                        LocalIdentity | External | Excluded => tr("Riferimento esterno"),
                     };
-                    ui.label(format!("{name}: {label}"));
+                    duck::caption(ui, p, &format!("{name}: {label}"));
+                }
+                if !local.is_empty() {
+                    duck::warning(ui, p, tr("Questi dati agiscono su questo computer: comandi che partono aprendo una connessione, e variabili date agli agenti."));
+                    pics::acts(ui, p, local, tr("Chiavi degli agenti"));
+                    duck::check(ui, p, &mut o.run, tr("Importa anche questi, li ho letti"));
                 }
             });
-            if o.shared && matches!(self.safe, Safe::None) {
+            let mut go = false;
+            let mut keep = true;
+            let mut back = false;
+            let can = !(o.shared && matches!(self.safe, Safe::None));
+            if !can {
                 ui.label(tr("Crea una cassaforte personale prima di importare profili di squadra."));
-            } else if duck::primary(ui, p, tr("Importa")).clicked()
-                && let Some((o, _)) = d.preview.take()
+            }
+            ui.horizontal(|ui| {
+                ui.set_min_height(duck::HEIGHT);
+                back = duck::soft_with(ui, Some('\u{ea9b}'), tr("Indietro")).clicked();
+                ui.with_layout(eframe::egui::Layout::right_to_left(eframe::egui::Align::Center), |ui| {
+                    go = can && duck::primary(ui, p, tr("Importa")).clicked();
+                    keep = !duck::soft(ui, tr("Annulla")).clicked();
+                });
+            });
+            if back {
+                d.preview = None;
+                d.focus = true;
+                return true;
+            }
+            if go
+                && let Some((o, ..)) = d.preview.take()
             {
                 let prefs = d.prefs.then(|| o.settings.clone()).flatten();
                 match self.safe {
@@ -342,20 +371,29 @@ impl App {
                         let pw = Zeroizing::new(std::mem::take(&mut d.pw));
                         self.work(ui.ctx(), move || Vault::create(store::dir(), &pw));
                     }
-                    _ => self.info(
-                        tr("Cassaforte chiusa"),
+                    _ => self.tell(
+                        Art::Vault, tr("Cassaforte chiusa"),
                         tr("Sblocca o crea la cassaforte prima di importare: le connessioni finiscono lì."),
                     ),
                 }
                 return false;
             }
-            return !duck::soft(ui, tr("Annulla")).clicked();
+            return keep;
         }
         #[cfg(not(target_os = "android"))]
         {
-            duck::caption(ui, p, tr("Il file .duckterm: scrivi il percorso, o trascinalo sulla finestra"));
+            let at = crate::session::expand(d.path.trim());
+            let at = Path::new(&at);
+            let found = is_ours(at) && at.is_file();
+            let (name, place) = (at.file_name().unwrap_or_default().to_string_lossy(), at.parent().unwrap_or(at).display().to_string());
+            let over = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
+            let zone = pics::landing(ui, p, found.then_some((&*name, &*place)), tr("Trascina qui il file .duckterm"), over);
+            duck::caption(ui, p, tr("Oppure scrivi il percorso"));
             ui.add_space(-6.0);
-            ui.add_enabled(d.job.is_none(), duck::field(&mut d.path).desired_width(f32::INFINITY));
+            let field = ui.add_enabled(d.job.is_none(), duck::field(&mut d.path).desired_width(f32::INFINITY));
+            if zone.clicked() {
+                field.request_focus();
+            }
         }
         #[cfg(target_os = "android")]
         {
@@ -417,7 +455,8 @@ impl App {
                     _ => &empty,
                 };
                 let counts = [o.trial(mine, false), o.trial(mine, true)];
-                d.preview = Some((o, counts));
+                let local = o.local(mine);
+                d.preview = Some((o, counts, local));
                 ui.ctx().request_repaint();
                 return true;
             }
@@ -482,6 +521,7 @@ impl App {
                 warn_multiline_paste: self.set.warn_multiline_paste || s.warn_multiline_paste,
                 warn_risky: self.set.warn_risky || s.warn_risky,
                 warn_risky_agents: self.set.warn_risky_agents || s.warn_risky_agents,
+                safe_mode: self.set.safe_mode || s.safe_mode,
                 ..s
             };
             crate::lang::set(&self.set.language);
@@ -490,14 +530,14 @@ impl App {
             self.apply_theme(ctx);
             prefs_error = store::save_settings(&self.set).err();
         }
-        let mut summary = tf!("Connessioni nuove: {}\nSostituite: {}\nLasciate com'erano: {}", n.new, n.replaced, n.kept);
+        let mut summary = String::new();
         if let Some(e) = prefs_error {
-            summary.push_str(&format!("\n{}: {e}", tr("Preferenze non salvate")));
+            summary.push_str(&format!("{}: {e}", tr("Preferenze non salvate")));
         }
         if let Err(e) = trust {
             summary.push_str(&tf!("\nImpronte SSH non importate: {}", e));
         }
-        self.info(tr("Configurazione importata"), summary);
+        self.dialog = Some(super::Dialog::Info { art: Art::Done, title: tr("Configurazione importata").into(), text: summary.trim().into(), counts: Some([n.new, n.replaced, n.kept]) });
     }
 }
 

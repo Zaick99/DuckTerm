@@ -61,6 +61,14 @@ jobs:
         with: { persist-credentials: false }
       - run: python3 -B scripts/quality_test.py && python3 scripts/quality.py check
       - run: bash -n scripts/quality_ssh.sh && sh -n android/build.sh
+  dependencies:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Known vulnerabilities in Cargo.lock
+        run: cargo install cargo-audit --version 0.23.0 --locked && cargo audit
   msrv:
     runs-on: ubuntu-22.04
     steps:

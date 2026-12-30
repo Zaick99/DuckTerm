@@ -2120,13 +2120,17 @@ pub fn system(name: &str) -> PathBuf {
 
 /// `1,4 MB`: le dimensioni come le mostra un gestore di file.
 pub fn size(n: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let (mut x, mut k) = (n as f64, 0);
+    // Tre cifre bastano: a 1000 si passa all'unità dopo, che è di 1024.
     while x >= 999.5 && k + 1 < UNITS.len() {
-        x /= 1000.0;
+        x /= 1024.0;
         k += 1;
     }
-    if k == 0 || x >= 99.5 { format!("{x:.0} {}", UNITS[k]) } else { format!("{x:.1} {}", UNITS[k]) }
+    let digits = if k == 0 || x >= 99.95 { 0 } else if x >= 9.995 { 1 } else { 2 };
+    let n = format!("{x:.digits$}");
+    let n = if digits > 0 { n.trim_end_matches('0').trim_end_matches('.') } else { &n };
+    format!("{n} {}", UNITS[k])
 }
 
 #[cfg(test)]
@@ -2202,6 +2206,6 @@ mod tests {
 
     #[test]
     fn sizes() {
-        assert_eq!([size(0), size(999), size(1000), size(1_440_000), size(250_000_000), size(999_960)], ["0 B", "999 B", "1.0 kB", "1.4 MB", "250 MB", "1.0 MB"]);
+        assert_eq!([size(0), size(999), size(1024), size(1536), size(1_440_000), size(12_900_000), size(250_000_000), size(1 << 30)], ["0 B", "999 B", "1 KB", "1.5 KB", "1.37 MB", "12.3 MB", "238 MB", "1 GB"]);
     }
 }

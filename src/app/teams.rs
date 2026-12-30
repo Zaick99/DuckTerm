@@ -18,7 +18,8 @@ pub struct Teams {
     /// Il gruppo che si guarda; vuoto: ciò che vale per tutti.
     pub at: String,
     /// Le sue impostazioni mentre si cambiano.
-    draft: Option<(String, Team)>,
+    draft: Option<Profile>,
+    leaving: bool,
     page: usize,
     /// Il nome e la descrizione nuovi, mentre li si scrive.
     name: Option<(String, String)>,
@@ -42,23 +43,67 @@ struct Fresh {
 }
 
 impl Teams {
-    /// Torna indietro di una pagina, o smette di rinominare; falso se si è già all'elenco.
+    pub(super) fn dirty(&self) -> bool {
+        self.draft.is_some() || self.name.is_some() || self.fresh.is_some()
+    }
+
+    fn discard(&mut self) {
+        *self = Teams { turn: self.turn, ..Default::default() };
+    }
+
+    /// Indietro ed Esc chiedono conferma prima di scartare le modifiche.
     pub fn calm(&mut self) -> bool {
-        if self.name.take().is_some() {
-            return true;
-        }
+        let dirty = self.dirty();
         match &mut self.fresh {
             Some(f) if f.second => f.second = false,
             Some(_) => self.fresh = None,
             None if self.at.is_empty() => return false,
-            None => self.at.clear(),
+            None if dirty => self.leaving = !self.leaving,
+            None => self.discard(),
         }
         true
     }
 
-    /// Comincia a crearne uno.
+    /// La creazione dalla pagina Connessioni non sostituisce la bozza aperta.
     pub fn begin(&mut self, then: bool) {
-        *self = Teams { fresh: Some(Fresh { focus: true, then, ..Default::default() }), turn: self.turn, ..Default::default() };
+        self.fresh.get_or_insert_with(|| Fresh { focus: true, ..Default::default() }).then = then;
+    }
+
+    fn invalid_network(&self) -> bool {
+        self.draft.as_ref().is_some_and(|base| base.way() != crate::model::Way::Direct && Profile { host: "x".into(), ..base.clone() }.problem().is_some())
+    }
+
+    fn bar(&mut self, ui: &mut Ui, p: &Palette, open: bool) -> bool {
+        let dirty = self.dirty();
+        self.leaving &= dirty;
+        let bad = self.invalid_network();
+        if self.leaving {
+            ui.label(tr("Ci sono modifiche non salvate."));
+        } else if bad {
+            ui.label(RichText::new(tr("Completa Network: manca da dove passare")).color(p.red));
+        } else if dirty {
+            duck::caption(ui, p, tr("Non ancora salvate"));
+        }
+        let narrow = ui.available_width() < 480.0;
+        let mut save = false;
+        ui.horizontal(|ui| {
+            ui.set_min_height(duck::HEIGHT);
+            let say = if self.leaving { tr("Continua a modificare") } else { tr("Indietro") };
+            let back = if narrow { duck::icon_button(ui, p, '\u{ea9b}', say, false) } else { duck::soft_with(ui, Some('\u{ea9b}'), say) };
+            if back.clicked() {
+                self.calm();
+                return;
+            }
+            if open {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    save = ui.add_enabled_ui(dirty && !bad, |ui| duck::primary_with(ui, p, Some('\u{eb4b}'), tr("Salva"))).inner.clicked();
+                    if self.leaving && duck::danger_with(ui, p, Some('\u{ea81}'), if narrow { tr("Scarta") } else { tr("Scarta le modifiche") }).clicked() {
+                        self.discard();
+                    }
+                });
+            }
+        });
+        save
     }
 
     fn turned(&mut self) -> (u8, f32) {
@@ -98,11 +143,32 @@ impl App {
         self.amend(|v| drop(v.teams.insert(g.into(), t)));
     }
 
-    pub(super) fn rename_group(&mut self, was: &str, now: &str) {
-        let now = now.trim().to_string();
-        if now.is_empty() || now == was {
-            return;
+    /// Nome, descrizione e accesso si salvano insieme, senza sovrascrivere i permessi già applicati.
+    fn commit_team(&mut self) {
+        let g = self.teams.at.clone();
+        let mut team = self.team(&g);
+        if let Some(base) = &self.teams.draft {
+            team.base.clone_from(base);
         }
+        if let Some((name, about)) = &self.teams.name {
+            let now = name.trim().to_owned();
+            if now.is_empty() {
+                return self.info(tr("Nome e descrizione"), tr("Scrivi un nome."));
+            }
+            team.about = about.trim().into();
+            if now != g {
+                return self.rename_group(&g, now, team);
+            }
+        }
+        self.save_team(&g, team.clone());
+        if self.team(&g) == team {
+            self.teams.draft = None;
+            self.teams.name = None;
+            self.teams.leaving = false;
+        }
+    }
+
+    fn rename_group(&mut self, was: &str, now: String, team: Team) {
         if self.groups().contains(&now) {
             return self.info(tr("Nome già usato"), tf!("C'è già un gruppo «{}».", now));
         }
@@ -111,8 +177,8 @@ impl App {
             if let Some(x) = v.groups.remove(was) {
                 v.groups.insert(now.clone(), x);
             }
-            let t = v.teams.remove(was).unwrap_or_default();
-            v.teams.insert(now.clone(), t);
+            v.teams.remove(was);
+            v.teams.insert(now.clone(), team);
             if v.folded.remove(was) {
                 v.folded.insert(now.clone());
             }
@@ -120,13 +186,13 @@ impl App {
         if !matches!(&self.safe, Safe::Open(v) if v.data.teams.contains_key(&now)) {
             return;
         }
+        crate::agents::rename_group(was, &now);
         self.regroup(was, &now);
         self.teams = Teams { at: now, turn: self.teams.turn, ..Default::default() };
     }
 
     /// Le schede aperte seguono il gruppo che ha cambiato nome, o che non c'è più.
     fn regroup(&mut self, was: &str, now: &str) {
-        crate::agents::revoke_group(was);
         for t in &mut self.tabs {
             match &mut t.page {
                 Page::Term(t) => {
@@ -159,6 +225,7 @@ impl App {
         if let Some(i) = self.tabs.iter().position(|t| matches!(&t.page, Page::Group(x) if x.name == g)) {
             self.close(i);
         }
+        crate::agents::revoke_group(g);
         self.regroup(g, "");
         self.teams = Teams::default();
     }
@@ -170,13 +237,23 @@ impl App {
         }
         let (page, side) = self.teams.turned();
         let pad = ((ui.available_width() - 720.0) / 2.0).max(if ui.available_width() < 520.0 { 12.0 } else { 24.0 });
-        if matches!(page, 1 | 2) {
+        if page != 0 {
             Panel::bottom(egui::Id::unique("azioni del gruppo")).frame(Frame::new().fill(p.bg_content).inner_margin(Margin::symmetric(0, 10))).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(pad);
-                    ui.vertical(|ui| self.team_new_bar(ui, p, &all));
+                    ui.vertical(|ui| {
+                        ui.set_width((ui.available_width() - pad).max(120.0));
+                        if page != 3 {
+                            self.team_new_bar(ui, p, &all);
+                        } else if self.teams.bar(ui, p, matches!(self.safe, Safe::Open(_))) {
+                            self.commit_team();
+                        }
+                    });
                 });
             });
+        }
+        if page == 3 && self.teams.at.is_empty() {
+            return;
         }
         CentralPanel::default().frame(Frame::new().fill(p.bg_content)).show(ui, |ui| {
             ScrollArea::vertical().id_salt(("gruppo", page, self.teams.at.clone())).auto_shrink(false).show(ui, |ui| {
@@ -364,13 +441,17 @@ impl App {
         if let Some(e) = error {
             ui.label(RichText::new(e).color(p.red));
         }
+        ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            if if second { duck::primary_with(ui, p, Some('\u{eab2}'), tr("Crea gruppo")) } else { duck::primary(ui, p, tr("Continua")) }.clicked() {
-                self.next_new(all);
-            }
-            if duck::soft(ui, if second { tr("Indietro") } else { tr("Annulla") }).clicked() {
+            ui.set_min_height(duck::HEIGHT);
+            if duck::soft_with(ui, Some('\u{ea9b}'), tr("Indietro")).clicked() {
                 self.leave_new();
             }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if if second { duck::primary_with(ui, p, Some('\u{eab2}'), tr("Crea gruppo")) } else { duck::primary(ui, p, tr("Continua")) }.clicked() {
+                    self.next_new(all);
+                }
+            });
         });
     }
 
@@ -421,28 +502,17 @@ impl App {
         ui.spacing_mut().item_spacing.y = 8.0;
         let open = matches!(self.safe, Safe::Open(_));
         // Nome e azioni
-        let mut rename = None;
-        if duck::soft_with(ui, Some('\u{ea9b}'), tr("Tutti i gruppi")).clicked() {
-            self.teams.calm();
-            return;
-        }
+        let mut enter = false;
+        let mut cancel = false;
         match &mut self.teams.name {
             Some((n, about)) => duck::section(ui, p, '\u{ea73}', tr("Nome e descrizione"), |ui| {
-                let mut enter = false;
                 for (label, text, hint) in [(tr("Nome"), n, ""), (tr("Descrizione (facoltativa)"), about, tr("Gli switch del secondo piano"))] {
                     form::line(ui, p, label, |ui| {
                         let r = ui.add(form::edit(text, hint));
                         enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                     });
                 }
-                ui.horizontal(|ui| {
-                    if duck::primary(ui, p, tr("Salva")).clicked() || enter {
-                        rename = Some(true);
-                    }
-                    if duck::soft(ui, tr("Annulla")).clicked() {
-                        rename = Some(false);
-                    }
-                });
+                cancel = duck::soft(ui, tr("Annulla")).clicked();
             }),
             None => {
                 let (live, off) = self.group_state(&g);
@@ -484,13 +554,10 @@ impl App {
                 });
             }
         }
-        if let Some(save) = rename
-            && let Some((name, about)) = self.teams.name.take()
-            && save
-        {
-            // La descrizione prima: il nome può non andare bene, e si resta su questo gruppo.
-            self.amend(|v| v.teams.entry(g.clone()).or_default().about = about.trim().into());
-            return self.rename_group(&g, &name);
+        if cancel {
+            self.teams.name = None;
+        } else if enter && !self.teams.invalid_network() {
+            return self.commit_team();
         }
         if !open {
             duck::caption(ui, p, tr("Sblocca o crea la cassaforte per dare impostazioni al gruppo."));
@@ -503,30 +570,11 @@ impl App {
         duck::caption(ui, p, tr("Valgono per tutte le sue connessioni, dove queste non hanno una scelta loro. Si applicano dalla prossima apertura."));
         let saved = self.team(&g);
         let jumps: Vec<String> = self.profiles().into_iter().filter(|q| q.kind == Kind::Ssh).map(|q| q.name).collect();
-        if self.teams.draft.as_ref().is_none_or(|d| d.0 != g) {
-            self.teams.draft = Some((g.clone(), saved.clone()));
-        }
-        let Teams { draft: Some((_, t)), page, .. } = &mut self.teams else { return };
-        // Ciò che si sceglie altrove nella pagina non deve tornare com'era salvando.
-        (t.agents, t.about) = (saved.agents, saved.about.clone());
-        form::access(ui, p, &mut t.base);
-        form::options(ui, p, &mut t.base, &mut Options { page, jumps, base: None });
-        let dirty = *t != saved;
-        let next = t.clone();
-        let bad = next.base.way() != crate::model::Way::Direct && Profile { host: "x".into(), ..next.base.clone() }.problem().is_some();
-        ui.horizontal(|ui| {
-            if ui.add_enabled_ui(dirty && !bad, |ui| duck::primary(ui, p, tr("Salva"))).inner.clicked() {
-                self.save_team(&g, next);
-            }
-            if dirty && duck::soft(ui, tr("Annulla")).clicked() {
-                self.teams.draft = None;
-            }
-            if bad {
-                ui.label(RichText::new(tr("Completa la strada: manca da dove passare")).color(p.red));
-            } else if dirty {
-                duck::caption(ui, p, tr("Non ancora salvate"));
-            }
-        });
+        let Teams { draft, page, .. } = &mut self.teams;
+        let mut base = draft.take().unwrap_or_else(|| saved.base.clone());
+        duck::section(ui, p, '\u{eb11}', tr("Accesso"), |ui| form::access(ui, p, &mut base));
+        duck::section(ui, p, '\u{eb51}', tr("Avanzate"), |ui| form::options(ui, p, &mut base, &mut Options { page, jumps, base: None }));
+        *draft = (base != saved.base).then_some(base);
     }
 
     fn team_members(&mut self, ui: &mut Ui, p: &Palette, g: &str) {
@@ -590,24 +638,36 @@ impl App {
 
     fn team_agents(&mut self, ui: &mut Ui, p: &Palette, g: &str) {
         title(ui, p, tr("Agenti AI nelle schede di questo gruppo"));
-        let mut t = self.team(g);
-        let mut i = Reach::ALL.iter().position(|r| *r == t.agents).unwrap_or(0);
-        let notes = [
-            tr("Scegli la durata a ogni richiesta. Il consenso vale solo per l’azione e le sessioni indicate."),
-            tr("Gli agenti leggono gli schermi, ma non scrivono e non eseguono."),
-            tr("Gli agenti leggono ed eseguono senza chiedere. I comandi che cancellano o spengono si confermano comunque."),
-            tr("Nessun agente può usare questo gruppo."),
-        ];
-        let items: Vec<(String, &str)> = Reach::ALL.iter().zip(notes).map(|(r, n)| (r.label().to_string(), n)).collect();
-        duck::segments(ui, p, &items, &mut i);
-        duck::caption(ui, p, notes[i]);
-        if t.agents == Reach::Ask && duck::soft(ui, tr("Revoca i permessi degli agenti")).clicked() {
+        duck::caption(ui, p, tr("Le modifiche ai permessi degli agenti hanno effetto immediato."));
+        let now = self.team(g).agents;
+        let mut i = Reach::ALL.iter().position(|r| *r == now).unwrap_or(0);
+        let icons = ['\u{ea6b}', '\u{ea70}', '\u{ea85}', '\u{f00ad}'];
+        let items: Vec<(char, &str)> = icons.into_iter().zip(Reach::ALL.iter().map(|r| r.label())).collect();
+        duck::choose(ui, p, "agenti", &items, &mut i);
+        duck::caption(ui, p, self.reach_note(Reach::ALL[i]));
+        if now == Reach::Ask && duck::soft(ui, tr("Revoca i permessi degli agenti")).clicked() {
             crate::agents::revoke_group(g);
         }
-        if Reach::ALL[i] != t.agents {
+        self.set_reach(g, Reach::ALL[i]);
+    }
+
+    /// Cambiato ciò che possono fare gli agenti, i permessi dati prima non valgono più.
+    pub(super) fn set_reach(&mut self, g: &str, to: Reach) {
+        let mut t = self.team(g);
+        if t.agents != to {
             crate::agents::revoke_group(g);
-            t.agents = Reach::ALL[i];
+            t.agents = to;
             self.save_team(g, t);
+        }
+    }
+
+    pub(super) fn reach_note(&self, r: Reach) -> &'static str {
+        match r {
+            Reach::Ask => tr("Lo chiede una volta, quando l'agente entra nel gruppo: scegli se vale finché ci resta o per qualche minuto."),
+            Reach::Read => tr("Gli agenti leggono gli schermi, ma non scrivono e non eseguono."),
+            Reach::Full if self.set.warn_risky_agents => tr("Gli agenti leggono ed eseguono senza chiedere. I comandi che cancellano o spengono si confermano comunque."),
+            Reach::Full => tr("Gli agenti leggono ed eseguono senza chiedere, anche i comandi che cancellano o spengono."),
+            Reach::Never => tr("Nessun agente può usare questo gruppo."),
         }
     }
 }
@@ -632,4 +692,52 @@ fn card(ui: &mut Ui, p: &Palette, add: impl FnOnce(&mut Ui)) {
         ui.set_width(ui.available_width());
         add(ui);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn group_bar_has_back_on_left_and_save_on_right() {
+        let ctx = egui::Context::default();
+        duck::install(&ctx);
+        let mut teams = Teams { at: "web".into(), draft: Some(Profile::default()), ..Default::default() };
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 320.0))), ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| {
+            teams.bar(ui, &duck::palette(true), true);
+        });
+        output.textures_delta.clear();
+        let pos = |text: &str| output.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == text => Some(t.pos.x),
+            _ => None,
+        }).unwrap();
+        assert!(pos(tr("Indietro")) < 150.0 && pos(tr("Salva")) > 450.0);
+    }
+
+    #[test]
+    fn back_keeps_group_edits_until_discarded() {
+        let mut teams = Teams { at: "web".into(), ..Default::default() };
+        assert!(!teams.dirty());
+        teams.draft = Some(Profile { port: 2222, ..Default::default() });
+        assert!(teams.dirty());
+        assert!(teams.calm());
+        assert!(teams.leaving && teams.at == "web");
+        assert!(teams.calm());
+        assert!(!teams.leaving && teams.draft.as_ref().unwrap().port == 2222);
+        teams.discard();
+        assert!(!teams.dirty() && teams.at.is_empty());
+    }
+
+    #[test]
+    fn creating_from_connection_keeps_group_edits() {
+        let mut teams = Teams { at: "web".into(), name: Some(("db".into(), String::new())), ..Default::default() };
+        assert!(teams.dirty());
+        teams.begin(true);
+        assert!(teams.calm());
+        assert!(teams.fresh.is_none() && teams.name.unwrap().0 == "db" && teams.at == "web");
+        let mut teams = Teams::default();
+        teams.begin(false);
+        assert!(teams.dirty());
+    }
 }

@@ -49,7 +49,7 @@ fn fill(p: &Profile) -> Result<String, String> {
         match it.next() {
             Some('h' | 'n') if plain(host) => out.push_str(host),
             Some('r') if plain(user) && !user.contains('\\') => out.push_str(user),
-            Some('h' | 'n' | 'r') => return Err(tr("Host o utente con caratteri che nel comando proxy non si possono scrivere").into()),
+            Some('h' | 'n' | 'r') => return Err(tr("Host o utente con caratteri che nel ProxyCommand non si possono scrivere").into()),
             Some('p') => out.push_str(&p.port.to_string()),
             Some('%') => out.push('%'),
             c => {
@@ -83,7 +83,7 @@ fn command(p: &Profile) -> Result<Road, String> {
         c.arg("-c").arg(format!("exec {line}"));
         c
     };
-    let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|e| tf!("Comando proxy non avviato: {}", e))?;
+    let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|e| tf!("ProxyCommand non avviato: {}", e))?;
     let (r, w) = (child.stdout.take().expect("richiesto"), child.stdin.take().expect("richiesto"));
     Ok(Box::new(Pipe { s: tokio::io::join(r, w), _child: child }))
 }

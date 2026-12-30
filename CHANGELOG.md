@@ -4,6 +4,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.19] - 2026-12-30
+
+### Added
+
+- **Settings › Permissions**: turn off the confirmation of risky commands, separately for the ones you send to a group and the ones agents send; see which agents have access now and revoke it; choose what agents can do, group by group. The question itself also has **Don't ask again**.
+- **Settings › Appearance** previews the terminal with the chosen colors and text size. **Keyboard and clipboard** lists the shortcuts. **Information** can reset the preferences.
+- Leaving a saved connection with changes asks whether to keep editing, discard or save.
+
+### Changed
+
+- **An agent asks once per group.** The question appears when its tab joins the group and covers every action and connection there, for 5, 15, 30 or 60 minutes or while the tab stays. Reconnecting or adding a connection does not ask again. Revoking, moving the tab out or locking the vault ends it.
+- The connection form has a card that fills in as you type, sign-in methods as tiles, and the way to the server drawn in **Network**. **Back** is at the lower left, **Save** at the lower right with **Start** beside it.
+- Technical terms stay in English in every language: Direct, Jump host, ProxyCommand, Key exchange, Ciphers, Keepalive, Baud rate and the like.
+- Settings are regrouped: what sessions reopen and remember is under **Sessions**, agent keys are under **Permissions**, and **System** is part of **Information**.
+
+### Fixed
+
+- The privacy shield is as tall as the gear next to it, on the same line.
+
+[Download DuckTerm 0.3.19](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.19).
+
 ## [0.3.18] - 2026-12-29
 
 **A redesigned way to add and edit connections and groups, and right-click menus with the common actions on top.**

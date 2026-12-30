@@ -13,7 +13,7 @@ use super::{App, Deed, Dialog, Edit, Page, Safe, Tab, Want, Whose};
 use crate::form;
 use crate::duck::{self, Palette};
 use crate::motion::{self, Style};
-use crate::model::{Kind, ThemeChoice};
+use crate::model::{Kind, Reach, ThemeChoice};
 use crate::schemes::{self, Scheme};
 use crate::session::local;
 use crate::store;
@@ -41,6 +41,10 @@ pub(super) enum Do {
     Keys,
     Icon(Whose),
     Gather(u64),
+    /// Toglie il permesso all'agente di quella scheda.
+    Revoke(u64),
+    /// Le preferenze come appena installato.
+    Reset,
     #[cfg(not(handheld))]
     Quit,
 }
@@ -92,32 +96,34 @@ struct Section {
 
 const NEWS: &str = "https://github.com/Zaick99/DuckTerm/blob/main/CHANGELOG.md";
 
-const HOME: usize = 0;
-const LOOK: usize = 1;
-const CONNECT: usize = 2;
-const GROUPS: usize = 3;
-const SHELL: usize = 4;
+const SOURCE: &str = "https://github.com/Zaick99/DuckTerm";
+
+const LOOK: usize = 0;
+const CONNECT: usize = 1;
+const GROUPS: usize = 2;
+const SHELL: usize = 3;
+const EDIT: usize = 4;
 const HINTS: usize = 5;
-const EDIT: usize = 6;
-const VAULT: usize = 7;
+const VAULT: usize = 6;
+const PERMITS: usize = 7;
 const UPDATES: usize = 8;
-const SYSTEM: usize = 9;
+const HOME: usize = 9;
 
 /// Nell'ordine delle costanti qui sopra.
 fn sections() -> [Section; 10] {
-    let (duck, term, data) = ("DuckTerm", tr("Terminale"), tr("Dati"));
+    let (duck, term, safe, app) = ("DuckTerm", tr("Terminale"), tr("Sicurezza"), tr("Programma"));
     let s = |group, title, about| Section { group, title, about };
     [
-        s(duck, tr("Informazioni"), ""),
         s(duck, tr("Aspetto"), tr("La lingua, il tema, i colori del terminale e i suoni.")),
         s(duck, tr("Connessioni"), tr("Aggiungerne, provarle, accenderle e spegnerle.")),
         s(duck, tr("Gruppi"), tr("Le macchine da comandare insieme.")),
-        s(term, tr("Shell locale"), tr("La shell locale, il prompt e lo storico.")),
+        s(term, tr("Sessioni"), tr("La shell locale, cosa si riapre e cosa si ricorda.")),
+        s(term, tr("Tastiera e appunti"), tr("Le scorciatoie, copiare e incollare.")),
         s(term, tr("Suggerimenti"), tr("I comandi già usati, proposti mentre scrivi.")),
-        s(term, tr("Modifica"), tr("Copiare, incollare e cercare nel terminale.")),
-        s(data, tr("Cassaforte"), tr("Le connessioni salvate, cifrate con una password.")),
-        s(data, tr("Aggiornamenti"), tr("La versione in uso, e quella nuova quando c'è.")),
-        s(data, tr("Sistema"), tr("La versione, e dove stanno i dati.")),
+        s(safe, tr("Cassaforte"), tr("Le connessioni salvate, cifrate con una password.")),
+        s(safe, tr("Permessi"), tr("Cosa chiede conferma, e cosa possono fare gli agenti.")),
+        s(app, tr("Aggiornamenti"), tr("La versione in uso, e quella nuova quando c'è.")),
+        s(app, tr("Informazioni"), tr("La versione, i dati e le preferenze.")),
     ]
 }
 
@@ -135,6 +141,8 @@ pub struct Prefs {
     wide: bool,
     /// La riga da portare in vista e indicare, e da quando.
     show: Option<(String, Option<f64>)>,
+    /// Si è premuto Ripristina: manca la conferma.
+    reset: bool,
 }
 
 impl Prefs {
@@ -148,6 +156,7 @@ impl Prefs {
             self.from = if at > self.at { 1.0 } else { -1.0 };
             self.at = at;
         }
+        self.reset = false;
         self.inside = true;
         self.find.clear();
         self.wide = false;
@@ -182,7 +191,15 @@ impl Sheet<'_> {
     /// Un gruppo di righe in un riquadro, col suo titolo sopra se ne ha uno.
     fn card(&mut self, ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui, &mut Self)) {
         if self.hits.is_some() {
-            return add(ui, self);
+            let start = self.hits.as_ref().map_or(0, Vec::len);
+            add(ui, self);
+            if let Some(hits) = &mut self.hits {
+                for hit in &mut hits[start..] {
+                    hit.note.push(' ');
+                    hit.note.push_str(title);
+                }
+            }
+            return;
         }
         if !title.is_empty() {
             self.head(ui, title);
@@ -446,6 +463,32 @@ fn swatch(ui: &mut Ui, x: &Scheme) {
     }
 }
 
+/// Come si vedrà il terminale: schema, carattere e colori del testo di adesso.
+fn sample(ui: &mut Ui, p: &Palette, x: &Scheme, size: f32, tint: bool) {
+    let c = |c: alacritty_terminal::vte::ansi::Rgb| Color32::from_rgb(c.r, c.g, c.b);
+    let (fg, font) = (c(x.fg), FontId::monospace(size));
+    let hue = |k: usize| if tint { c(x.ansi[k]) } else { fg };
+    let rows: [&[(&str, Color32)]; 3] = [
+        &[("❯ ", c(x.ansi[2])), ("ping -c 1 web1.lan", fg)],
+        &[("64 bytes from ", fg), ("192.168.1.10", hue(6)), (": ", fg), ("time=0.4 ms", fg)],
+        &[("eth0", hue(4)), (" is ", fg), ("up", hue(2)), (", wlan0 is ", fg), ("down", hue(1))],
+    ];
+    let step = size * 1.5;
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), step * rows.len() as f32 + 20.0), Sense::hover());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, tr("Anteprima")));
+    ui.painter().rect(r, duck::PANEL, c(x.bg), Stroke::new(1.0_f32, p.border), StrokeKind::Inside);
+    let inner = ui.painter().with_clip_rect(r.shrink(4.0).intersect(ui.clip_rect()));
+    for (i, row) in rows.iter().enumerate() {
+        let mut at = pos2(r.left() + 14.0, r.top() + 10.0 + step * (i as f32 + 0.5));
+        for (text, tone) in *row {
+            at.x = inner.text(at, egui::Align2::LEFT_CENTER, *text, font.clone(), *tone).right();
+        }
+        if i == 0 {
+            inner.rect_filled(Rect::from_center_size(at + vec2(size * 0.35, 0.0), vec2(size * 0.6, size * 1.25)), 0, c(x.cursor));
+        }
+    }
+}
+
 impl App {
     /// Entra nelle impostazioni o ne esce, tornando a ciò che c'era sotto.
     pub(super) fn prefer(&mut self, on: bool) {
@@ -462,6 +505,7 @@ impl App {
     pub(super) fn add_connection(&mut self) {
         self.prefer(true);
         self.prefs.open(CONNECT);
+        if self.form.dirty() { return; }
         self.form.blank();
         self.grab = true;
     }
@@ -470,13 +514,14 @@ impl App {
     pub(super) fn edit_connection(&mut self, q: crate::model::Profile) {
         self.prefer(true);
         self.prefs.open(CONNECT);
-        self.form.show(q);
+        if !self.form.dirty() { self.form.show(q); }
     }
 
     /// Una connessione aperta al volo, da salvare: il modulo è già pieno.
     pub(super) fn keep_connection(&mut self, q: crate::model::Profile) {
-        self.add_connection();
-        self.form.capture(q);
+        self.prefer(true);
+        self.prefs.open(CONNECT);
+        if !self.form.dirty() { self.form.capture(q); }
     }
 
     pub(super) fn settings_page(&mut self, ui: &mut Ui, p: &Palette) {
@@ -551,6 +596,8 @@ impl App {
                     self.dialog = Some(Dialog::Keys { known, more });
                 }
             }
+            Some(Do::Revoke(tab)) => self.act(&ctx, Deed::Revoke(tab)),
+            Some(Do::Reset) => self.reset_settings(&ctx),
             Some(Do::Lock) => self.lock(),
             Some(Do::Stay) => self.stay(),
             Some(Do::Unlock) => self.unlock(&ctx),
@@ -563,6 +610,26 @@ impl App {
             Some(Do::Quit) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             None => {}
         }
+    }
+
+    /// Tutto come appena installato, tranne ciò che toglierebbe una protezione o qualcosa di scritto a mano.
+    fn reset_settings(&mut self, ctx: &egui::Context) {
+        let was = &self.set;
+        self.set = crate::model::Settings {
+            language: was.language.clone(),
+            shell: was.shell.clone(),
+            places: was.places.clone(),
+            private_new: was.private_new,
+            // Quando si chiude la cassaforte lo sa anche il sistema: si cambia solo dalla sua pagina.
+            stay: was.stay,
+            lock_after: was.lock_after,
+            ..Default::default()
+        };
+        duck::set_glass(self.set.transparency);
+        frame::glass(ctx);
+        self.logo = Self::logos(ctx, self.set.accent);
+        self.apply_theme(ctx);
+        self.save_settings();
     }
 
     /// Una pagina indietro nella sezione che si guarda; falso se si è già alla prima.
@@ -651,6 +718,18 @@ impl App {
             }
         }
         ui.add_space(8.0);
+        if let Some((index, title)) = self.tabs.iter().enumerate().find_map(|(i, tab)| match &tab.page {
+            Page::Term(t) if t.ask.is_some() || t.s.shared.has_ask() => Some((i, t.s.profile.title())),
+            _ => None,
+        }) {
+            let label = tf!("Richiesta in attesa: {}", title);
+            let response = if narrow {
+                duck::icon_button(ui, p, '\u{ea6c}', &label, false)
+            } else {
+                ui.add(egui::Button::new(RichText::new(&label).color(p.accent_text)).truncate()).on_hover_text(label)
+            };
+            if response.clicked() { self.go(index); }
+        }
         let mut open = None;
         // Stretta, la barra di scorrimento finirebbe sulle icone.
         let bar = if narrow { egui::scroll_area::ScrollBarVisibility::AlwaysHidden } else { egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded };
@@ -689,11 +768,13 @@ impl App {
         });
         if let Some((k, name)) = open {
             self.prefs.open(k);
-            if k == GROUPS {
-                self.teams = Default::default();
-            }
+
             if k == CONNECT {
                 self.grab = !duck::PHONE || self.locked();
+                // Con delle modifiche in sospeso si torna al modulo com'era.
+                if self.form.dirty() {
+                    return;
+                }
                 self.form.open = name.is_some();
                 match name.and_then(|n| self.profiles().into_iter().find(|q| q.name == n)) {
                     Some(q) => self.form.show(q),
@@ -767,32 +848,35 @@ impl App {
             ui.scope_builder(UiBuilder::new().max_rect(r.shrink2(vec2(pad, 0.0))), |ui| add(ui));
         };
         let from = motion::mark(ui);
+        // Nel modulo la testata parla di ciò che si sta facendo, non della sezione.
+        let head = if k == CONNECT && !self.locked() { self.form.headline() } else { None };
+        let (kicker, title, about) = head.unwrap_or((s.group, s.title, s.about));
+        let art = self.art(k);
         ui.add_space(14.0);
         column(ui, &mut |ui| {
             ui.horizontal(|ui| {
                 if duck::PHONE {
                     quit = duck::back(ui, p);
-                    ui.label(RichText::new(s.title).font(duck::display(19.0)));
-                    {
-                        let a = self.art(k);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let (r, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
-                            pics::art(ui, p, a, r);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                        pics::art(ui, p, art, r);
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            ui.add(egui::Label::new(RichText::new(title).font(duck::display(18.0))).truncate());
                         });
-                    }
+                    });
                     return;
                 }
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
-                self.badge(ui, p, k, r);
+                pics::art(ui, p, art, r);
                 ui.add_space(10.0);
                 ui.vertical(|ui| {
                     // Il tasto per uscire ha il suo posto: la riga va a capo prima di finirci sotto.
                     ui.set_max_width((ui.available_width() - 112.0).max(120.0));
                     ui.spacing_mut().item_spacing.y = 3.0;
                     ui.add_space(4.0);
-                    ui.label(RichText::new(s.group.to_uppercase()).size(10.5).color(p.accent_text));
-                    ui.label(RichText::new(s.title).font(duck::display(19.0)));
-                    duck::caption(ui, p, s.about);
+                    ui.label(RichText::new(kicker.to_uppercase()).size(10.5).color(p.accent_text));
+                    ui.label(RichText::new(title).font(duck::display(19.0)));
+                    duck::caption(ui, p, about);
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| quit = leave(ui, p));
             });
@@ -805,7 +889,9 @@ impl App {
         }
         if k == GROUPS {
             // Una riga trovata cercando sta fra quelle che valgono per tutti.
-            if self.prefs.show.is_some() {
+            if self.teams.dirty() {
+                self.prefs.show = None;
+            } else if self.prefs.show.is_some() {
                 self.teams = Default::default();
             }
             self.teams_page(ui, p, act, &mut |app, ui, act| {
@@ -849,33 +935,20 @@ impl App {
                 _ => Art::Vault,
             },
             UPDATES => Art::Updates,
-            SYSTEM => Art::System,
+            PERMITS => Art::Permits,
             _ => Art::Info,
         }
     }
 
     fn rows(&mut self, ui: &mut Ui, s: &mut Sheet, act: &mut Option<Do>) {
         match s.section {
-            HOME if s.hits.is_none() => {
-                s.card(ui, tr("Informazioni"), |ui, s| {
-                    s.row(ui, &tf!("Versione {}", env!("CARGO_PKG_VERSION")), "By Zaick", |ui| {
-                        if duck::soft(ui, tr("Aggiornamenti")).clicked() {
-                            self.prefs.open(UPDATES);
-                        }
-                    });
-                    s.row(ui, tr("Novità"), tr("Cosa è cambiato, versione per versione"), |ui| {
-                        if duck::soft(ui, tr("Leggi")).clicked() {
-                            ui.ctx().open_url(egui::OpenUrl::new_tab(NEWS));
-                        }
-                    });
-                });
-            }
             LOOK => self.look_rows(ui, s),
-            SHELL => self.shell_rows(ui, s),
+            SHELL => self.shell_rows(ui, s, act),
             HINTS => self.hint_rows(ui, s, act),
             CONNECT => self.connect_rows(ui, s),
             EDIT => {
                 self.edit_rows(ui, s, act);
+                Self::key_rows(ui, s);
                 let set = &mut self.set;
                 s.card(ui, tr("Copia e incolla"), |ui, s| {
                     s.show(ui, &mut set.copy_on_select, tr("Selezionare copia"), tr("Il testo scelto col mouse va subito negli appunti"), Pic::Select);
@@ -886,40 +959,142 @@ impl App {
                 });
             }
             GROUPS => {
-                s.card(ui, tr("Come si aprono"), |ui, s| {
+                s.card(ui, tr("Apertura"), |ui, s| {
                     s.show(ui, &mut self.set.grid, tr("Apri i gruppi a griglia"), tr("Tutte le console in una finestra, con la shell comune sotto"), Pic::Grid);
-                    s.show(ui, &mut self.set.revive, tr("Ricollega ciò che cade"), tr("Da solo, sempre più di rado. Mai dopo un accesso rifiutato"), Pic::Revive);
-                    s.check(ui, &mut self.set.clear, tr("Pulisci lo schermo dopo l'accesso"), tr("Su ogni connessione. Si può scegliere anche solo per una, o per un gruppo"));
-                    s.show(ui, &mut self.set.reopen, tr("Riapri le schede di prima"), tr("All'avvio, ricollegate e disposte com'erano"), Pic::Tabs);
-                    let had = self.set.recall;
-                    s.show(ui, &mut self.set.recall, tr("Ricorda il testo delle console"), tr("Riaprendo una connessione si rilegge ciò che c'era, fino a clear"), Pic::Recall);
-                    if had && !self.set.recall {
-                        *act = Some(Do::Blank);
-                    }
                 });
                 self.group_rows(ui, s, act);
             }
             VAULT => self.vault_rows(ui, s, act),
             UPDATES => self.update_rows(ui, s, act),
-            SYSTEM => s.card(ui, "", |ui, s| {
-                let p = s.p;
-                #[cfg(not(handheld))]
-                s.row(ui, tr("Esci da DuckTerm"), "", |ui| {
-                    if ui.button(tr("Esci")).clicked() {
-                        *act = Some(Do::Quit);
-                    }
-                });
-                s.row(ui, tr("Versione"), "", |ui| drop(ui.label(RichText::new(env!("CARGO_PKG_VERSION")).monospace().color(p.label_2))));
-                let dir = store::dir().display().to_string();
-                s.put(ui, tr("Cartella dei dati"), tr("Preferenze, cassaforte e storia stanno in questa cartella"), true, |ui| {
-                    if ui.button(tr("Copia")).clicked() {
-                        ui.copy_text(dir.clone());
-                    }
-                    ui.add(egui::Label::new(RichText::new(&dir).monospace().color(p.label_2)).truncate());
-                });
-            }),
+            PERMITS => self.permit_rows(ui, s, act),
+            HOME => self.home_rows(ui, s, act),
             _ => {}
         }
+    }
+
+    fn home_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
+        let p = sheet.p;
+        sheet.card(ui, "DuckTerm", |ui, sheet| {
+            sheet.row(ui, &tf!("Versione {}", env!("CARGO_PKG_VERSION")), "By Zaick", |ui| {
+                if duck::soft(ui, tr("Aggiornamenti")).clicked() {
+                    self.prefs.open(UPDATES);
+                }
+            });
+            sheet.row(ui, tr("Codice sorgente"), tr("Su GitHub, con licenza MIT"), |ui| {
+                if duck::soft(ui, tr("Apri")).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(SOURCE));
+                }
+            });
+        });
+        sheet.card(ui, tr("Dati"), |ui, sheet| {
+            let dir = store::dir().display().to_string();
+            sheet.put(ui, tr("Cartella dei dati"), tr("Preferenze, cassaforte e storia stanno in questa cartella"), true, |ui| {
+                if duck::soft(ui, tr("Copia")).clicked() {
+                    ui.copy_text(dir.clone());
+                }
+                ui.add(egui::Label::new(RichText::new(&dir).monospace().color(p.label_2)).truncate());
+            });
+            let sure = self.prefs.reset;
+            let note = if sure { tr("Tornano come appena installato. Lingua, shell, blocco della cassaforte e sessioni private restano come sono.") } else { tr("Aspetto, terminale, tastiera e conferme come appena installato. Connessioni e cassaforte non si toccano") };
+            sheet.row(ui, tr("Ripristina le preferenze"), note, |ui| {
+                if !sure {
+                    self.prefs.reset = duck::soft(ui, tr("Ripristina…")).clicked();
+                    return;
+                }
+                if duck::danger(ui, p, tr("Ripristina")).clicked() {
+                    self.prefs.reset = false;
+                    *act = Some(Do::Reset);
+                }
+                if duck::soft(ui, tr("Annulla")).clicked() {
+                    self.prefs.reset = false;
+                }
+            });
+        });
+        #[cfg(not(handheld))]
+        sheet.card(ui, "", |ui, sheet| {
+            sheet.row(ui, tr("Esci da DuckTerm"), "", |ui| {
+                if duck::soft(ui, tr("Esci")).clicked() {
+                    *act = Some(Do::Quit);
+                }
+            });
+        });
+    }
+
+    /// Le conferme, e gli agenti: chi può usare cosa, adesso e la prossima volta.
+    fn permit_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
+        let set = &mut self.set;
+        let (mine, theirs) = (set.warn_risky, set.warn_risky_agents);
+        sheet.card(ui, tr("Conferma i comandi rischiosi"), |ui, sheet| {
+            sheet.show(ui, &mut set.warn_risky, tr("Comandi rischiosi nella shell comune"), if mine { tr("rm, reboot, reload, mkfs e simili, prima che partano su tutte le macchine") } else { tr("Spento: rm, reboot e simili partono subito su tutte le macchine") }, Pic::Risk);
+            if !cfg!(handheld) {
+                sheet.show(ui, &mut set.warn_risky_agents, tr("Comandi rischiosi degli agenti"), if theirs { tr("Ogni volta, anche se l'agente ha già accesso al gruppo") } else { tr("Spento: un agente con accesso al gruppo può cancellare o spegnere senza chiederlo") }, Pic::RiskAgent);
+            }
+        });
+        if cfg!(handheld) {
+            return;
+        }
+        let open = matches!(self.safe, Safe::Open(_));
+        sheet.card(ui, tr("Accesso degli agenti"), |ui, sheet| {
+            let mut any = false;
+            for tab in &self.tabs {
+                let Page::Term(t) = &tab.page else { continue };
+                let Some(a) = crate::agents::active(&t.s.shared) else { continue };
+                any = true;
+                let no = a.grant == crate::agents::Grant::No;
+                let until = match a.left {
+                    _ if no => tr("permesso negato").to_owned(),
+                    Some(d) => {
+                        // Il conto alla rovescia va avanti anche a mouse fermo.
+                        ui.ctx().request_repaint_after(std::time::Duration::from_secs(5));
+                        tf!("ancora {} min", d.as_secs().div_ceil(60))
+                    }
+                    None => tr("finché resta nel gruppo").to_owned(),
+                };
+                let mut note = format!("{} · {until}", t.group);
+                if let Some(l) = a.last {
+                    note = format!("{note} · {l}");
+                }
+                sheet.row(ui, &t.s.profile.title(), &note, |ui| {
+                    if duck::soft(ui, if no { tr("Può richiederlo") } else if matches!(Self::reach(&self.safe, &t.group), Reach::Full | Reach::Read) { tr("Blocca l'agente") } else { tr("Revoca") }).clicked() {
+                        *act = Some(Do::Revoke(tab.id));
+                    }
+                });
+            }
+            if !any {
+                sheet.row(ui, tr("Nessuno"), tr("Un agente lo chiede una volta sola, quando la sua scheda entra in un gruppo"), |_| {});
+            }
+        });
+        let groups = self.groups();
+        if open && !groups.is_empty() {
+            let mut change = None;
+            sheet.card(ui, tr("Cosa possono fare, gruppo per gruppo"), |ui, sheet| {
+                for g in &groups {
+                    let now = Self::reach(&self.safe, g);
+                    sheet.row(ui, g, self.reach_note(now), |ui| {
+                        let mut to = now;
+                        duck::combo(("agenti", g)).width(190.0).selected_text(now.label()).show_ui(ui, |ui| {
+                            for r in Reach::ALL {
+                                duck::choice(ui, &mut to, *r, r.label());
+                            }
+                        });
+                        if to != now {
+                            change = Some((g.clone(), to));
+                        }
+                    });
+                }
+            });
+            if let Some((g, to)) = change {
+                self.set_reach(&g, to);
+            }
+        }
+        sheet.card(ui, tr("Chiavi"), |ui, sheet| {
+            let note = if open { tr("ANTHROPIC_API_KEY, OPENAI_API_KEY e le altre, solo per gli agenti aperti da DuckTerm") } else { tr("Stanno nella cassaforte: aprila per cambiarle") };
+            sheet.row(ui, tr("Chiavi degli agenti"), note, |ui| {
+                if ui.add_enabled_ui(open, |ui| duck::soft(ui, tr("Modifica…"))).inner.clicked() {
+                    *act = Some(Do::Keys);
+                }
+            });
+        });
     }
 
     fn update_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
@@ -962,7 +1137,7 @@ impl App {
                 }),
             }
             sheet.row(ui, tr("Novità"), tr("Cosa è cambiato, versione per versione"), |ui| {
-                if ui.button(tr("Leggi")).clicked() {
+                if duck::soft(ui, tr("Leggi")).clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(NEWS));
                 }
             });
@@ -1055,6 +1230,9 @@ impl App {
             }
         });
         sheet.card(ui, tr("Terminale"), |ui, sheet| {
+            if sheet.hits.is_none() {
+                Frame::new().inner_margin(Margin { left: 16, right: 16, top: 12, bottom: 12 }).show(ui, |ui| sample(ui, sheet.p, &schemes::pick(&s.scheme, ui.visuals().dark_mode), s.font_size, s.tint));
+            }
             sheet.row(ui, tr("Colori del terminale"), tr("Quello di Duck segue il tema"), |ui| {
                 let auto = tr("Duck, segue il tema");
                 // Il nome salvato è quello italiano: a cambiare è solo come si legge.
@@ -1093,12 +1271,12 @@ impl App {
         });
     }
 
-    fn shell_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet) {
+    fn shell_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
         let s = &mut self.set;
-        sheet.card(ui, "", |ui, sheet| {
+        sheet.card(ui, tr("Shell locale"), |ui, sheet| {
             let shells = local::shells();
             if shells.len() > 1 {
-                sheet.row(ui, tr("Shell locale"), tr("Vale per le prossime che si aprono"), |ui| {
+                sheet.row(ui, tr("Quale shell"), tr("Vale per le prossime che si aprono"), |ui| {
                     let auto = tf!("La più veloce ({})", shells[0].0);
                     let now = shells.iter().find(|x| x.1 == s.shell).map_or_else(|| auto.clone(), |x| x.0.clone());
                     duck::combo("shell").width(220.0).selected_text(now).show_ui(ui, |ui| {
@@ -1112,13 +1290,24 @@ impl App {
             sheet.show(ui, &mut s.dress, tr("Prompt e file con le icone"), tr("Nelle shell locali, dalla prossima che si apre. I tuoi file di configurazione restano come sono"), Pic::Prompt);
         });
         let sheet_p = sheet.p;
-        sheet.card(ui, tr("Storico"), |ui, sheet| {
+        sheet.card(ui, tr("Collegamento"), |ui, sheet| {
+            sheet.show(ui, &mut s.revive, tr("Ricollega ciò che cade"), tr("Da solo, sempre più di rado. Mai dopo un accesso rifiutato"), Pic::Revive);
+            sheet.check(ui, &mut s.clear, tr("Pulisci lo schermo dopo l'accesso"), tr("Su ogni connessione. Si può scegliere anche solo per una, o per un gruppo"));
+        });
+        sheet.card(ui, tr("Cosa si ricorda"), |ui, sheet| {
+            sheet.show(ui, &mut s.reopen, tr("Riapri le schede di prima"), tr("All'avvio, ricollegate e disposte com'erano"), Pic::Tabs);
+            let had = s.recall;
+            sheet.show(ui, &mut s.recall, tr("Ricorda il testo delle console"), tr("Riaprendo una connessione si rilegge ciò che c'era, fino a clear"), Pic::Recall);
+            if had && !s.recall {
+                *act = Some(Do::Blank);
+            }
             sheet.tall = pics::SIZE.y;
             sheet.row(ui, tr("Righe di storico"), tr("Quante righe si possono scorrere all'indietro, nelle prossime sessioni"), |ui| {
                 ui.add(DragValue::new(&mut s.scrollback).range(0..=200_000).speed(100));
                 ui.add_space(8.0);
                 pics::pic(ui, sheet_p, Pic::Scroll);
             });
+            sheet.show(ui, &mut s.private_new, tr("Le nuove sessioni sono private"), tr("Testo, cronologia e registrazione restano fuori. La shell può conservare la propria cronologia"), Pic::Private);
         });
     }
 
@@ -1134,6 +1323,15 @@ impl App {
                     pics::keys(ui, p, "→");
                 }
             });
+        });
+        let p = sheet.p;
+        sheet.card(ui, tr("Fonti dei suggerimenti"), |ui, sheet| {
+            sheet.put(ui, tr("Da dove vengono"), tr("Solo la stessa macchina, il suo gruppo, o tutto ciò che hai scritto"), true, |ui| self.sources(ui, p));
+            let mut local = self.hist.sources.local;
+            sheet.check(ui, &mut local, tr("Cronologia delle shell locali"), tr("Legge anche ciò che bash, zsh e fish ricordano per conto loro"));
+            if local != self.hist.sources.local {
+                self.shell_source(local);
+            }
         });
         sheet.card(ui, tr("Storia dei comandi"), |ui, sheet| {
             let p = sheet.p;
@@ -1176,13 +1374,7 @@ impl App {
             Some(Want::Open(q)) => self.act(&ctx, Deed::Open(q)),
             Some(Want::Save(q)) => {
                 let (q, was) = self.own_name(q);
-                self.form.open = false;
                 self.save_profile(q, was);
-            }
-            Some(Want::SaveOpen(q)) => {
-                let (q, was) = self.own_name(q);
-                self.save_profile(q.clone(), was);
-                self.open(&ctx, q, None);
             }
             Some(Want::Delete(n)) => self.dialog = Some(Dialog::Delete(n)),
             Some(Want::OpenGroup(g)) => self.act(&ctx, Deed::Gather(g)),
@@ -1192,7 +1384,7 @@ impl App {
             Some(Want::NewGroup) if matches!(self.safe, Safe::None) => self.dialog = Some(Dialog::Create { a: String::new(), b: String::new(), then: None, focus: true }),
             Some(Want::NewGroup) => {
                 self.prefs.open(GROUPS);
-                self.teams.begin(true);
+                if !self.teams.dirty() { self.teams.begin(true); }
             }
             Some(Want::Drag(n)) => self.start_drag(Thing::Saved(n), None, p, &ctx),
             Some(Want::Test(q, key)) => {
@@ -1238,13 +1430,13 @@ impl App {
     fn group_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet, act: &mut Option<Do>) {
         sheet.card(ui, tr("Sessioni aperte"), |ui, sheet| {
             sheet.row(ui, tr("Shell comune su tutte le sessioni aperte"), "", |ui| {
-                if ui.button(tr("Apri")).clicked() {
+                if duck::soft(ui, tr("Apri")).clicked() {
                     *act = Some(Do::Tab(Deed::Common(String::new())));
                 }
             });
             if let Some(Tab { id, page: Page::Term(t), .. }) = self.tabs.get(self.active) {
                 sheet.row(ui, tr("Metti questa sessione in un gruppo…"), &t.s.profile.title(), |ui| {
-                    if ui.button(tr("Scegli…")).clicked() {
+                    if duck::soft(ui, tr("Scegli…")).clicked() {
                         *act = Some(Do::Gather(*id));
                     }
                 });
@@ -1264,9 +1456,10 @@ impl App {
                 if here.is_none() && !drawn {
                     continue;
                 }
-                sheet.row(ui, name, "", |ui| {
+                let hint = if sheet.hits.is_some() { keys.as_str() } else { "" };
+                sheet.row(ui, name, hint, |ui| {
                     if let Some((id, _)) = &here
-                        && ui.button(tr("Esegui")).clicked()
+                        && duck::soft(ui, tr("Esegui")).clicked()
                     {
                         *act = Some(Do::Tab(Deed::Edit(*id, e)));
                     }
@@ -1277,6 +1470,30 @@ impl App {
                         pics::keys(ui, p, &keys);
                     }
                 });
+            }
+        });
+    }
+
+    /// I tasti che valgono ovunque: non si cambiano, ma vanno trovati.
+    fn key_rows(ui: &mut Ui, sheet: &mut Sheet) {
+        if duck::PHONE {
+            return;
+        }
+        let p = sheet.p;
+        let cmd = if cfg!(target_os = "macos") { "⌘" } else { tr("Ctrl+Maiusc+") };
+        let zoom = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
+        sheet.card(ui, tr("Schede e finestra"), |ui, sheet| {
+            for (name, keys) in [
+                (tr("Nuova scheda"), format!("{cmd}T")),
+                (tr("Chiudi la scheda o le impostazioni"), format!("{cmd}W")),
+                (tr("Scheda successiva"), "Ctrl+Tab".into()),
+                (tr("Scheda precedente"), format!("{}Tab", tr("Ctrl+Maiusc+"))),
+                (tr("Carattere più grande"), format!("{zoom}+")),
+                (tr("Carattere più piccolo"), format!("{zoom}-")),
+                (tr("Carattere normale"), format!("{zoom}0")),
+            ] {
+                let hint = if sheet.hits.is_some() { keys.as_str() } else { "" };
+                sheet.row(ui, name, hint, |ui| pics::keys(ui, p, &keys));
             }
         });
     }
@@ -1349,7 +1566,7 @@ impl App {
                         if duck::primary(ui, p, tr("Chiudi ora")).clicked() {
                             *act = Some(Do::Lock);
                         }
-                        if ui.button(tr("Cambia password…")).clicked() {
+                        if duck::soft(ui, tr("Cambia password…")).clicked() {
                             *act = Some(Do::Change);
                         }
                     });
@@ -1357,7 +1574,7 @@ impl App {
                 #[cfg(not(handheld))]
                 sheet.card(ui, tr("Da altri programmi"), |ui, sheet| {
                     sheet.row(ui, tr("Importa da altri programmi"), tr("Le connessioni di OpenSSH, PuTTY e Tabby che non ci sono già"), |ui| {
-                        if ui.button(tr("Importa")).clicked() {
+                        if duck::soft(ui, tr("Importa")).clicked() {
                             *act = Some(Do::Import);
                         }
                     });
@@ -1369,26 +1586,17 @@ impl App {
             sheet.card(ui, tr("Tutta la configurazione, in un file"), |ui, sheet| {
                 if open {
                     sheet.row(ui, tr("Esporta"), tr("Connessioni, gruppi, password, chiavi e preferenze, cifrate con la password della cassaforte"), |ui| {
-                        if ui.button(tr("Esporta…")).clicked() {
+                        if duck::soft(ui, tr("Esporta…")).clicked() {
                             *act = Some(Do::Export);
                         }
                     });
                 }
                 sheet.row(ui, tr("Importa"), tr("Da un file .duckterm, con la password della cassaforte da cui viene"), |ui| {
-                    if ui.button(tr("Importa…")).clicked() {
+                    if duck::soft(ui, tr("Importa…")).clicked() {
                         *act = Some(Do::Unpack);
                     }
                 });
             });
-            if open && !cfg!(handheld) {
-                sheet.card(ui, tr("Agenti AI"), |ui, sheet| {
-                    sheet.row(ui, tr("Chiavi degli agenti"), tr("ANTHROPIC_API_KEY, OPENAI_API_KEY e le altre, solo per gli agenti aperti da DuckTerm"), |ui| {
-                        if ui.button(tr("Modifica…")).clicked() {
-                            *act = Some(Do::Keys);
-                        }
-                    });
-                });
-            }
         }
         sheet.notice(ui, tr("Cosa protegge"), '\u{f00c}', p.green, tr("Connessioni, password, chiavi, storico dei comandi e testo delle console. Chi copia solo vault.duck non lo apre, nemmeno con un computer quantistico."));
         sheet.notice(ui, tr("Cosa non protegge"), '\u{f071}', p.red, tr("La cassaforte aperta: chi usa il computer la legge. Quello che copi negli appunti e i registri delle sessioni, che sono testo in chiaro. Un malware nel tuo account. Se perdi la password non c'è recupero."));

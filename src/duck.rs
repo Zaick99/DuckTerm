@@ -464,6 +464,35 @@ pub fn soft_with(ui: &mut Ui, icon: Option<char>, text: &str) -> Response {
     push(ui, icon, text, Look { size: 13.0, pad: 12.0, tall: HEIGHT, least: 0.0, fill: p.bg_field_alt, down: p.over, line: p.border, fg: p.label })
 }
 
+/// Un tasto di sola icona; il nome compare fermandocisi sopra.
+pub fn icon_button(ui: &mut Ui, p: &Palette, icon: char, name: &str, bad: bool) -> Response {
+    let enabled = ui.is_enabled();
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(HEIGHT), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+    let (k, low) = (hover(ui, &resp), pressed(ui, &resp));
+    let hot = if bad { p.red } else { p.accent };
+    ui.painter().rect(r.shrink(1.5 * low), FIELD, p.bg_field_alt.lerp_to_gamma(p.over, k), Stroke::new(1.0_f32, p.border.lerp_to_gamma(hot, k)), egui::StrokeKind::Inside);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, icon, glyph(15.0), p.label.lerp_to_gamma(hot, k));
+    resp.on_hover_text(name).on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// I tasti di una risposta, da destra: per primo quello pieno, poi le alternative.
+pub fn answers<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), HEIGHT), egui::Layout::right_to_left(egui::Align::Center), add).inner
+}
+
+/// Una riga che mette in guardia.
+pub fn warning(ui: &mut Ui, p: &Palette, text: &str) {
+    let frame = egui::Frame::new().fill(alpha(p.red, 0x14)).stroke(Stroke::new(1.0_f32, alpha(p.red, 0x50))).corner_radius(PANEL).inner_margin(Margin::symmetric(12, 8));
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_top(|ui| {
+            ui.label(RichText::new('\u{ea6c}').font(glyph(14.0)).color(p.red));
+            ui.vertical(|ui| ui.label(RichText::new(text).size(12.0)));
+        });
+    });
+}
+
 /// Una scheda da scegliere: sotto il mouse si solleva e il bordo prende colore. Torna dove è dipinta.
 pub fn card(ui: &mut Ui, p: &Palette, size: Vec2, on: bool, name: &str, sense: Sense) -> (egui::Rect, Response, f32) {
     let (r, resp) = ui.allocate_exact_size(size, sense);
@@ -518,6 +547,36 @@ pub fn section<R>(ui: &mut Ui, p: &Palette, icon: char, title: &str, add: impl F
         add(ui)
     })
     .inner
+}
+
+/// Un riquadro che si apre premendo la sua testata; chiuso, dice cosa c'è dentro.
+pub fn fold_section(ui: &mut Ui, p: &Palette, icon: char, title: &str, about: &str, open: &mut bool, add: impl FnOnce(&mut Ui)) {
+    let frame = egui::Frame::new().fill(p.bg_field_alt.gamma_multiply(cover())).stroke(Stroke::new(1.0_f32, p.separator)).corner_radius(CARD).inner_margin(Margin::symmetric(16, 14));
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *open, title));
+        let k = hover(ui, &resp);
+        if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            *open = !*open;
+        }
+        let to = f32::from(u8::from(*open));
+        let me = ui.scope_id().with(("riquadro", title));
+        let turn = motion::slide(ui.ctx(), me, to, to, 0.22, motion::out);
+        ui.painter().rect_filled(r.expand2(vec2(8.0, 5.0)), PANEL, p.bg_hover.gamma_multiply(k));
+        plate(ui, p, egui::Rect::from_center_size(r.left_center() + vec2(13.0, 0.0), Vec2::splat(26.0)), icon);
+        for (text, font, y, c) in [(title, display(13.0), -8.0, p.label), (about, FontId::proportional(11.5), 9.0, p.label_2)] {
+            let mut job = egui::text::LayoutJob::simple_singleline(text.into(), font, c);
+            job.wrap = egui::text::TextWrapping::truncate_at_width((r.width() - 64.0).max(0.0));
+            let g = ui.painter().layout_job(job);
+            ui.painter().galley(r.left_center() + vec2(36.0, y - g.size().y / 2.0), g, c);
+        }
+        arrow(ui, r.right_center() - vec2(8.0, 0.0), turn, p.label_2.lerp_to_gamma(p.accent, k.max(turn)));
+        reveal(ui, me.with("dentro"), turn, |ui| {
+            ui.add_space(6.0);
+            add(ui);
+        });
+    });
 }
 
 /// I passi di una creazione guidata: quelli fatti hanno la spunta, e la linea si riempie andando avanti.
@@ -590,6 +649,17 @@ pub fn switch(ui: &mut Ui, p: &Palette, on: bool, tall: f32, name: &str) -> Resp
         ui.painter().rect_stroke(r.expand(2.0), tall / 2.0 + 2.0, Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Outside);
     }
     resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Un interruttore col suo testo accanto, premibile anche sul testo. Vero se è cambiato.
+pub fn check(ui: &mut Ui, p: &Palette, on: &mut bool, label: &str) -> bool {
+    let mut hit = false;
+    ui.horizontal(|ui| {
+        hit = switch(ui, p, *on, 16.0, label).clicked();
+        hit |= ui.add(egui::Label::new(label).wrap().selectable(false).sense(Sense::click())).on_hover_cursor(CursorIcon::PointingHand).clicked();
+    });
+    *on ^= hit;
+    hit
 }
 
 /// Il disegno di un interruttore. A metà corsa il pomello si allunga.
@@ -752,22 +822,6 @@ pub fn combo(id: impl std::hash::Hash + std::fmt::Debug) -> egui::ComboBox<'stat
     };
     // L'altezza di serie taglia l'ultima voce già con sette righe, e niente dice che si scorre.
     egui::ComboBox::from_id_salt(id).height(320.0).popup_style(style.into()).icon(|ui, r, w, _| arrow(ui, r.center(), 1.0, w.fg_stroke.color))
-}
-
-/// Il titolo di ciò che si apre qui sotto con `reveal`: torna quanto è aperto.
-pub fn more(ui: &mut Ui, p: &Palette, label: &str, open: &mut bool) -> f32 {
-    let g = ui.painter().layout_no_wrap(label.into(), FontId::proportional(13.0), p.label_2);
-    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 26.0, ui.spacing().interact_size.y), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *open, label));
-    let c = if resp.hovered() || resp.has_focus() { p.label } else { p.label_2 };
-    let to = f32::from(u8::from(*open));
-    let turn = motion::slide(ui.ctx(), resp.id.with("aperta"), to, to, 0.22, motion::out);
-    arrow(ui, r.left_center() + vec2(5.0, 0.0), turn, c);
-    ui.painter().galley_with_override_text_color(r.left_center() + vec2(16.0, -g.size().y / 2.0), g, c);
-    if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-        *open = !*open;
-    }
-    turn
 }
 
 fn folded() -> egui::Id {

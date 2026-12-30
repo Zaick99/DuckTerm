@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The drawings of the connection types: assets/settings/kind_*.png, 192 px, black tile, white and orange.
+"""The drawings of the connection types and of Permissions: assets/settings/kind_*.png and permits.png, 192 px, black tile, white and orange.
 
     python tools/make_kinds.py        # needs Pillow
 
@@ -32,7 +32,7 @@ class Tile:
             self.dot(x, y, w / 2, c)
 
     def save(self, name):
-        self.im.resize((SIZE, SIZE), Image.LANCZOS).save(OUT / f"kind_{name}.png", optimize=True)
+        self.im.resize((SIZE, SIZE), Image.LANCZOS).save(OUT / f"{name}.png", optimize=True)
 
 
 def ssh():
@@ -44,7 +44,7 @@ def ssh():
     t.box(44, 84, 148, 156, 14, WHITE)
     t.line([(66, 106), (80, 120), (66, 134)], 10, INK)
     t.box(90, 128, 126, 139, 4, ORANGE)
-    t.save("ssh")
+    t.save("kind_ssh")
 
 
 def telnet():
@@ -57,7 +57,7 @@ def telnet():
     t.box(96, 82, 110, 106, 3, ORANGE)
     t.box(84, 130, 108, 144, 0, WHITE)
     t.box(62, 142, 130, 154, 6, WHITE)
-    t.save("telnet")
+    t.save("kind_telnet")
 
 
 def serial():
@@ -69,7 +69,7 @@ def serial():
         t.dot(56 + 20 * n, 84, 6.5, ORANGE if n == 2 else INK)
     for n in range(4):
         t.dot(66 + 20 * n, 110, 6.5, INK)
-    t.save("serial")
+    t.save("kind_serial")
 
 
 def tcp():
@@ -84,7 +84,7 @@ def tcp():
         t.dot(x, 96, 4, ORANGE)
     t.line([(54, 46), (54, 38), (138, 38), (138, 46)], 9, ORANGE)
     t.line([(54, 146), (54, 154), (138, 154), (138, 146)], 9, WHITE)
-    t.save("tcp")
+    t.save("kind_tcp")
 
 
 def local():
@@ -95,8 +95,17 @@ def local():
     t.line([(68, 72), (80, 84), (68, 96)], 9, WHITE)
     t.box(90, 91, 118, 101, 3, ORANGE)
     t.box(28, 130, 164, 146, 8, WHITE)
-    t.save("local")
+    t.save("kind_local")
 
 
-for draw in (ssh, telnet, serial, tcp, local):
+def permits():
+    """A shield with a tick."""
+    t = Tile()
+    t.d.polygon([(x * K, y * K) for x, y in [(96, 34), (146, 52), (146, 98), (134, 126), (96, 158), (58, 126), (46, 98), (46, 52)]], fill=WHITE)
+    t.line([(96, 38), (142, 54), (142, 98), (130, 124), (96, 154), (62, 124), (50, 98), (50, 54), (96, 38)], 10, WHITE)
+    t.line([(74, 96), (90, 112), (120, 78)], 13, ORANGE)
+    t.save("permits")
+
+
+for draw in (ssh, telnet, serial, tcp, local, permits):
     draw()

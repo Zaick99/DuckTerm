@@ -56,10 +56,10 @@ impl Auth {
     pub const ALL: &[Auth] = &[Auth::Auto, Auth::Password, Auth::Key, Auth::Agent];
     pub fn label(self) -> &'static str {
         match self {
-            Auth::Auto => tr("Automatica"),
+            Auth::Auto => "Auto",
             Auth::Password => tr("Password"),
-            Auth::Key => tr("Chiave privata"),
-            Auth::Agent => tr("Agente SSH"),
+            Auth::Key => "Private key",
+            Auth::Agent => "SSH agent",
         }
     }
 }
@@ -112,11 +112,11 @@ impl Way {
     pub const ALL: &[Way] = &[Way::Direct, Way::Jump, Way::Command, Way::Socks, Way::Http];
     pub fn label(self) -> &'static str {
         match self {
-            Way::Direct => tr("Diretta"),
-            Way::Jump => tr("Host di salto"),
-            Way::Command => tr("Comando proxy"),
-            Way::Socks => tr("Proxy SOCKS5"),
-            Way::Http => tr("Proxy HTTP"),
+            Way::Direct => "Direct",
+            Way::Jump => "Jump host",
+            Way::Command => "ProxyCommand",
+            Way::Socks => "SOCKS5",
+            Way::Http => "HTTP",
         }
     }
 }
@@ -146,7 +146,7 @@ pub struct Algs {
 /// Cosa può fare un agente nel gruppo in cui sta la sua scheda.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Reach {
-    /// Lo si chiede la prima volta che ci prova.
+    /// Lo si chiede una volta, quando entra nel gruppo.
     #[default]
     Ask,
     /// Guarda gli schermi, senza scriverci.
@@ -159,7 +159,7 @@ impl Reach {
     pub const ALL: &[Reach] = &[Reach::Ask, Reach::Read, Reach::Full, Reach::Never];
     pub fn label(self) -> &'static str {
         match self {
-            Reach::Ask => tr("Chiedi la prima volta"),
+            Reach::Ask => tr("Chiedi una volta"),
             Reach::Read => tr("Solo lettura"),
             Reach::Full => tr("Possono eseguire"),
             Reach::Never => tr("Mai"),
@@ -378,7 +378,10 @@ impl Profile {
         macro_rules! take {
             ($($f:ident),*) => { $(if self.$f == d.$f { self.$f.clone_from(&g.$f); })* };
         }
-        take!(user, keepalive, keepalive_max, patience, script, exit_script, steps, term, env);
+        take!(keepalive, keepalive_max, patience, term);
+        if self.kind == g.kind {
+            take!(user, script, exit_script, steps, env);
+        }
         if self.kind == Kind::Ssh {
             take!(algs, x11, agent, quiet, clear, reuse, stay);
             if (self.auth, self.password.is_empty(), self.key.is_empty()) == (d.auth, true, true) {
@@ -396,7 +399,7 @@ impl Profile {
                     self.forwards.push(f.clone());
                 }
             }
-        } else if self.password.is_empty() {
+        } else if self.kind == g.kind && self.password.is_empty() {
             take!(password);
         }
         self
@@ -430,8 +433,8 @@ impl Profile {
             _ if self.host.trim().contains(char::is_whitespace) => Some(tr("Il nome dell'host non può contenere spazi")),
             _ if self.port == 0 => Some(tr("La porta non può essere 0")),
             Kind::Ssh => match self.way() {
-                Way::Jump if self.jump.trim().is_empty() => Some(tr("Scegli l'host di salto")),
-                Way::Command if self.proxy.command.trim().is_empty() => Some(tr("Scrivi il comando proxy")),
+                Way::Jump if self.jump.trim().is_empty() => Some(tr("Scegli il jump host")),
+                Way::Command if self.proxy.command.trim().is_empty() => Some(tr("Scrivi il ProxyCommand")),
                 Way::Socks | Way::Http if self.proxy.host.trim().is_empty() || self.proxy.port == 0 => Some(tr("Scrivi l'indirizzo e la porta del proxy")),
                 _ => None,
             },
@@ -520,6 +523,10 @@ pub struct Settings {
     pub copy_on_select: bool,
     pub right_click_paste: bool,
     pub warn_multiline_paste: bool,
+    /// Dalla shell comune, i comandi che cancellano o spengono si confermano.
+    pub warn_risky: bool,
+    /// Lo stesso per quelli dati da un agente.
+    pub warn_risky_agents: bool,
     /// Colora indirizzi, interfacce, percorsi ed esiti nel testo che non ha già un colore.
     pub tint: bool,
     /// Propone i comandi già dati mentre si scrive.
@@ -570,6 +577,8 @@ impl Default for Settings {
             copy_on_select: true,
             right_click_paste: false,
             warn_multiline_paste: true,
+            warn_risky: true,
+            warn_risky_agents: true,
             tint: true,
             suggest: true,
             shell: String::new(),
@@ -652,6 +661,15 @@ mod tests {
         assert_eq!(Profile::parse_target("fe80::1").unwrap().host, "fe80::1");
         assert!(Profile::parse_target("srv:abc").is_none());
         assert!(Profile::parse_target("").is_none());
+    }
+
+    #[test]
+    fn ssh_credentials_do_not_cross_protocols() {
+        let base = Profile { password: "fixture".into(), script: "fixture".into(), ..Profile::of(Kind::Ssh) };
+        for kind in [Kind::Serial, Kind::Telnet, Kind::Raw] {
+            let profile = Profile::of(kind).under(&base);
+            assert!(profile.password.is_empty() && profile.script.is_empty());
+        }
     }
 
     #[test]

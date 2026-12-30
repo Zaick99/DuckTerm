@@ -179,7 +179,8 @@ has it, `find / -name app.conf` with the servers that have the file.
 - **Pagers advance automatically** (`--More--`). A reply goes only to sessions waiting at the displayed question.
   Password prompts are handled separately. If the target changes, clear the draft and review the new question.
   Password drafts are discarded. With no question displayed, input during a run goes to unfinished sessions.
-- **Commands that can do damage ask first**: `reload`, `rm -rf`, `write erase` and the like.
+- **Commands that can do damage ask first**: `reload`, `rm -rf`, `write erase` and the like. Turn it off in the question itself
+  or in **Settings › Permissions**, where it can be turned on again.
 - **Disconnect** closes the sessions and keeps the tabs; **Reconnect** brings all of them back
   with one click. They are new sessions: what was running in the old ones is gone.
 
@@ -193,15 +194,20 @@ which apply to all its connections wherever they have no choice of their own. A 
 **Claude Code, Codex, Gemini, Hermes, OpenCode, Goose or any other command-line agent can work on the consoles of the group its tab is in.** Open it
 from the page of the **+**, which shows the ones installed on this computer, and drop its tab on a group.
 
-- **It asks first.** The first time it tries, DuckTerm asks for your permission; in **Settings › Groups** each group can instead
-  let agents only read, let them run commands, or keep them out.
+- **It asks once.** When its tab joins a group, DuckTerm asks whether to give it the group: while it stays there, or for 5, 15, 30
+  or 60 minutes. The answer covers reading and running, on every connection of the group, including those you add or reconnect
+  later. It ends when the tab leaves the group, the time runs out, you revoke it or the vault locks; only then does it ask again.
+  An agent typed by hand in a shell is asked the first time it uses the group.
+- **Each group can have its own rule**, in **Settings › Permissions** or on the page of the group: ask once, read only, run
+  without asking, or never. The same page lists the agents that have access now.
 - **It reaches SSH, Telnet, serial and local consoles of that group, and nothing else.** The common shell stays yours: agents
   neither read it nor write in it.
 - **You see everything it does.** Its commands run in the real consoles, below a line that says **● agent**, and stay in the text.
   Its tab has the same mark. (On Windows, in local shells, the line is missing: the commands are still there.)
-- **Commands that can do damage ask for you every time**, whatever the group allows.
-- **Forget permission** clears the current consent, not the group’s standing policy. To deny even a group
-  with run access, **Block the agent** on its tab. Blocking survives moving the tab to another group;
+- **Commands that can do damage ask for you every time**, whatever the group allows, unless you turn it off in
+  **Settings › Permissions**.
+- **Take back the agent's permission**, on its tab, or **Revoke** in **Settings › Permissions**, clears the current consent. For standing read or run access,
+  **Block the agent** stops access for that tab without changing the policy of other tabs. Blocking survives moving the tab to another group;
   it cannot undo commands already sent. Locking the vault also denies access.
 
 **Open the vault first.** Without an open vault, agents cannot access group consoles. Claude Code, Codex, OpenCode and Goose find DuckTerm by themselves, opened from the **+** or
@@ -209,9 +215,9 @@ typed by hand in a local shell. Gemini CLI and Hermes keep the list of their too
 own: the first time you start them, either way, DuckTerm asks to add itself there. Press Enter and it is done, once and for all.
 Outside DuckTerm it offers them nothing.
 
-For `claude`, `codex`, `hermes` and `gemini` typed by hand, the shell must have the look of DuckTerm (**Settings › Local shell**, on by default) and be
+For `claude`, `codex`, `hermes` and `gemini` typed by hand, the shell must have the look of DuckTerm (**Settings › Sessions**, on by default) and be
 bash, zsh, fish, PowerShell or cmd. Any other agent that speaks MCP can be given the command `DuckTerm --mcp`, and one that
-does not can run `DuckTerm --agent help`. API keys go in **Settings › Vault › Agent keys** and reach only the agents opened from
+does not can run `DuckTerm --agent help`. API keys go in **Settings › Permissions › Agent keys** and reach only the agents opened from
 the **+**.
 
 **Worth knowing:** an agent reads what the machines print, and a text on a machine can try to give it orders. The list of
@@ -222,9 +228,9 @@ dangerous commands catches the common ones, not every one. For machines that mat
 - **It picks up where you left it.** Opening DuckTerm again, the tabs that were open come back, connected and arranged
   as they were, with the text of their consoles above. Close a tab, open that connection again, and its text is
   there too. **`clear`** in a session forgets it for good. With a vault, tabs and text are encrypted and come back
-  after the password. Two switches in **Settings** turn this off.
+  after the password. Two switches in **Settings › Sessions** turn this off.
 - **A connection that drops comes back by itself**, less and less often, in the same tab and with the text still
-  there. It is a new session: what was running in the old one is gone. After a refused login it does not insist, and a switch in **Settings › Groups** turns it off.
+  there. It is a new session: what was running in the old one is gone. After a refused login it does not insist, and a switch in **Settings › Sessions** turns it off.
 - **Record to a file**, in the right click on a tab, writes the session as plain text in the downloads folder; a red dot
   tells it is on.
 - **Text you can scan.** IP and MAC addresses, interfaces, paths, good and bad outcomes get a
@@ -264,7 +270,7 @@ an app left in the background: its connections drop and are opened again when yo
 
 | | |
 |---|---|
-| **SSH** | password, private key, agent, keyboard-interactive; jump hosts, SOCKS5 and HTTP proxies, proxy commands; local, remote and dynamic tunnels; agent and X11 forwarding, off unless you ask for them; the tab says which key exchange is in use, and **Classic exchange** appears in the bar when it is not post-quantum |
+| **SSH** | password, private key, agent, keyboard-interactive; jump hosts, SOCKS5 and HTTP proxies, proxy commands; local, remote and dynamic tunnels; agent and X11 forwarding, off unless you ask for them; the tab says which key exchange is in use, and **Classic key exchange** appears in the bar when it is not post-quantum |
 | **Telnet**, **TCP** | saved user and password, typed once when the device asks; login scripts: wait for a text, send a line |
 | **Serial** | speed, bits, parity and flow control, saved user and password (not on Android) |
 | **Local** | a shell of this computer, or any program |
@@ -274,8 +280,9 @@ shells of this computer, the groups, the saved connections. If the vault is lock
 the local shells work all the same.
 
 **Settings › Connections** opens on the list, two to a row and split by group: click one to change it, ▶ to open it, right-click for
-the rest. **New connection** asks for the type, then the details. From there **Start now** opens the window and saves nothing, while
-**Save and start…** asks for a name, an icon and one of your groups first. **Test** signs in with the data in the form, says how it went and
+the rest. **New connection** asks for the type, then the details. From there **Start** opens the window and saves nothing, while
+**Save…** asks for a name, an icon and one of your groups first. **Back** is always at the lower left; leaving a saved connection with
+changes asks whether to save or discard them. **Test** signs in with the data in the form, says how it went and
 closes, without running anything; **Test all** does it for the whole list.
 
 **745 icons** of systems, network brands, NAS, game servers, media tools, AI tools and applications tell tabs apart at a glance: **Icon** in
@@ -285,15 +292,15 @@ the connections of OpenSSH, PuTTY and Tabby you already have; passwords stay whe
 
 Any saved connection is also a template: **Copy** fills a new one with its data.
 
-**More options** has five pages:
+**Advanced** has five pages, named as in the SSH documentation in every language:
 
 | | |
 |---|---|
-| **Route** | direct, through another saved connection, a program (`ProxyCommand`), a SOCKS5 or an HTTP proxy; how long to wait for the server, how often to check that it is alive, and after how many silences to give up |
+| **Network** | Direct, Jump host, ProxyCommand, SOCKS5 or HTTP, with the way through drawn; how long to wait for the server, how often to check that it is alive, and after how many silences to give up |
 | **Session** | clear the screen after signing in, hide the banner, one connection for several tabs, go back to the same folder when reconnecting, agent and X11 forwarding, terminal name, environment variables |
 | **Login** | a script typed as soon as the shell is ready, and answers to texts: wait for one, then type another |
 | **Algorithms** | ciphers, key exchange, integrity, server keys, compression. Untouched, DuckTerm chooses; the weak ones are off |
-| **Tunnels** | the ones to open every time |
+| **Tunnel** | the ones to open every time |
 
 **Tunnels while you work.** Right click on the tab of an SSH session, **Tunnels**: open a local, remote or SOCKS5 one, see who is
 using it, turn it off and on. A click keeps it in the saved connection.

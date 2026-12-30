@@ -141,7 +141,7 @@ impl App {
                     }
                 });
                 if saved.is_some() {
-                    ui.checkbox(&mut l.keep, tr("Tienilo anche nella connessione salvata"));
+                    duck::check(ui, p, &mut l.keep, tr("Tienilo anche nella connessione salvata"));
                 }
                 if duck::primary(ui, p, tr("Apri")).clicked() && (l.new.kind == ForwardKind::Dynamic || !l.new.target.trim().is_empty()) {
                     act = Some(Act::Open(l.new.clone(), l.keep && saved.is_some()));

@@ -149,7 +149,7 @@ impl App {
     pub(super) fn export_dialog(&mut self, ui: &mut Ui, p: &Palette, d: &mut Export) -> bool {
         ui.heading(tr("Esporta la configurazione"));
         ui.add_enabled_ui(d.ready.is_none() && d.preparing.is_none() && d.job.is_none(), |ui| {
-            if ui.checkbox(&mut d.shared, tr("Squadra: solo profili SSH senza credenziali")).changed() {
+            if duck::check(ui, p, &mut d.shared, tr("Squadra: solo profili SSH senza credenziali")) {
                 d.pw.clear();
                 d.error = None;
                 d.focus = true;
@@ -245,7 +245,7 @@ impl App {
             None => {}
         }
         let mut keep = true;
-        ui.horizontal(|ui| {
+        duck::answers(ui, |ui| {
             if d.job.is_some() || d.preparing.is_some() {
                 ui.spinner();
             } else if d.ready.is_none() {
@@ -307,11 +307,11 @@ impl App {
             ui.heading(tr("Prova di importazione: nessuna modifica"));
             if o.shared {
                 ui.label(tr("Squadra: solo profili SSH senza credenziali"));
-                ui.checkbox(&mut d.over, tr("Aggiungi tag e completa i campi vuoti solo a parità di host e porta"));
+                duck::check(ui, p, &mut d.over, tr("Aggiungi tag e completa i campi vuoti solo a parità di host e porta"));
             } else {
-                ui.checkbox(&mut d.over, tr("Sostituisci le connessioni e i gruppi con lo stesso nome"));
+                duck::check(ui, p, &mut d.over, tr("Sostituisci le connessioni e i gruppi con lo stesso nome"));
                 if o.settings.is_some() {
-                    ui.checkbox(&mut d.prefs, tr("Prendi anche le preferenze"));
+                    duck::check(ui, p, &mut d.prefs, tr("Prendi anche le preferenze"));
                 }
             }
             let n = &counts[usize::from(d.over)];
@@ -401,7 +401,7 @@ impl App {
         #[cfg(target_os = "android")]
         let ready = ready || d.external.is_some();
         ui.add_enabled_ui(d.job.is_none(), |ui| {
-            ui.checkbox(&mut d.trust, tr("Accetta le impronte SSH sconosciute solo se ti fidi della fonte"));
+            duck::check(ui, p, &mut d.trust, tr("Accetta le impronte SSH sconosciute solo se ti fidi della fonte"));
         });
         if matches!(self.safe, Safe::None) {
             duck::caption(ui, p, tr("Qui non c'è ancora una cassaforte: nascerà con questa stessa password."));
@@ -429,7 +429,7 @@ impl App {
             None => {}
         }
         let mut keep = true;
-        ui.horizontal(|ui| {
+        duck::answers(ui, |ui| {
             if d.job.is_some() {
                 ui.spinner();
             } else if (ui.add_enabled_ui(ready, |ui| duck::primary(ui, p, tr("Prova importazione"))).inner.clicked() || enter) && !d.pw.is_empty() && ready {
@@ -475,8 +475,13 @@ impl App {
             // La shell scelta là può non esserci qui.
             self.set = crate::model::Settings {
                 shell: self.set.shell.clone(),
-                // Importare non toglie mai la riservatezza scelta qui.
+                // Importare non toglie mai la riservatezza e le conferme scelte qui.
                 private_new: self.set.private_new || s.private_new,
+                stay: self.set.stay,
+                lock_after: self.set.lock_after,
+                warn_multiline_paste: self.set.warn_multiline_paste || s.warn_multiline_paste,
+                warn_risky: self.set.warn_risky || s.warn_risky,
+                warn_risky_agents: self.set.warn_risky_agents || s.warn_risky_agents,
                 ..s
             };
             crate::lang::set(&self.set.language);

@@ -7,9 +7,9 @@
 //!
 //! I testi per il modello sono in inglese apposta, e non passano dalla lingua dell'interfaccia.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -46,17 +46,16 @@ pub struct Seat {
     pub me: Arc<Shared>,
     pub group: String,
     pub reach: Reach,
+    /// Aperta per un agente: gli si chiede del gruppo appena ci entra.
+    pub agent: bool,
     pub peers: Vec<Peer>,
 }
 
 impl Seat {
-    // Una sessione tolta e poi reinserita non recupera il consenso precedente.
+    /// La stessa scheda nello stesso gruppo. Le connessioni che vanno, vengono o si ricollegano non contano:
+    /// il consenso è per il gruppo, e a ogni comando si guarda comunque chi c'è (`still`).
     fn continues(&self, next: &Self) -> bool {
-        let same = |p: &Peer, q: &Peer| p.name == q.name && Arc::ptr_eq(&p.shared, &q.shared);
         self.group == next.group && self.reach == next.reach && Arc::ptr_eq(&self.me, &next.me)
-            && self.peers.iter().enumerate().all(|(i, p)| {
-                next.peers.get(i).is_some_and(|q| same(p, q)) || next.peers.iter().any(|q| same(p, q))
-            })
     }
 }
 
@@ -66,11 +65,31 @@ pub enum Grant {
     No,
 }
 
+/// Cosa si sa dell'agente di una scheda.
+pub struct Access {
+    pub grant: Grant,
+    /// L'ultima cosa che ha fatto.
+    pub last: Option<String>,
+    /// Quanto manca, se il permesso scade.
+    pub left: Option<Duration>,
+}
+
+/// Se i comandi che cancellano o spengono si confermano anche a chi ha già il permesso.
+static CAREFUL: AtomicBool = AtomicBool::new(true);
+
+pub fn careful(on: bool) {
+    CAREFUL.store(on, Ordering::Relaxed);
+}
+
 #[derive(Default)]
 struct Board {
     seats: HashMap<String, Seat>,
     /// Ciò che si è risposto, finché la scheda resta in quel gruppo.
-    grants: HashMap<String, (String, Grant, Vec<Scope>)>,
+    grants: HashMap<String, Consent>,
+    /// Le schede a cui si è già chiesto entrando nel gruppo: dopo, si chiede solo se l'agente lo usa.
+    greeted: HashSet<String>,
+    /// Una domanda per scheda, anche se l'agente ne fa dieci insieme.
+    turns: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
     /// L'ultimo comando dato da ogni agente, e quando.
     last: HashMap<String, (Instant, String)>,
 }
@@ -83,40 +102,52 @@ fn board() -> &'static Mutex<Board> {
 
 /// Le schede com'è adesso. Chi ha cambiato gruppo perde anche il permesso che gli si era dato.
 pub fn publish(seats: Vec<Seat>) {
-    let mut b = lock(board());
-    let now: HashMap<_, _> = seats.into_iter().filter_map(|s| Some((s.me.token()?, s))).collect();
-    // Solo chi c'era e non c'è più: una scheda appena nata può non essere ancora in lista.
-    for t in b.seats.keys().filter(|t| !now.contains_key(*t)) {
-        if let Some(code) = lock(&CARDS).remove(t) {
-            let _ = std::fs::remove_file(cards().join(code));
-        }
+    let fresh = lock(board()).settle(seats);
+    for (token, epoch) in fresh {
+        crate::session::runtime().spawn(async move { greet(&token, epoch).await });
     }
-    // Anche un blocco o un cambio di gruppo brevissimo invalida le richieste in volo.
-    let Board { seats, grants, last } = &mut *b;
-    for (token, old) in seats.iter() {
-        if !now.get(token).is_some_and(|s| old.continues(s)) {
-            old.me.agent_epoch.fetch_add(1, Ordering::Relaxed);
-            grants.remove(token);
-            last.remove(token);
+}
+
+impl Board {
+    /// Mette a posto le schede e i permessi; torna quelle a cui va chiesto adesso.
+    fn settle(&mut self, seats: Vec<Seat>) -> Vec<(String, u64)> {
+        let now: HashMap<_, _> = seats.into_iter().filter_map(|s| Some((s.me.token()?, s))).collect();
+        // Solo chi c'era e non c'è più: una scheda appena nata può non essere ancora in lista.
+        for t in self.seats.keys().filter(|t| !now.contains_key(*t)) {
+            if let Some(code) = lock(&CARDS).remove(t) {
+                let _ = std::fs::remove_file(cards().join(code));
+            }
         }
+        // Anche un blocco o un cambio di gruppo brevissimo invalida le richieste in volo.
+        let Board { seats, grants, last, greeted, turns } = self;
+        for (token, old) in seats.iter() {
+            if !now.get(token).is_some_and(|s| old.continues(s)) {
+                old.me.agent_epoch.fetch_add(1, Ordering::Relaxed);
+                grants.remove(token);
+                last.remove(token);
+                greeted.remove(token);
+            }
+        }
+        grants.retain(|t, g| now.get(t).is_some_and(|s| s.group == g.group && s.reach == Reach::Ask));
+        last.retain(|t, _| now.get(t).is_some_and(|s| s.reach != Reach::Never));
+        turns.retain(|t, _| now.contains_key(t));
+        *seats = now;
+        // Chi è entrato in un gruppo con qualcuno dentro: glielo si chiede subito, una volta sola.
+        let waits = |t: &str, s: &Seat| s.agent && s.reach == Reach::Ask && !s.group.is_empty() && !s.peers.is_empty() && !blocked(&s.me) && !grants.contains_key(t);
+        seats.iter().filter(|(t, s)| waits(t, s) && greeted.insert((*t).clone())).map(|(t, s)| (t.clone(), s.me.agent_epoch.load(Ordering::Relaxed))).collect()
     }
-    b.seats = now;
-    let Board { seats, grants, last } = &mut *b;
-    grants.retain(|t, g| seats.get(t).is_some_and(|s| s.group == g.0 && s.reach == Reach::Ask));
-    last.retain(|t, _| seats.get(t).is_some_and(|s| s.reach != Reach::Never));
 }
 
 /// Se quella scheda ha un agente che usa il gruppo, e l'ultima cosa che ha fatto.
-pub fn active(s: &Shared) -> Option<(Grant, Option<String>)> {
+pub fn active(s: &Shared) -> Option<Access> {
     let t = s.token()?;
     let b = lock(board());
-    let last = b.last.get(&t);
-    let seen = last.map(|l| format!("{} · {}", l.1, crate::agents::ago(l.0.elapsed())));
+    let used = b.last.get(&t);
+    let last = used.map(|l| format!("{} · {}", l.1, ago(l.0.elapsed())));
     match b.grants.get(&t) {
-        Some((_, Grant::No, _)) => Some((Grant::No, seen)),
-        Some((_, Grant::Yes, scopes)) if scopes.iter().any(Scope::live) => Some((Grant::Yes, seen)),
-        Some(_) => None,
-        None => last.map(|_| (Grant::Yes, seen)),
+        Some(c) if c.grant == Grant::Yes && !c.live() => None,
+        Some(c) => Some(Access { grant: c.grant, last, left: c.left() }),
+        None => used.map(|_| Access { grant: Grant::Yes, last, left: None }),
     }
 }
 
@@ -144,10 +175,26 @@ pub fn revoke(s: &Shared) {
     forget(&mut lock(board()), s);
 }
 
+/// Da chiamare prima di pubblicare le schede col nuovo nome. Non è un cambio di gruppo.
+pub fn rename_group(old: &str, new: &str) {
+    if old.is_empty() || old == new { return; }
+    if new.is_empty() { return revoke_group(old); }
+    let mut b = lock(board());
+    let Board { seats, grants, .. } = &mut *b;
+    for (token, seat) in seats.iter_mut().filter(|(_, s)| s.group == old) {
+        seat.group = new.into();
+        if let Some(c) = grants.get_mut(token) {
+            c.group = new.into();
+        }
+        // Le domande col vecchio nome non sono più attuali.
+        seat.me.agent_epoch.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// Anche le domande ancora aperte perdono validità. Nome vuoto: shell comune globale.
 pub fn revoke_group(group: &str) {
     let mut b = lock(board());
-    let Board { seats, grants, last } = &mut *b;
+    let Board { seats, grants, last, .. } = &mut *b;
     for (token, seat) in seats.iter().filter(|(_, s)| group.is_empty() || s.group == group) {
         seat.me.agent_epoch.fetch_add(1, Ordering::Relaxed);
         grants.remove(token);
@@ -270,7 +317,7 @@ fn look<'a>(b: &'a Board, token: &str) -> Result<&'a Seat, String> {
 }
 
 /// La scheda e ciò che può fare; chiede a chi usa l'app se non lo si è ancora deciso.
-async fn admit(q: &Request, policy: &Policy) -> Result<(Seat, u64), String> {
+async fn admit(q: &Request, policy: &Policy) -> Result<(Seat, Permit), String> {
     let token = q.token.as_str();
     let write = matches!(q.op.as_str(), "run" | "send");
     if write && policy.proposals_only { return Err("Only proposals allowed".into()); }
@@ -280,52 +327,107 @@ async fn admit(q: &Request, policy: &Policy) -> Result<(Seat, u64), String> {
         let s = look(&b, token)?;
         (s.clone(), s.me.agent_epoch.load(Ordering::Relaxed))
     };
-    let allowed = |p: &&Peer| !policy.exclude.contains(&p.name);
-    let mut visible = s.clone();
-    visible.peers = s.peers.iter().filter(allowed).take(policy.sessions).cloned().collect();
     match s.reach {
         Reach::Never => return Err(NO.into()),
-        Reach::Full => return Ok((visible, epoch)),
         Reach::Read if write => return Err("Agents have read-only access to this group: you can list the connections and read their screens, not run commands or type.".into()),
-        Reach::Read => return Ok((visible, epoch)),
+        Reach::Full | Reach::Read => return Ok((visible(s, policy), Permit { epoch, until: None })),
         Reach::Ask => {}
     }
-    // Una domanda per scheda, anche se l'agente ne fa dieci insieme.
-    static TURN: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
-    let _turn = TURN.get_or_init(Default::default).lock().await;
-    // Il consenso vale per le destinazioni mostrate, non per una scheda omonima.
-    let unchanged = |b: &Board| -> Result<(), String> {
-        let now = current(b, token, epoch)?;
-        if now.peers.len() != s.peers.len() || !now.peers.iter().zip(&s.peers).all(|(p, q)| p.name == q.name && Arc::ptr_eq(&p.shared, &q.shared)) {
-            return Err(GONE.into());
-        }
-        Ok(())
+    let Some(permit) = consent(token, epoch, &visible(s, policy), &q.who, policy).await? else {
+        return Err(NO.into());
     };
-    let requested: Vec<_> = visible.peers.iter().filter(|p| q.op=="list" || q.on.iter().any(|n| n=="*" || n==&p.name)).collect();
+    // Mentre si rispondeva può essere arrivato o uscito qualcuno.
+    let now = current(&lock(board()), token, epoch)?.clone();
+    Ok((visible(now, policy), permit))
+}
+
+/// La scheda con le sole connessioni che la politica lascia vedere.
+fn visible(mut s: Seat, policy: &Policy) -> Seat {
+    s.peers.retain(|p| !policy.exclude.contains(&p.name));
+    s.peers.truncate(policy.sessions);
+    s
+}
+
+/// Entrato nel gruppo, prima ancora che provi a usarlo.
+async fn greet(token: &str, epoch: u64) {
+    let Ok(policy) = Policy::load() else { return };
+    greet_with(token, epoch, &policy).await;
+}
+
+async fn greet_with(token: &str, epoch: u64, policy: &Policy) {
+    if policy.consent_seconds == Some(0) { return; }
+    let Ok(s) = current(&lock(board()), token, epoch).cloned() else { return };
+    let s = visible(s, policy);
+    if s.agent && s.reach == Reach::Ask && !s.peers.is_empty() {
+        let _ = consent(token, epoch, &s, "", policy).await;
+    }
+}
+
+/// La scadenza della singola richiesta: un rinnovo non prolunga una conferma già aperta.
+#[derive(Clone, Copy)]
+struct Permit {
+    epoch: u64,
+    until: Option<Instant>,
+}
+
+impl Permit {
+    fn live(self) -> bool {
+        self.until.is_none_or(|end| Instant::now() < end)
+    }
+
+    fn check(self, token: &str) -> Result<(), String> {
+        current(&lock(board()), token, self.epoch)?;
+        self.live().then_some(()).ok_or_else(|| GONE.into())
+    }
+
+    /// Lasciando cadere la domanda si chiude anche il canale di risposta della finestra.
+    async fn prompt<T>(self, token: &str, ask: impl Future<Output = T>) -> Result<T, String> {
+        tokio::pin!(ask);
+        loop {
+            self.check(token)?;
+            tokio::select! {
+                answer = &mut ask => {
+                    self.check(token)?;
+                    return Ok(answer);
+                }
+                _ = tokio::time::sleep(Duration::from_millis(150)) => {}
+            }
+        }
+    }
+}
+
+/// Il sì o il no per tutto il gruppo: già dato, o chiesto adesso. Vale per ogni azione e ogni connessione,
+/// finché la scheda resta lì o per i minuti scelti; la domanda lo dice.
+async fn consent(token: &str, epoch: u64, s: &Seat, who: &str, policy: &Policy) -> Result<Option<Permit>, String> {
+    let turn = lock(board()).turns.entry(token.into()).or_default().clone();
+    let _turn = turn.lock().await;
     {
         let b = lock(board());
-        unchanged(&b)?;
-        if let Some((_, grant, scope)) = b.grants.get(token) {
-            if *grant == Grant::No { return Err(NO.into()); }
-            if scope.iter().any(|g| g.allows(&q.op, &requested, policy.consent_seconds)) { return Ok((visible, epoch)); }
+        current(&b, token, epoch)?;
+        match b.grants.get(token) {
+            Some(c) if c.grant == Grant::No => return Ok(None),
+            Some(c) if c.valid(policy) => return Ok(Some(Permit { epoch, until: c.until })),
+            _ => {}
         }
     }
-    let names = requested.iter().map(|p| preview(&p.name)).collect::<Vec<_>>().join(", ");
-    let text = tf!("Gruppo {} · {}\n{}", preview(&s.group), q.op, names);
-    let answer = s.me.choose(tr("Un agente vuole usare il gruppo"), text, policy.durations(), tr("Consenti")).await;
-    let yes = answer.is_some();
+    let who: String = preview(who.trim()).chars().take(40).collect();
+    let title = if who.is_empty() { tf!("Dare all'agente il gruppo «{}»?", preview(&s.group)) } else { tf!("Dare a {} il gruppo «{}»?", who, preview(&s.group)) };
+    let names = s.peers.iter().map(|p| preview(&p.name)).collect::<Vec<_>>().join(", ");
+    let can = if policy.proposals_only { tr("Potrà leggere gli schermi e proporre comandi.") } else { tr("Potrà leggere gli schermi ed eseguire comandi, senza chiederlo ogni volta.") };
+    let text = format!("{names}\n\n{can} {}", tr("Vale anche per le connessioni che aggiungi al gruppo dopo."));
+    let ask = s.me.choose(title, text, policy.durations(), tr("Consenti"));
+    let answer = Permit { epoch, until: None }.prompt(token, ask).await?;
     let mut b = lock(board());
-    unchanged(&b)?;
-    if let Some(choice) = answer {
-        let (_, _, scopes) = b.grants.entry(token.into()).or_insert_with(|| (s.group.clone(), Grant::Yes, vec![]));
-        scopes.retain(|g| g.valid(policy.consent_seconds));
-        scopes.push(Scope::new(&q.op, &requested, &choice, policy.consent_seconds));
-    } else {
-        b.grants.insert(token.into(), (s.group.clone(), Grant::No, vec![]));
-    }
+    current(&b, token, epoch)?;
+    let c = Consent::new(&s.group, answer.as_deref(), policy);
+    // «Solo questa volta» non si riusa, ma copre la richiesta che ha fatto la domanda.
+    let once = policy.consent_seconds == Some(0) && answer.as_deref() == Some("0");
+    let permit = (once || c.valid(policy)).then_some(Permit { epoch, until: if once { None } else { c.until } });
+    b.grants.insert(token.into(), c);
+    b.greeted.insert(token.into());
     drop(b);
     s.me.notify();
-    if yes { Ok((visible, epoch)) } else { Err(NO.into()) }
+    Ok(permit)
 }
 
 fn current<'a>(b: &'a Board, token: &str, epoch: u64) -> Result<&'a Seat, String> {
@@ -343,7 +445,8 @@ fn still(token: &str, epoch: u64, peer: &Peer, write: bool) -> bool {
         s.peers.iter().any(|p| p.name == peer.name && Arc::ptr_eq(&p.shared, &peer.shared))
             && match s.reach {
                 Reach::Full => true,
-                Reach::Ask => b.grants.get(token).is_some_and(|g| g.1 == Grant::Yes),
+                // Anche se è scaduto: ciò che è partito col permesso arriva in fondo.
+                Reach::Ask => b.grants.get(token).is_some_and(|g| g.grant == Grant::Yes && (!write || !g.proposals_only)),
                 Reach::Read => !write,
                 Reach::Never => false,
             }
@@ -398,11 +501,13 @@ fn state(s: &Status) -> &'static str {
     }
 }
 
-async fn perform(q: &Request, s: &Seat, epoch: u64, policy: &Policy) -> Result<Value, String> {
+async fn perform(q: &Request, s: &Seat, permit: Permit, policy: &Policy) -> Result<Value, String> {
+    let epoch = permit.epoch;
+    permit.check(&q.token)?;
     match q.op.as_str() {
         "list" => {
             let list: Vec<Value> = s.peers.iter().map(|p| json!({ "name": p.name, "type": p.kind, "console": console(p), "state": state(&p.shared.status()) })).collect();
-            let access = if s.reach == Reach::Read || policy.proposals_only { "read-only" } else if s.reach == Reach::Ask { "ask per action" } else { "read and run" };
+            let access = if s.reach == Reach::Read || policy.proposals_only { "read-only" } else if s.reach == Reach::Ask { "read and run, granted by the user" } else { "read and run" };
             Ok(json!({ "group": s.group, "access": access, "connections": list }))
         }
         "read" => {
@@ -431,7 +536,7 @@ async fn perform(q: &Request, s: &Seat, epoch: u64, policy: &Policy) -> Result<V
             if b.is_empty() {
                 return Err("Nothing to send: give text, a key, or both.".into());
             }
-            sure(s, &q.text, &b, &to).await?;
+            permit.prompt(&q.token, sure(s, &q.text, &b, &to)).await??;
             noted(&q.token, epoch, "send", &to)?;
             let mut sent = vec![];
             for (i, p) in slots.into_iter().zip(to) {
@@ -448,7 +553,7 @@ async fn perform(q: &Request, s: &Seat, epoch: u64, policy: &Policy) -> Result<V
                     let screen = p.screen.lock();
                     !screen.mode().contains(TermMode::ALT_SCREEN) && capture::is_prompt(capture::last_lines(&*screen, 1).trim())
                 };
-                if !still(&q.token, epoch, &p, true) {
+                if !still(&q.token, epoch, &p, true) || !permit.live() {
                     out[i]["status"] = json!("access ended");
                     continue;
                 }
@@ -472,8 +577,8 @@ async fn perform(q: &Request, s: &Seat, epoch: u64, policy: &Policy) -> Result<V
             }
             Ok(Value::Array(out))
         }
-        "run" => run(q, s, epoch).await,
-        "propose" => propose(q, s, epoch).await,
+        "run" => run(q, s, permit).await,
+        "propose" => permit.prompt(&q.token, propose(q, s, epoch)).await?,
         _ => Err("Unknown request.".into()),
     }
 }
@@ -515,17 +620,19 @@ fn preview(text: &str) -> String {
     text.chars().flat_map(char::escape_debug).collect()
 }
 
-/// Un comando che spegne o cancella lo si conferma ogni volta, anche a chi ha già il permesso.
+/// Un comando che spegne o cancella lo si conferma ogni volta, anche a chi ha già il permesso; a meno che
+/// chi usa l'app non abbia scelto di no.
 async fn sure(s: &Seat, command: &str, bytes: &[u8], to: &[Peer]) -> Result<(), String> {
-    if !capture::risky(command) {
+    if !CAREFUL.load(Ordering::Relaxed) || !capture::risky(command) {
         return Ok(());
     }
     let names = to.iter().map(|p| preview(&p.name)).collect::<Vec<_>>().join(", ");
-    let mut shown = preview(std::str::from_utf8(bytes).map_err(|_| "Invalid terminal input")?);
-    if bytes.ends_with(b"\r") {
+    let enter = bytes.strip_suffix(b"\r");
+    let mut shown = preview(std::str::from_utf8(enter.unwrap_or(bytes)).map_err(|_| "Invalid terminal input")?);
+    if enter.is_some() {
         shown.push_str("  ⏎ Enter");
     }
-    let yes = s.me.confirm_command(tr("L'agente chiede conferma"), tf!("Vuole eseguire su {}:\n\n{}", names, shown), tr("Esegui")).await;
+    let yes = s.me.confirm_risky(tr("L'agente chiede conferma"), tf!("Vuole eseguire su {}:\n\n{}", names, shown), tr("Esegui")).await;
     yes.then_some(()).ok_or_else(|| "The user refused this command. Do not retry it in another form; ask the user.".into())
 }
 
@@ -540,20 +647,21 @@ fn noted(token: &str, epoch: u64, what: &str, to: &[Peer]) -> Result<(), String>
     Ok(())
 }
 
-async fn run(q: &Request, s: &Seat, epoch: u64) -> Result<Value, String> {
+async fn run(q: &Request, s: &Seat, permit: Permit) -> Result<Value, String> {
+    let epoch = permit.epoch;
     let Targets { to, slots, mut out } = targets(s, &q.on)?;
     let command = q.text.trim_end();
     if command.trim().is_empty() || command.chars().any(char::is_control) {
         return Err("The command must be one non-empty line. Join several with && or ;, or run them one at a time.".into());
     }
-    sure(s, command, format!("{command}\r").as_bytes(), &to).await?;
+    permit.prompt(&q.token, sure(s, command, format!("{command}\r").as_bytes(), &to)).await??;
     noted(&q.token, epoch, "run", &to)?;
     let limit = Duration::from_secs(if q.timeout == 0 { 45 } else { q.timeout.min(600) });
     let mut set = tokio::task::JoinSet::new();
     for (i, p) in slots.into_iter().zip(to) {
         let (token, command, who) = (q.token.clone(), command.to_string(), signature(&q.who));
         set.spawn(async move {
-            let (state, text, end) = one(&p, &command, &who, limit, || still(&token, epoch, &p, true)).await;
+            let (state, text, end) = one(&p, &command, &who, limit, permit, &token).await;
             let evidence = match state {
                 "done" => Some(match capture::judge(&command, &text) {
                     Outcome::Hit => "output",
@@ -586,7 +694,7 @@ enum Termination {
 }
 
 /// Un comando in una sessione, sotto gli occhi di chi usa l'app: si scrive nella sua console.
-async fn one(p: &Peer, command: &str, who: &str, limit: Duration, allowed: impl Fn() -> bool) -> (&'static str, String, Option<Termination>) {
+async fn one(p: &Peer, command: &str, who: &str, limit: Duration, permit: Permit, token: &str) -> (&'static str, String, Option<Termination>) {
     if p.shared.status() != Status::Open {
         return ("not connected", String::new(), None);
     }
@@ -596,7 +704,7 @@ async fn one(p: &Peer, command: &str, who: &str, limit: Duration, allowed: impl 
     let Some(_claim) = p.shared.claim() else {
         return ("busy: another command is running", String::new(), None);
     };
-    if !allowed() {
+    if !still(token, permit.epoch, p, true) || !permit.live() {
         return ("access ended", String::new(), None);
     }
     p.shared.sign(&p.screen, who);
@@ -606,7 +714,7 @@ async fn one(p: &Peer, command: &str, who: &str, limit: Duration, allowed: impl 
     loop {
         tokio::time::sleep(Duration::from_millis(60)).await;
         p.shared.hosted();
-        if !allowed() {
+        if !still(token, permit.epoch, p, true) {
             break ("access ended", String::new(), None);
         }
         let Some((step, text, end)) = p.shared.with_capture(|c| {
@@ -1108,6 +1216,11 @@ fn quote(s: &str) -> String {
     format!("'{inner}'")
 }
 
+/// Se una scheda con quel comando è di un agente.
+pub fn is_agent(command: &str) -> bool {
+    command.strip_prefix(SCHEME).is_some_and(|p| KNOWN.iter().any(|k| k.0 == p))
+}
+
 /// Gli agenti che DuckTerm riconosce: programma, nome, icona.
 pub const KNOWN: &[(&str, &str, &str)] = &[
     ("claude", "Claude Code", "claude"),
@@ -1161,98 +1274,270 @@ mod tests {
         assert_eq!(preview("a\r"), "a\\r");
     }
 
-    #[tokio::test]
-    async fn group_consent_is_reusable_until_revoked_or_blocked() {
+    fn peer(name: &str) -> Peer {
         let (screen, shared) = crate::term::new(&Default::default(), 0, crate::schemes::pick("", true));
-        let (_, me) = crate::term::new(&Default::default(), 0, crate::schemes::pick("", true));
+        Peer { name: name.into(), kind: "local", screen, shared }
+    }
+
+    fn seat_of(token: &str, group: &str, peers: Vec<Peer>) -> Seat {
+        let me = peer("me").shared;
+        me.set_token(token.into());
+        Seat { me, group: group.into(), reach: Reach::Ask, agent: true, peers }
+    }
+
+    /// Aspetta la domanda e risponde.
+    async fn reply(me: &Shared, choice: Option<&str>) -> crate::term::Ask {
+        loop {
+            if let Some(mut a) = me.next_ask() {
+                let tx = std::mem::replace(&mut a.reply, tokio::sync::oneshot::channel().0);
+                tx.send(choice.map(|c| vec![c.into()])).unwrap();
+                return a;
+            }
+            tokio::task::yield_now().await;
+        }
+    }
+
+    async fn soon<T>(f: impl Future<Output = T>) -> T {
+        tokio::time::timeout(Duration::from_secs(3), f).await.expect("nessuna risposta")
+    }
+
+    #[tokio::test]
+    async fn one_yes_covers_the_group_until_taken_back() {
         let token = "consent-test".to_owned();
-        me.set_token(token.clone());
-        let peer = Peer { name: "host".into(), kind: "local", screen, shared };
-        let seat = Seat { me: me.clone(), group: "consent-test".into(), reach: Reach::Ask, peers: vec![peer.clone()] };
+        let host = peer("host");
+        let seat = seat_of(&token, "consent-test", vec![host.clone()]);
+        let me = seat.me.clone();
         lock(board()).seats.insert(token.clone(), seat);
-        let q = Request { token: token.clone(), op: "read".into(), on: vec!["host".into()], ..Default::default() };
+        let ask = |op: &str, on: &str| Request { token: token.clone(), op: op.into(), on: vec![on.into()], ..Default::default() };
         let policy = Policy::default();
         for action in ["revoke", "close", "block"] {
-            let answer = async {
-                loop {
-                    if let Some(a) = me.next_ask() {
-                        assert_eq!(a.choices.first().unwrap().0, "0");
-                        assert!(a.choices.iter().any(|(key, _)| key == "group"));
-                        a.reply.send(Some(vec!["group".into()])).unwrap();
-                        break;
-                    }
-                    tokio::task::yield_now().await;
-                }
-            };
-            let (result, _) = tokio::time::timeout(Duration::from_secs(2), async { tokio::join!(admit(&q, &policy), answer) }).await.unwrap();
-            let (_, epoch) = result.unwrap();
-            assert!(tokio::time::timeout(Duration::from_millis(100), admit(&q, &policy)).await.unwrap().is_ok());
-            if action == "close" {
-                revoke_group("consent-test");
-            } else if action == "block" {
-                block(&me, true);
-                assert!(admit(&q, &policy).await.is_err());
-                block(&me, false);
-            } else {
-                revoke(&me);
+            let q = ask("read", "host");
+            let (result, asked) = soon(async { tokio::join!(admit(&q, &policy), reply(&me, Some("group"))) }).await;
+            assert_eq!(asked.choices[0].0, "group");
+            assert!(asked.choices.iter().any(|c| c.0 == "900"));
+            let (_, permit) = result.unwrap();
+            let epoch = permit.epoch;
+            // Un'altra azione, e una connessione arrivata dopo o ricollegata: niente domande.
+            lock(board()).seats.get_mut(&token).unwrap().peers.push(peer("late"));
+            for (op, on) in [("run", "host"), ("send", "late"), ("list", "*")] {
+                assert!(soon(admit(&ask(op, on), &policy)).await.is_ok());
             }
-            assert!(!still(&token, epoch, &peer, false));
+            assert!(me.next_ask().is_none());
+            assert!(still(&token, epoch, &host, true) && !still(&token, epoch, &peer("host"), true));
+            match action {
+                "close" => revoke_group("consent-test"),
+                "block" => {
+                    block(&me, true);
+                    assert!(admit(&q, &policy).await.is_err());
+                    block(&me, false);
+                }
+                _ => revoke(&me),
+            }
+            assert!(!still(&token, epoch, &host, false));
             assert!(active(&me).is_none());
         }
-        let stale = async {
-            loop {
+        // Un no vale finché non glielo si toglie.
+        let q = ask("run", "host");
+        let (result, _) = soon(async { tokio::join!(admit(&q, &policy), reply(&me, None)) }).await;
+        assert!(result.is_err());
+        assert!(soon(admit(&q, &policy)).await.is_err() && me.next_ask().is_none());
+        revoke(&me);
+        // Tolto dal gruppo a domanda aperta: la domanda si ritira, e un sì in ritardo non conta.
+        let pulled = async {
+            let a = loop {
                 if let Some(a) = me.next_ask() {
-                    revoke_group("consent-test");
-                    a.reply.send(Some(vec!["group".into()])).unwrap();
+                    break a;
+                }
+                tokio::task::yield_now().await;
+            };
+            revoke_group("consent-test");
+            while !a.reply.is_closed() {
+                tokio::task::yield_now().await;
+            }
+        };
+        let (result, ()) = soon(async { tokio::join!(admit(&q, &policy), pulled) }).await;
+        assert!(result.is_err() && active(&me).is_none());
+        lock(board()).seats.remove(&token);
+    }
+
+    #[tokio::test]
+    async fn read_and_propose_consent_does_not_authorize_execution() {
+        let token = "scope-test";
+        let seat = seat_of(token, token, vec![peer("host")]);
+        let me = seat.me.clone();
+        lock(board()).seats.insert(token.into(), seat);
+        let mut q = Request { token: token.into(), op: "read".into(), ..Default::default() };
+        let limited = Policy { proposals_only: true, ..Default::default() };
+        let (result, _) = soon(async { tokio::join!(admit(&q, &limited), reply(&me, Some("group"))) }).await;
+        let (s, permit) = result.unwrap();
+        assert!(!still(token, permit.epoch, &s.peers[0], true));
+        q.op = "run".into();
+        let policy = Policy::default();
+        let (result, _) = soon(async { tokio::join!(admit(&q, &policy), reply(&me, None)) }).await;
+        assert!(result.is_err());
+        revoke(&me);
+        lock(board()).seats.remove(token);
+    }
+
+    #[tokio::test]
+    async fn revoking_access_withdraws_an_open_proposal() {
+        let token = "withdraw-test";
+        let mut seat = seat_of(token, token, vec![peer("host")]);
+        seat.reach = Reach::Read;
+        lock(board()).seats.insert(token.into(), seat.clone());
+        let q = Request { token: token.into(), op: "propose".into(), text: "echo a".into(), on: vec!["host".into()], ..Default::default() };
+        let policy = Policy::default();
+        let (_, permit) = admit(&q, &policy).await.unwrap();
+        let pull = async {
+            loop {
+                if let Some(mut a) = seat.me.next_ask() {
+                    revoke(&seat.me);
+                    a.reply.closed().await;
                     break;
                 }
                 tokio::task::yield_now().await;
             }
         };
-        let (result, _) = tokio::time::timeout(Duration::from_secs(2), async { tokio::join!(admit(&q, &policy), stale) }).await.unwrap();
+        let (result, ()) = soon(async { tokio::join!(perform(&q, &seat, permit, &policy), pull) }).await;
         assert!(result.is_err());
-        assert!(active(&me).is_none());
-        lock(board()).seats.remove(&token);
+        lock(board()).seats.remove(token);
+    }
+
+    #[tokio::test]
+    async fn one_shot_waits_for_a_request_and_cannot_be_reused() {
+        let token = "one-shot";
+        let seat = seat_of(token, token, vec![peer("host")]);
+        let me = seat.me.clone();
+        lock(board()).seats.insert(token.into(), seat);
+        let policy = Policy { consent_seconds: Some(0), ..Default::default() };
+        soon(greet_with(token, me.agent_epoch.load(Ordering::Relaxed), &policy)).await;
+        assert!(me.next_ask().is_none());
+        let q = Request { token: token.into(), op: "list".into(), ..Default::default() };
+        for _ in 0..2 {
+            let (result, _) = soon(async { tokio::join!(admit(&q, &policy), reply(&me, Some("0"))) }).await;
+            let (s, permit) = result.unwrap();
+            assert!(perform(&q, &s, permit, &policy).await.is_ok());
+            assert!(active(&me).is_none());
+        }
+        revoke(&me);
+        lock(board()).seats.remove(token);
+    }
+
+    #[tokio::test]
+    async fn rename_keeps_consent_and_does_not_greet_again() {
+        let token = "rename-test";
+        let seat = seat_of(token, token, vec![peer("host")]);
+        let me = seat.me.clone();
+        lock(board()).seats.insert(token.into(), seat);
+        let q = Request { token: token.into(), op: "list".into(), ..Default::default() };
+        let policy = Policy::default();
+        let (result, _) = soon(async { tokio::join!(admit(&q, &policy), reply(&me, Some("300"))) }).await;
+        let (mut s, before) = result.unwrap();
+        s.group = "renamed-test".into();
+        rename_group(token, &s.group);
+        let (renamed, after) = soon(admit(&q, &policy)).await.unwrap();
+        assert!(renamed.continues(&s));
+        assert_eq!(before.until, after.until);
+        let mut b = lock(board());
+        assert_eq!(b.grants[token].group, s.group);
+        assert!(b.greeted.remove(token));
+        b.grants.remove(token);
+        b.seats.remove(token);
+    }
+
+    #[tokio::test]
+    async fn expiry_withdraws_pending_confirmation_before_dispatch() {
+        let token = "expiry-test";
+        let seat = seat_of(token, token, vec![peer("host")]);
+        let me = seat.me.clone();
+        lock(board()).seats.insert(token.into(), seat);
+        let policy = Policy { consent_seconds: Some(1), ..Default::default() };
+        let mut q = Request { token: token.into(), op: "run".into(), text: "uptime".into(), on: vec!["host".into()], ..Default::default() };
+        let (result, _) = soon(async { tokio::join!(admit(&q, &policy), reply(&me, Some("1"))) }).await;
+        let (s, permit) = result.unwrap();
+        let prompt = me.confirm_command("test", String::new(), "ok");
+        assert!(soon(permit.prompt(token, prompt)).await.is_err());
+        assert!(me.next_ask().is_none_or(|a| a.reply.is_closed()));
+        for op in ["run", "send"] {
+            q.op = op.into();
+            assert!(perform(&q, &s, permit, &policy).await.is_err());
+        }
+        assert!(!lock(board()).last.contains_key(token));
+        revoke(&me);
+        lock(board()).seats.remove(token);
     }
 
     #[test]
-    fn scope_is_bound_to_session_action_and_time() {
-        let peer = |name: &str| {
-            let (screen, shared) = crate::term::new(&Default::default(), 0, crate::schemes::pick("", true));
-            Peer { name: name.into(), kind: "local", screen, shared }
-        };
-        let a = peer("a");
-        let b = peer("b");
-        for choice in ["60", "group"] {
-            let mut scope = Scope::new("read", &[&a, &b], choice, None);
-            assert!(scope.allows("read", &[&a], None));
-            assert!(!scope.allows("run", &[&a], None));
-            assert!(!scope.allows("read", &[&a, &peer("c")], None));
-            assert!(!scope.allows("read", &[&peer("a")], None));
-            assert!(!scope.allows("read", &[&a], Some(0)));
-            assert_eq!(scope.until.is_none(), choice == "group");
-            scope.until = Some(Instant::now());
-            assert!(!scope.allows("read", &[&a], None));
-        }
-        assert!(!Scope::new("run", &[&a], "0", None).allows("run", &[&a], None));
-        let seat = Seat { me: b.shared.clone(), group: "g".into(), reach: Reach::Ask, peers: vec![a.clone()] };
-        let mut next = seat.clone();
-        next.peers.push(peer("c"));
-        assert!(seat.continues(&next));
-        next.peers.remove(0);
-        assert!(!seat.continues(&next));
-        next.peers.push(peer("a"));
-        assert!(!seat.continues(&next));
+    fn an_agent_is_asked_once_when_it_joins() {
+        let mut b = Board::default();
+        let mut s = seat_of("join", "", vec![]);
+        let mut step = |s: &Seat| b.settle(vec![s.clone()]).len();
+        assert_eq!(step(&s), 0);
+        s.group = "lab".into();
+        assert_eq!(step(&s), 0, "ancora nessuno nel gruppo");
+        s.peers.push(peer("a"));
+        assert_eq!(step(&s), 1);
+        // Una connessione in più, tolta o ricollegata non fa ripartire la domanda.
+        s.peers = vec![peer("a"), peer("b")];
+        assert_eq!(step(&s), 0);
+        s.group = "prod".into();
+        assert_eq!(step(&s), 1, "un altro gruppo è un'altra domanda");
+        s.group.clear();
+        assert_eq!(step(&s), 0);
+        s.group = "prod".into();
+        assert_eq!(step(&s), 1, "tolto e rimesso");
+        // Una shell qualsiasi non è un agente finché non chiede qualcosa.
+        assert_eq!(step(&Seat { agent: false, ..seat_of("shell", "prod", vec![peer("a")]) }), 0);
+        assert!(is_agent("agent:claude") && !is_agent("agent:boh") && !is_agent("claude"));
+    }
+
+    #[test]
+    fn leaving_the_group_ends_the_grant() {
+        let mut b = Board::default();
+        let mut s = seat_of("leave", "lab", vec![peer("a")]);
+        b.settle(vec![s.clone()]);
+        b.grants.insert("leave".into(), Consent::new("lab", Some("group"), &Policy::default()));
+        s.peers.clear();
+        b.settle(vec![s.clone()]);
+        assert!(b.grants.contains_key("leave"), "resta anche se le connessioni si chiudono");
+        let before = s.me.agent_epoch.load(Ordering::Relaxed);
+        s.group.clear();
+        b.settle(vec![s.clone()]);
+        assert!(b.grants.is_empty() && s.me.agent_epoch.load(Ordering::Relaxed) > before);
     }
 
     #[test]
     fn consent_policy_caps_the_selector_and_reuse() {
+        let first = |p: &Policy| p.durations().into_iter().map(|x| x.0).collect::<Vec<_>>();
+        assert_eq!(first(&Policy::default()), ["group", "300", "900", "1800", "3600"]);
         let policy: Policy = serde_json::from_str(r#"{"consent_seconds":75}"#).unwrap();
-        assert_eq!(policy.durations().into_iter().map(|x| x.0).collect::<Vec<_>>(), ["0", "60", "75"]);
-        assert!(!Scope::new("list", &[], "group", Some(75)).valid(Some(75)));
+        assert_eq!(first(&policy), ["75"]);
+        // Con un limite, neppure una risposta fuori elenco vale per sempre.
+        assert!(!Consent::new("g", Some("group"), &policy).valid(&policy));
+        assert!(Consent::new("g", Some("3600"), &policy).left().unwrap() <= Duration::from_secs(75));
         let once: Policy = serde_json::from_str(r#"{"consent_seconds":0}"#).unwrap();
-        assert_eq!(once.durations().len(), 1);
+        assert_eq!(first(&once), ["0"]);
+        assert!(!Consent::new("g", Some("0"), &once).valid(&once));
         assert!(serde_json::from_str::<Policy>(r#"{"consent_seconds":null}"#).is_err());
+        // Cambiato il limite, il permesso di prima non basta più.
+        let free = Policy::default();
+        let c = Consent::new("g", Some("group"), &free);
+        assert!(c.valid(&free) && !c.valid(&policy) && c.left().is_none());
+        assert!(!Consent::new("g", None, &free).valid(&free));
+    }
+
+    #[tokio::test]
+    async fn risky_commands_are_confirmed_unless_turned_off() {
+        let seat = seat_of("risky", "g", vec![peer("a")]);
+        let me = seat.me.clone();
+        let run = |c: &'static str| sure(&seat, c, c.as_bytes(), &seat.peers);
+        careful(true);
+        assert!(soon(run("uptime")).await.is_ok() && me.next_ask().is_none());
+        let (no, asked) = soon(async { tokio::join!(run("rm -rf /tmp/x"), reply(&me, None)) }).await;
+        assert!(no.is_err() && asked.danger && asked.mute == Some(false));
+        careful(false);
+        assert!(soon(run("rm -rf /tmp/x")).await.is_ok() && me.next_ask().is_none());
+        careful(true);
     }
 
     #[test]
@@ -1278,7 +1563,7 @@ mod tests {
         let token = "proposal-test".to_owned();
         me.set_token(token.clone());
         let peer = Peer { name: "host".into(), kind: "local", screen, shared: shared.clone() };
-        lock(board()).seats.insert(token.clone(), Seat { me: me.clone(), group: "g".into(), reach: Reach::Read, peers: vec![peer] });
+        lock(board()).seats.insert(token.clone(), Seat { me: me.clone(), group: "g".into(), reach: Reach::Read, agent: false, peers: vec![peer] });
         let q = Request { token: token.clone(), op: "propose".into(), text: "echo a".into(), on: vec!["host".into()], ..Default::default() };
         let review = async {
             loop {

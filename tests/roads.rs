@@ -331,7 +331,7 @@ fn an_agent_uses_its_group_and_nothing_else() {
     let at: String = t[t.find("<127.").unwrap() + 1..].split('>').next().unwrap().split_whitespace().collect();
     let place = |group: &str, reach| {
         let peers = vec![Peer { name: "far".into(), kind: "SSH", shared: far.shared.clone(), screen: far.screen.clone() }];
-        agents::publish(vec![Seat { me: me.shared.clone(), group: group.into(), reach, peers: if group.is_empty() { vec![] } else { peers } }]);
+        agents::publish(vec![Seat { me: me.shared.clone(), group: group.into(), reach, agent: false, peers: if group.is_empty() { vec![] } else { peers } }]);
     };
     let on = json!({ "on": ["far"], "command": "echo $((6*7)); cd /tmp" });
     let mut c = Client::new(&at);
@@ -390,7 +390,7 @@ fn an_agent_uses_its_group_and_nothing_else() {
         Peer { name: "busy".into(), kind: "local", shared: busy.shared.clone(), screen: busy.screen.clone() },
         Peer { name: "far".into(), kind: "SSH", shared: far.shared.clone(), screen: far.screen.clone() },
     ];
-    agents::publish(vec![Seat { me: me.shared.clone(), group: "web".into(), reach: Reach::Full, peers }]);
+    agents::publish(vec![Seat { me: me.shared.clone(), group: "web".into(), reach: Reach::Full, agent: false, peers }]);
     let (ok, t) = c.call("send_keys", json!({ "on": ["busy", "far"], "text": "echo pronto", "enter": true }));
     assert!(ok && t.contains("busy [busy") && t.contains("far [sent]") && t.contains("pronto"), "{t}");
     let folder = duckterm::store::dir().join("agents");
@@ -409,7 +409,7 @@ fn an_agent_uses_its_group_and_nothing_else() {
     std::fs::write(&policy, r#"{"exclude":["far"],"proposals_only":true}"#).unwrap();
     assert!(!c.call("read_screen",json!({"on":["far"]})).0);
     assert!(!c.call("run_command",json!({"on":["busy"],"command":"pwd"})).0);
-    std::fs::remove_file(policy).unwrap();
+    std::fs::remove_file(&policy).unwrap();
     assert!(ok && t.contains("busy [busy") && t.contains("assente [not found]") && t.contains("far [done]"), "{t}");
     assert!(t.find("busy [") < t.find("assente [") && t.find("assente [") < t.find("far ["));
     drop(claim);
@@ -431,7 +431,7 @@ fn an_agent_uses_its_group_and_nothing_else() {
                 agents::block(&me.shared, true);
                 agents::block(&me.shared, false);
             } else {
-                agents::publish(vec![Seat { me: me.shared.clone(), group: "web".into(), reach: Reach::Ask, peers: vec![] }]);
+                place("", Reach::Ask);
             }
             let _ = question.reply.send(Some(vec![]));
             let (ok, text) = request.join().unwrap();
@@ -463,8 +463,12 @@ fn an_agent_uses_its_group_and_nothing_else() {
     assert_eq!((ok, n), (false, 1));
     assert_eq!(asked(&mut c, on.clone(), Some(vec![])).2, 0, "un no resta un no");
     agents::revoke(&me.shared);
-    let (ok, _, n) = asked(&mut c, on.clone(), Some(vec!["0".into()]));
-    assert_eq!((ok, n), (true, 1));
+    // Solo la policy per singola azione offre la scelta «0».
+    std::fs::write(&policy, r#"{"consent_seconds":0}"#).unwrap();
+    let (ok, result, n) = asked(&mut c, on.clone(), Some(vec!["0".into()]));
+    assert_eq!((ok, n), (true, 1), "{result}");
+    assert_eq!(asked(&mut c, on.clone(), Some(vec!["0".into()])).2, 1);
+    std::fs::remove_file(&policy).unwrap();
     // A differenza della singola azione, il consenso di gruppo resta valido.
     let (ok, _, n) = asked(&mut c, on.clone(), Some(vec!["group".into()]));
     assert_eq!((ok, n), (true, 1));

@@ -45,6 +45,8 @@ enum PromptKind {
     Normal,
     Easy,
     Command,
+    /// Un comando rischioso: si può scegliere di non chiederlo più.
+    Risky,
     Choice(Vec<(String, String)>),
 }
 
@@ -60,6 +62,8 @@ pub struct Ask {
     /// Etichetta e se il testo si può mostrare mentre si scrive.
     pub fields: Vec<(String, bool)>,
     pub ok: &'static str,
+    /// Se si può non chiederlo più, e se lo si è scelto.
+    pub mute: Option<bool>,
     /// Perché lo si chiede di nuovo: la risposta di prima non andava bene.
     pub wrong: Option<&'static str>,
     pub reply: oneshot::Sender<Option<Vec<String>>>,
@@ -421,8 +425,8 @@ impl Shared {
         self.pose(title.into(), text.into(), fields, ok, danger, PromptKind::Normal).await
     }
 
-    pub(crate) async fn choose(&self, title: &str, text: String, choices: Vec<(String, String)>, ok: &'static str) -> Option<String> {
-        self.pose(title.into(), text, vec![], ok, false, PromptKind::Choice(choices)).await?.into_iter().next()
+    pub(crate) async fn choose(&self, title: String, text: String, choices: Vec<(String, String)>, ok: &'static str) -> Option<String> {
+        self.pose(title, text, vec![], ok, false, PromptKind::Choice(choices)).await?.into_iter().next()
     }
 
     /// Una domanda senza rischi: basta Invio.
@@ -434,13 +438,18 @@ impl Shared {
         self.pose(title.into(), text, vec![], ok, true, PromptKind::Command).await.is_some()
     }
 
+    pub(crate) async fn confirm_risky(&self, title: &str, text: String, ok: &'static str) -> bool {
+        self.pose(title.into(), text, vec![], ok, true, PromptKind::Risky).await.is_some()
+    }
+
     async fn pose(&self, title: String, text: String, fields: Vec<(String, bool)>, ok: &'static str, danger: bool, kind: PromptKind) -> Option<Vec<String>> {
         let easy = matches!(kind, PromptKind::Easy);
-        let literal = matches!(kind, PromptKind::Command | PromptKind::Choice(_));
+        let literal = matches!(kind, PromptKind::Command | PromptKind::Risky);
+        let mute = matches!(kind, PromptKind::Risky).then_some(false);
         let choices = if let PromptKind::Choice(items) = kind { items } else { vec![] };
         let (reply, answer) = oneshot::channel();
         let wrong = lock(&self.wrong).take();
-        lock(&self.asks).push_back(Ask { choices, title, text, literal, danger, easy, fields, ok, wrong, reply });
+        lock(&self.asks).push_back(Ask { choices, title, text, literal, danger, easy, fields, ok, mute, wrong, reply });
         self.notify();
         struct Out<'a>(&'a AtomicUsize);
         impl Drop for Out<'_> {

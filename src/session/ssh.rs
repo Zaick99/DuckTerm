@@ -271,10 +271,10 @@ async fn agent_socket() -> std::io::Result<tokio::net::windows::named_pipe::Name
 fn explain(e: russh::Error, p: &Profile) -> String {
     match e {
         russh::Error::NoCommonAlgo { kind: russh::AlgorithmKind::Kex, .. } if p.pq_only => {
-            tr("Il server non offre uno scambio di chiavi post-quantum e questa connessione lo pretende").into()
+            tr("Il server non offre un key exchange post-quantum e questa connessione lo pretende").into()
         }
         russh::Error::NoCommonAlgo { kind, theirs, .. } if !p.legacy => {
-            tf!("Nessun algoritmo in comune ({}); il server offre {}. Per un apparato vecchio attiva «Algoritmi obsoleti»", format!("{:?}", kind), theirs.join(", "))
+            tf!("Nessun algoritmo in comune ({}); il server offre {}. Per un apparato vecchio attiva «Legacy algorithms»", format!("{:?}", kind), theirs.join(", "))
         }
         russh::Error::UnknownKey => tr("Chiave dell'host non accettata").into(),
         russh::Error::IO(e) => format!("SSH: {}", super::fault(&e)),

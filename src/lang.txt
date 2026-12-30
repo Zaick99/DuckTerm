@@ -110,20 +110,6 @@ Préférences non enregistrées
 Einstellungen nicht gespeichert
 Preferências não salvas
 
-Salto SSH
-SSH jump
-Salto SSH
-Rebond SSH
-SSH-Sprung
-Salto SSH
-
-I salti SSH si richiamano a vicenda
-The SSH jumps call each other in a circle
-Los saltos SSH se llaman entre sí en círculo
-Les rebonds SSH s'appellent en boucle
-Die SSH-Sprünge rufen sich gegenseitig auf
-Os saltos SSH chamam uns aos outros em círculo
-
 «{}» non è una connessione salvata né un indirizzo valido
 “{}” is neither a saved connection nor a valid address
 «{}» no es una conexión guardada ni una dirección válida
@@ -341,20 +327,6 @@ DuckTerm {} est disponible. {}
 DuckTerm {} ist da. {}
 Há o DuckTerm {}. {}
 
-Scambio classico
-Classic exchange
-Intercambio clásico
-Échange classique
-Klassischer Austausch
-Troca clássica
-
-Il server non offre uno scambio post-quantum: il traffico registrato oggi potrebbe essere letto in futuro.
-The server does not offer a post-quantum exchange: traffic recorded today could be read in the future.
-El servidor no ofrece un intercambio poscuántico: el tráfico grabado hoy podría leerse en el futuro.
-Le serveur ne propose pas d'échange post-quantique : le trafic enregistré aujourd'hui pourrait être lu à l'avenir.
-Der Server bietet keinen Post-Quanten-Austausch: Heute aufgezeichneter Verkehr könnte künftig gelesen werden.
-O servidor não oferece uma troca pós-quântica: o tráfego gravado hoje poderia ser lido no futuro.
-
 Connessioni salvate
 Saved connections
 Conexiones guardadas
@@ -438,13 +410,6 @@ clásico
 classique
 klassisch
 clássica
-
-\nScambio {}: {}\nCifrario: {}
-\nExchange, {}: {}\nCipher: {}
-\nIntercambio {}: {}\nCifrado: {}
-\nÉchange {} : {}\nChiffrement : {}
-\nAustausch, {}: {}\nChiffre: {}
-\nTroca {}: {}\nCifra: {}
 
 Cerca nello storico
 Find in the scrollback
@@ -1398,33 +1363,12 @@ demandé à la connexion
 wird beim Verbinden abgefragt
 pedido ao conectar
 
-Autenticazione
-Authentication
-Autenticación
-Authentification
-Anmeldung
-Autenticação
-
 chiesta alla connessione
 asked when connecting
 se pide al conectar
 demandé à la connexion
 wird beim Verbinden abgefragt
 pedida ao conectar
-
-Chiave privata: percorso del file, o il testo della chiave
-Private key: path of the file, or the text of the key
-Clave privada: ruta del archivo o el texto de la clave
-Clé privée : chemin du fichier, ou le texte de la clé
-Privater Schlüssel: Dateipfad oder Text des Schlüssels
-Chave privada: caminho do arquivo ou o texto da chave
-
-Passphrase della chiave
-Passphrase of the key
-Frase de paso de la clave
-Phrase secrète de la clé
-Passphrase des Schlüssels
-Frase secreta da chave
 
 chiesta se serve
 asked if needed
@@ -1524,96 +1468,12 @@ choisir
 wählen
 escolher
 
-Velocità
-Speed
-Velocidad
-Vitesse
-Geschwindigkeit
-Velocidade
-
-Bit di dati
-Data bits
-Bits de datos
-Bits de données
-Datenbits
-Bits de dados
-
-Pari
-Even
-Par
-Paire
-Gerade
-Par
-
-Dispari
-Odd
-Impar
-Impaire
-Ungerade
-Ímpar
-
-Nessuna
-None
-Ninguna
-Aucune
-Keine
-Nenhuma
-
-Parità
-Parity
-Paridad
-Parité
-Parität
-Paridade
-
-Bit di stop
-Stop bits
-Bits de parada
-Bits d'arrêt
-Stoppbits
-Bits de parada
-
-Flusso
-Flow
-Flujo
-Flux
-Fluss
-Fluxo
-
-Passa da (connessione salvata o utente@host:porta)
-Go through (saved connection or user@host:port)
-Pasar por (conexión guardada o usuario@host:puerto)
-Passer par (connexion enregistrée ou utilisateur@hôte:port)
-Über (gespeicherte Verbindung oder Benutzer@Host:Port)
-Passar por (conexão salva ou usuário@host:porta)
-
-Pretendi lo scambio di chiavi post-quantum
-Require the post-quantum key exchange
-Exigir el intercambio de claves poscuántico
-Exiger l'échange de clés post-quantique
-Post-Quanten-Schlüsselaustausch verlangen
-Exigir a troca de chaves pós-quântica
-
 Senza, DuckTerm lo propone comunque per primo ma accetta anche quelli classici.
 Without it, DuckTerm still offers it first but accepts the classic ones too.
 Sin esto, DuckTerm lo propone igualmente primero pero acepta también los clásicos.
 Sinon, DuckTerm le propose quand même en premier mais accepte aussi les classiques.
 Sonst bietet DuckTerm ihn trotzdem zuerst an, akzeptiert aber auch klassische.
 Sem isso, o DuckTerm ainda a propõe primeiro, mas aceita também as clássicas.
-
-Algoritmi obsoleti, per apparati vecchi
-Obsolete algorithms, for old devices
-Algoritmos obsoletos, para equipos antiguos
-Algorithmes obsolètes, pour les vieux équipements
-Veraltete Algorithmen, für alte Geräte
-Algoritmos obsoletos, para equipamentos antigos
-
-Aggiunge SHA-1, CBC e 3DES. Solo su reti di cui ti fidi.
-Adds SHA-1, CBC and 3DES. Only on networks you trust.
-Añade SHA-1, CBC y 3DES. Solo en redes de confianza.
-Ajoute SHA-1, CBC et 3DES. Seulement sur des réseaux de confiance.
-Fügt SHA-1, CBC und 3DES hinzu. Nur in Netzen, denen du vertraust.
-Adiciona SHA-1, CBC e 3DES. Só em redes em que você confia.
 
 Backspace invia Ctrl+H
 Backspace sends Ctrl+H
@@ -1628,13 +1488,6 @@ Local
 Local
 Lokal
 Local
-
-Remoto
-Remote
-Remoto
-Distant
-Entfernt
-Remoto
 
 Togli
 Remove
@@ -2063,20 +1916,6 @@ Série
 Seriell
 Serial
 
-Chiave privata
-Private key
-Clave privada
-Clé privée
-Privater Schlüssel
-Chave privada
-
-Agente SSH
-SSH agent
-Agente SSH
-Agent SSH
-SSH-Agent
-Agente SSH
-
 Scegli la porta seriale
 Choose the serial port
 Elige el puerto serie
@@ -2202,20 +2041,6 @@ Sustituir y continuar
 Remplacer et continuer
 Ersetzen und fortfahren
 Substituir e continuar
-
-Il server non offre uno scambio di chiavi post-quantum e questa connessione lo pretende
-The server does not offer a post-quantum key exchange and this connection requires it
-El servidor no ofrece un intercambio de claves poscuántico y esta conexión lo exige
-Le serveur ne propose pas d'échange de clés post-quantique et cette connexion l'exige
-Der Server bietet keinen Post-Quanten-Schlüsselaustausch, diese Verbindung verlangt ihn aber
-O servidor não oferece uma troca de chaves pós-quântica e esta conexão a exige
-
-Nessun algoritmo in comune ({}); il server offre {}. Per un apparato vecchio attiva «Algoritmi obsoleti»
-No algorithm in common ({}); the server offers {}. For an old device turn on “Obsolete algorithms”
-Ningún algoritmo en común ({}); el servidor ofrece {}. Para un equipo antiguo activa «Algoritmos obsoletos»
-Aucun algorithme en commun ({}) ; le serveur propose {}. Pour un vieil équipement, activez « Algorithmes obsolètes »
-Kein gemeinsamer Algorithmus ({}); der Server bietet {}. Für ein altes Gerät „Veraltete Algorithmen“ einschalten
-Nenhum algoritmo em comum ({}); o servidor oferece {}. Para um equipamento antigo ative “Algoritmos obsoletos”
 
 Chiave dell'host non accettata
 Host key not accepted
@@ -2511,13 +2336,6 @@ Phrase secrète
 Passphrase
 Frase secreta
 
-Host
-Host
-Host
-Hôte
-Host
-Host
-
 Porta in una scheda sua
 Move to its own tab
 Llevar a su propia pestaña
@@ -2531,13 +2349,6 @@ El idioma, el tema, los colores del terminal y los sonidos.
 La langue, le thème, les couleurs du terminal et les sons.
 Sprache, Design, Terminalfarben und Töne.
 O idioma, o tema, as cores do terminal e os sons.
-
-La shell locale, il prompt e lo storico.
-The local shell, its prompt and the scrollback.
-La shell local, el prompt y el historial.
-Le shell local, l'invite et l'historique.
-Die lokale Shell, der Prompt und der Verlauf.
-A shell local, o prompt e o histórico.
 
 Suggerimenti
 Suggestions
@@ -2574,33 +2385,12 @@ La version utilisée, et la nouvelle quand il y en a une.
 Die aktuelle Version, und die neue, wenn es eine gibt.
 A versão em uso, e a nova quando houver.
 
-Sistema
-System
-Sistema
-Système
-System
-Sistema
-
-La versione, e dove stanno i dati.
-The version, and where the data is.
-La versión, y dónde están los datos.
-La version, et où sont les données.
-Die Version, und wo die Daten liegen.
-A versão, e onde ficam os dados.
-
 Nessuna impostazione con queste parole.
 No setting with these words.
 Ningún ajuste con estas palabras.
 Aucun réglage avec ces mots.
 Keine Einstellung mit diesen Wörtern.
 Nenhuma configuração com estas palavras.
-
-Versione
-Version
-Versión
-Version
-Version
-Versão
 
 Cartella dei dati
 Data folder
@@ -2637,13 +2427,6 @@ Gouttes d'eau
 Wassertropfen
 Gotas d'água
 
-Storico
-Scrollback
-Historial
-Historique
-Verlauf
-Histórico
-
 Trasparenza della finestra
 Window transparency
 Transparencia de la ventana
@@ -2671,13 +2454,6 @@ Las máquinas que se manejan juntas.
 Les machines à commander ensemble.
 Die Rechner, die man zusammen steuert.
 As máquinas para comandar juntas.
-
-Copiare, incollare e cercare nel terminale.
-Copy, paste and find in the terminal.
-Copiar, pegar y buscar en el terminal.
-Copier, coller et chercher dans le terminal.
-Im Terminal kopieren, einfügen und suchen.
-Copiar, colar e buscar no terminal.
 
 Aggiungi solo per ora
 Add just for now
@@ -3028,13 +2804,6 @@ No se encontraron conexiones de OpenSSH, PuTTY o Tabby en este equipo.
 Aucune connexion OpenSSH, PuTTY ou Tabby trouvée sur cet ordinateur.
 Keine Verbindungen von OpenSSH, PuTTY oder Tabby auf diesem Computer gefunden.
 Nenhuma conexão do OpenSSH, PuTTY ou Tabby encontrada neste computador.
-
-Presta l'agente SSH al server
-Lend the SSH agent to the server
-Prestar el agente SSH al servidor
-Prêter l'agent SSH au serveur
-SSH-Agent an den Server weitergeben
-Emprestar o agente SSH ao servidor
 
 Questa macchina non offre SFTP
 This machine does not offer SFTP
@@ -3673,13 +3442,6 @@ Le texte choisi à la souris va aussitôt dans le presse-papiers
 Mit der Maus gewählter Text landet sofort in der Zwischenablage
 O texto escolhido com o mouse vai direto para a área de transferência
 
-Come si aprono
-How they open
-Cómo se abren
-Comment ils s'ouvrent
-Wie sie sich öffnen
-Como abrem
-
 In grigio, mentre scrivi
 In grey, while you type
 En gris, mientras escribes
@@ -4001,13 +3763,6 @@ DuckTerm {} ya está, pero aún no está firmado: se instalará cuando lo esté
 DuckTerm {} est sorti, mais pas encore signé : il s'installera dès qu'il le sera
 DuckTerm {} ist da, aber noch nicht signiert: Installation, sobald es signiert ist
 O DuckTerm {} já saiu, mas ainda não está assinado: instala-se quando estiver
-
-Altre opzioni
-More options
-Más opciones
-Plus d'options
-Weitere Optionen
-Mais opções
 
 1 scelto
 1 selected
@@ -4373,48 +4128,6 @@ Autres variables, une par ligne : NOM=valeur
 Weitere Variablen, eine pro Zeile: NAME=Wert
 Outras variáveis, uma por linha: NOME=valor
 
-Diretta
-Direct
-Directa
-Directe
-Direkt
-Direta
-
-Host di salto
-Jump host
-Host de salto
-Hôte de rebond
-Sprunghost
-Host de salto
-
-Comando proxy
-Proxy command
-Comando proxy
-Commande proxy
-Proxy-Befehl
-Comando de proxy
-
-Proxy SOCKS5
-SOCKS5 proxy
-Proxy SOCKS5
-Proxy SOCKS5
-SOCKS5-Proxy
-Proxy SOCKS5
-
-Proxy HTTP
-HTTP proxy
-Proxy HTTP
-Proxy HTTP
-HTTP-Proxy
-Proxy HTTP
-
-Chiedi la prima volta
-Ask the first time
-Preguntar la primera vez
-Demander la première fois
-Beim ersten Mal fragen
-Perguntar na primeira vez
-
 Solo lettura
 Read only
 Solo lectura
@@ -4428,20 +4141,6 @@ Pueden ejecutar
 Peuvent exécuter
 Dürfen ausführen
 Podem executar
-
-Scegli l'host di salto
-Choose the jump host
-Elige el host de salto
-Choisissez l'hôte de rebond
-Sprunghost wählen
-Escolha o host de salto
-
-Scrivi il comando proxy
-Enter the proxy command
-Escribe el comando proxy
-Saisissez la commande proxy
-Proxy-Befehl eingeben
-Escreva o comando de proxy
 
 Scrivi l'indirizzo e la porta del proxy
 Enter the proxy address and port
@@ -4463,13 +4162,6 @@ hace {} min
 il y a {} min
 vor {} min
 há {} min
-
-Un agente vuole usare il gruppo
-An agent wants to use the group
-Un agente quiere usar el grupo
-Un agent veut utiliser le groupe
-Ein Agent möchte die Gruppe nutzen
-Um agente quer usar o grupo
 
 Consenti
 Allow
@@ -4534,48 +4226,6 @@ Effacer l'écran après la connexion
 Bildschirm nach der Anmeldung leeren
 Limpar a tela após o acesso
 
-Strada
-Route
-Ruta
-Trajet
-Weg
-Rota
-
-Sessione
-Session
-Sesión
-Session
-Sitzung
-Sessão
-
-Login
-Login
-Acceso
-Connexion
-Anmeldung
-Acesso
-
-Algoritmi
-Algorithms
-Algoritmos
-Algorithmes
-Algorithmen
-Algoritmos
-
-Salto
-Jump
-Salto
-Rebond
-Sprung
-Salto
-
-Comando
-Command
-Comando
-Commande
-Befehl
-Comando
-
 Passa da dove passa il gruppo «{}»: {}
 Goes the way of the group “{}”: {}
 Pasa por donde pasa el grupo «{}»: {}
@@ -4590,26 +4240,12 @@ bastion, ou moi@bastion:22
 bastion oder ich@bastion:22
 bastion, ou eu@bastion:22
 
-Comando che porta al server
-Command that reaches the server
-Comando que lleva al servidor
-Commande qui mène au serveur
-Befehl, der zum Server führt
-Comando que leva ao servidor
-
 %h è l'host, %p la porta, %r l'utente. Gira su questo computer, con i tuoi permessi.
 %h is the host, %p the port, %r the user. It runs on this computer, with your permissions.
 %h es el host, %p el puerto, %r el usuario. Se ejecuta en este ordenador, con tus permisos.
 %h est l'hôte, %p le port, %r l'utilisateur. Elle s'exécute sur cet ordinateur, avec vos droits.
 %h ist der Host, %p der Port, %r der Benutzer. Er läuft auf diesem Computer mit deinen Rechten.
 %h é o host, %p a porta, %r o usuário. Roda neste computador, com as suas permissões.
-
-Proxy
-Proxy
-Proxy
-Proxy
-Proxy
-Proxy
 
 facoltativa
 optional
@@ -4618,34 +4254,6 @@ facultatif
 optional
 opcional
 
-Attesa massima perché il server risponda
-Longest wait for the server to answer
-Espera máxima a que responda el servidor
-Attente maximale de la réponse du serveur
-Längste Wartezeit auf den Server
-Espera máxima pela resposta do servidor
-
-Segnale di vita ogni (0 lo spegne)
-Keep-alive every (0 turns it off)
-Señal de vida cada (0 la apaga)
-Signal de vie toutes les (0 le désactive)
-Lebenszeichen alle (0 schaltet es ab)
-Sinal de vida a cada (0 desliga)
-
-Segnali senza risposta prima di chiudere
-Unanswered keep-alives before closing
-Señales sin respuesta antes de cerrar
-Signaux sans réponse avant de fermer
-Unbeantwortete Lebenszeichen bis zum Schließen
-Sinais sem resposta antes de fechar
-
-Salta il messaggio di benvenuto
-Skip the welcome message
-Saltar el mensaje de bienvenida
-Passer le message de bienvenue
-Willkommensmeldung überspringen
-Saltar a mensagem de boas-vindas
-
 Avvisi e messaggio del giorno: si vede solo il prompt
 Banner and message of the day: only the prompt shows
 Avisos y mensaje del día: solo se ve el prompt
@@ -4653,54 +4261,12 @@ Bannière et message du jour : seule l'invite s'affiche
 Banner und Tagesmeldung: Nur der Prompt erscheint
 Avisos e mensagem do dia: só se vê o prompt
 
-Un solo collegamento per più schede
-One connection for several tabs
-Una sola conexión para varias pestañas
-Une seule liaison pour plusieurs onglets
-Eine Verbindung für mehrere Tabs
-Uma só conexão para várias abas
-
-La seconda scheda si apre subito, senza un altro accesso
-The second tab opens at once, without another login
-La segunda pestaña se abre al instante, sin otro acceso
-Le deuxième onglet s'ouvre aussitôt, sans autre connexion
-Der zweite Tab öffnet sofort, ohne neue Anmeldung
-A segunda aba abre logo, sem outro acesso
-
 Riparti dall'ultima cartella
 Start from the last folder
 Empezar en la última carpeta
 Repartir du dernier dossier
 Im letzten Ordner weitermachen
 Recomeçar na última pasta
-
-Finestre X11 su questo computer
-X11 windows on this computer
-Ventanas X11 en este ordenador
-Fenêtres X11 sur cet ordinateur
-X11-Fenster auf diesem Computer
-Janelas X11 neste computador
-
-Serve un server X acceso: XQuartz su macOS, VcXsrv su Windows. Solo dove ti fidi.
-Needs a running X server: XQuartz on macOS, VcXsrv on Windows. Only where you trust the server.
-Hace falta un servidor X encendido: XQuartz en macOS, VcXsrv en Windows. Solo donde te fíes.
-Il faut un serveur X lancé : XQuartz sur macOS, VcXsrv sur Windows. Seulement là où vous avez confiance.
-Braucht einen laufenden X-Server: XQuartz auf macOS, VcXsrv auf Windows. Nur bei vertrauenswürdigen Servern.
-Precisa de um servidor X ligado: XQuartz no macOS, VcXsrv no Windows. Só onde você confia.
-
-Nome del terminale
-Terminal name
-Nombre del terminal
-Nom du terminal
-Name des Terminals
-Nome do terminal
-
-Variabili d'ambiente, una per riga: il server deve accettarle
-Environment variables, one per line: the server must accept them
-Variables de entorno, una por línea: el servidor debe aceptarlas
-Variables d'environnement, une par ligne : le serveur doit les accepter
-Umgebungsvariablen, eine pro Zeile: Der Server muss sie zulassen
-Variáveis de ambiente, uma por linha: o servidor tem de as aceitar
 
 Un’attività potrebbe interrompersi. Riaprire le schede non ripristina i processi.
 A running task may stop. Reopening tabs does not restore processes.
@@ -5024,13 +4590,6 @@ Verificación fallida
 Prüfung fehlgeschlagen
 Verificação falhou
 
-Limite per salto
-Limit per jump host
-Límite por bastión
-Limite par bastion
-Limit pro Sprungserver
-Limite por bastião
-
 Prerequisiti
 Prerequisites
 Requisitos previos
@@ -5339,41 +4898,6 @@ Script de connexion : chaque ligne part au retour de l'invite
 Anmeldeskript: Jede Zeile startet, sobald der Prompt zurück ist
 Script no acesso: cada linha roda quando o prompt volta
 
-Scambio di chiavi
-Key exchange
-Intercambio de claves
-Échange de clés
-Schlüsselaustausch
-Troca de chaves
-
-Cifrari
-Ciphers
-Cifrados
-Chiffrements
-Chiffren
-Cifras
-
-Controllo di integrità
-Integrity check
-Control de integridad
-Contrôle d'intégrité
-Integritätsprüfung
-Controle de integridade
-
-Chiave del server
-Server key
-Clave del servidor
-Clé du serveur
-Serverschlüssel
-Chave do servidor
-
-Compressione
-Compression
-Compresión
-Compression
-Komprimierung
-Compressão
-
 Come sceglie DuckTerm
 DuckTerm's choice
 Como elige DuckTerm
@@ -5430,13 +4954,6 @@ Il existe déjà un groupe « {} ».
 Es gibt schon eine Gruppe „{}“.
 Já existe um grupo «{}».
 
-Tutti i gruppi
-All groups
-Todos los grupos
-Tous les groupes
-Alle Gruppen
-Todos os grupos
-
 {}, aperte {}
 {}, {} open
 {}, {} abiertas
@@ -5478,13 +4995,6 @@ Valen para todas sus conexiones, donde estas no tengan una elección propia. Se 
 Ils valent pour toutes ses connexions, là où elles n'ont pas leur propre choix. Ils s'appliquent à la prochaine ouverture.
 Sie gelten für alle Verbindungen der Gruppe, soweit diese nichts Eigenes festlegen. Wirksam ab dem nächsten Öffnen.
 Valem para todas as suas conexões, onde estas não têm uma escolha própria. Aplicam-se a partir da próxima abertura.
-
-Completa la strada: manca da dove passare
-Complete the route: where to pass through is missing
-Completa la ruta: falta por dónde pasar
-Complétez le trajet : il manque par où passer
-Weg vervollständigen: Es fehlt, worüber er führt
-Complete a rota: falta por onde passar
 
 Non ancora salvate
 Not saved yet
@@ -5906,26 +5416,12 @@ Proxy : {}
 Proxy: {}
 Proxy: {}
 
-Host o utente con caratteri che nel comando proxy non si possono scrivere
-Host or user with characters that cannot go in the proxy command
-Host o usuario con caracteres que no caben en el comando proxy
-Hôte ou utilisateur avec des caractères interdits dans la commande proxy
-Host oder Benutzer mit Zeichen, die im Proxy-Befehl nicht stehen dürfen
-Host ou usuário com caracteres que não podem ir no comando de proxy
-
 iOS non lascia avviare altri programmi
 iOS does not allow starting other programs
 iOS no deja iniciar otros programas
 iOS ne permet pas de lancer d'autres programmes
 iOS erlaubt es nicht, andere Programme zu starten
 O iOS não deixa iniciar outros programas
-
-Comando proxy non avviato: {}
-Proxy command not started: {}
-Comando proxy no iniciado: {}
-Commande proxy non lancée : {}
-Proxy-Befehl nicht gestartet: {}
-Comando de proxy não iniciado: {}
 
 utente o password troppo lunghi
 user or password too long
@@ -6273,8 +5769,8 @@ Nome da pasta
 Permessi
 Permissions
 Permisos
-Droits
-Rechte
+Autorisations
+Berechtigungen
 Permissões
 
 Modificato
@@ -6669,20 +6165,6 @@ Cette fois seulement
 Nur dieses Mal
 Só desta vez
 
-Fino alla chiusura del gruppo o alla revoca
-Until the group closes or you revoke access
-Hasta que cierres el grupo o revoques el acceso
-Jusqu’à la fermeture du groupe ou à la révocation de l’accès
-Bis die Gruppe geschlossen oder der Zugriff widerrufen wird
-Até fechar o grupo ou revogar o acesso
-
-Scegli la durata a ogni richiesta. Il consenso vale solo per l’azione e le sessioni indicate.
-Choose a duration when prompted. Permission applies only to the action and sessions shown.
-Elige la duración en cada solicitud. El permiso solo se aplica a la acción y las sesiones indicadas.
-Choisissez la durée à chaque demande. L’autorisation ne vaut que pour l’action et les sessions indiquées.
-Wähle bei jeder Anfrage die Dauer. Die Erlaubnis gilt nur für die angezeigte Aktion und die angegebenen Sitzungen.
-Escolha a duração a cada solicitação. A permissão vale apenas para a ação e as sessões indicadas.
-
 Revoca i permessi degli agenti
 Revoke agent permissions
 Revocar los permisos de los agentes
@@ -6801,13 +6283,6 @@ Avanzado
 Avancé
 Erweitert
 Avançado
-
-Avvia subito
-Start now
-Iniciar ahora
-Démarrer maintenant
-Jetzt starten
-Iniciar agora
 
 Cartella
 Folder
@@ -6949,13 +6424,6 @@ Nouveau groupe…
 Neue Gruppe…
 Novo grupo…
 
-Prima scegli nome e gruppo, poi si apre
-Choose a name and group first, then it opens
-Primero eliges nombre y grupo, luego se abre
-Choisissez d'abord le nom et le groupe, puis elle s'ouvre
-Erst Name und Gruppe wählen, dann öffnet sie sich
-Primeiro escolha nome e grupo, depois ela abre
-
 Private
 Private
 Privadas
@@ -6977,13 +6445,6 @@ Enregistrer et démarrer
 Speichern und starten
 Salvar e iniciar
 
-Salva e avvia…
-Save and start…
-Guardar e iniciar…
-Enregistrer et démarrer…
-Speichern und starten…
-Salvar e iniciar…
-
 Scegli l'icona
 Choose the icon
 Elige el icono
@@ -6997,13 +6458,6 @@ Escribe un nombre.
 Saisissez un nom.
 Gib einen Namen ein.
 Digite um nome.
-
-Senza nome
-Unnamed
-Sin nombre
-Sans nom
-Ohne Namen
-Sem nome
 
 Server Linux e apparati, su un canale cifrato
 Linux servers and network gear, over an encrypted channel
@@ -7067,3 +6521,780 @@ Una shell en este ordenador
 Un shell sur cet ordinateur
 Eine Shell auf diesem Computer
 Um shell neste computador
+
+Accesso
+Sign-in
+Acceso
+Connexion
+Anmeldung
+Acesso
+
+Aggiunge SHA-1, CBC e 3DES, per apparati vecchi. Solo su reti di cui ti fidi.
+Adds SHA-1, CBC and 3DES, for old devices. Only on networks you trust.
+Añade SHA-1, CBC y 3DES, para equipos antiguos. Solo en redes de confianza.
+Ajoute SHA-1, CBC et 3DES, pour les vieux équipements. Seulement sur des réseaux de confiance.
+Fügt SHA-1, CBC und 3DES für alte Geräte hinzu. Nur in Netzen, denen du vertraust.
+Adiciona SHA-1, CBC e 3DES, para equipamentos antigos. Só em redes de confiança.
+
+Anteprima
+Preview
+Vista previa
+Aperçu
+Vorschau
+Pré-visualização
+
+Apertura
+Opening
+Apertura
+Ouverture
+Öffnen
+Abertura
+
+Aspetto, terminale, tastiera e conferme come appena installato. Connessioni e cassaforte non si toccano
+Appearance, terminal, keyboard and confirmations as when first installed. Connections and vault are not touched
+Aspecto, terminal, teclado y confirmaciones como recién instalado. Las conexiones y la caja fuerte no se tocan
+Apparence, terminal, clavier et confirmations comme à l'installation. Les connexions et le coffre ne changent pas
+Aussehen, Terminal, Tastatur und Rückfragen wie frisch installiert. Verbindungen und Tresor bleiben unberührt
+Aspeto, terminal, teclado e confirmações como acabado de instalar. As conexões e o cofre não mudam
+
+Avvia
+Start
+Iniciar
+Démarrer
+Starten
+Iniciar
+
+Cambia quello che serve e salvala.
+Change what you need and save it.
+Cambia lo que haga falta y guárdala.
+Modifiez ce qu'il faut et enregistrez-la.
+Ändere, was nötig ist, und speichere sie.
+Mude o que for preciso e salve.
+
+Carattere normale
+Normal text size
+Tamaño de letra normal
+Taille de texte normale
+Normale Schriftgröße
+Tamanho de letra normal
+
+Carattere più grande
+Larger text
+Letra más grande
+Texte plus grand
+Größere Schrift
+Letra maior
+
+Carattere più piccolo
+Smaller text
+Letra más pequeña
+Texte plus petit
+Kleinere Schrift
+Letra menor
+
+Chiavi
+Keys
+Claves
+Clés
+Schlüssel
+Chaves
+
+Chiedi una volta
+Ask once
+Preguntar una vez
+Demander une fois
+Einmal fragen
+Perguntar uma vez
+
+Chiudi la scheda o le impostazioni
+Close the tab or Settings
+Cerrar la pestaña o los ajustes
+Fermer l'onglet ou les réglages
+Tab oder Einstellungen schließen
+Fechar a aba ou as configurações
+
+Ci sono modifiche non salvate.
+There are unsaved changes.
+Hay cambios sin guardar.
+Des modifications ne sont pas enregistrées.
+Es gibt ungespeicherte Änderungen.
+Há alterações não salvas.
+
+Codice sorgente
+Source code
+Código fuente
+Code source
+Quellcode
+Código-fonte
+
+Completa Network: manca da dove passare
+Complete Network: the way through is missing
+Completa Network: falta por dónde pasar
+Complétez Network : il manque par où passer
+Network vervollständigen: Es fehlt, worüber verbunden wird
+Complete Network: falta por onde passar
+
+Conferma i comandi rischiosi
+Confirm risky commands
+Confirmar los comandos peligrosos
+Confirmer les commandes risquées
+Riskante Befehle bestätigen
+Confirmar comandos arriscados
+
+Continua a modificare
+Keep editing
+Seguir editando
+Continuer à modifier
+Weiter bearbeiten
+Continuar a editar
+
+Copia della connessione
+Copy of the connection
+Copia de la conexión
+Copie de la connexion
+Kopie der Verbindung
+Cópia da conexão
+
+Cosa chiede conferma, e cosa possono fare gli agenti.
+What asks for confirmation, and what agents can do.
+Qué pide confirmación y qué pueden hacer los agentes.
+Ce qui demande confirmation, et ce que les agents peuvent faire.
+Was nachfragt und was Agenten dürfen.
+O que pede confirmação e o que os agentes podem fazer.
+
+Cosa possono fare, gruppo per gruppo
+What they can do, group by group
+Qué pueden hacer, grupo por grupo
+Ce qu'ils peuvent faire, groupe par groupe
+Was sie dürfen, Gruppe für Gruppe
+O que podem fazer, grupo a grupo
+
+Cosa si ricorda
+What is remembered
+Qué se recuerda
+Ce qui est mémorisé
+Was gemerkt wird
+O que é lembrado
+
+Da dove vengono
+Where they come from
+De dónde vienen
+D'où elles viennent
+Woher sie kommen
+De onde vêm
+
+Dare a {} il gruppo «{}»?
+Give {} the group “{}”?
+¿Dar a {} el grupo «{}»?
+Donner à {} le groupe « {} » ?
+{} Zugriff auf die Gruppe „{}“ geben?
+Dar a {} o grupo “{}”?
+
+Dare all'agente il gruppo «{}»?
+Give the agent the group “{}”?
+¿Dar al agente el grupo «{}»?
+Donner à l'agent le groupe « {} » ?
+Dem Agenten Zugriff auf die Gruppe „{}“ geben?
+Dar ao agente o grupo “{}”?
+
+Dove
+Where
+Dónde
+Où
+Wohin
+Onde
+
+Environment variables, una per riga: il server deve accettarle (AcceptEnv)
+Environment variables, one per line: the server must accept them (AcceptEnv)
+Environment variables, una por línea: el servidor debe aceptarlas (AcceptEnv)
+Environment variables, une par ligne : le serveur doit les accepter (AcceptEnv)
+Environment variables, eine pro Zeile: Der Server muss sie annehmen (AcceptEnv)
+Environment variables, uma por linha: o servidor deve aceitá-las (AcceptEnv)
+
+Finché resta nel gruppo
+While it stays in the group
+Mientras siga en el grupo
+Tant qu'il reste dans le groupe
+Solange er in der Gruppe bleibt
+Enquanto ficar no grupo
+
+Gli agenti leggono ed eseguono senza chiedere, anche i comandi che cancellano o spengono.
+Agents read and run without asking, including commands that delete or shut down.
+Los agentes leen y ejecutan sin preguntar, también los comandos que borran o apagan.
+Les agents lisent et exécutent sans demander, même les commandes qui effacent ou éteignent.
+Agenten lesen und führen ohne Rückfrage aus, auch Befehle, die löschen oder ausschalten.
+Os agentes leem e executam sem perguntar, mesmo os comandos que apagam ou desligam.
+
+Host o utente con caratteri che nel ProxyCommand non si possono scrivere
+Host or user with characters that cannot be written in the ProxyCommand
+Host o usuario con caracteres que no se pueden escribir en el ProxyCommand
+Hôte ou utilisateur avec des caractères impossibles à écrire dans le ProxyCommand
+Host oder Benutzer mit Zeichen, die im ProxyCommand nicht erlaubt sind
+Host ou usuário com caracteres que não se podem escrever no ProxyCommand
+
+I jump host si richiamano a vicenda
+The jump hosts refer to each other
+Los jump hosts se llaman entre sí
+Les jump hosts se renvoient l'un à l'autre
+Die Jump Hosts verweisen aufeinander
+Os jump hosts chamam-se uns aos outros
+
+Il percorso del file, o il testo della chiave incollato qui.
+The path of the file, or the text of the key pasted here.
+La ruta del archivo, o el texto de la clave pegado aquí.
+Le chemin du fichier, ou le texte de la clé collé ici.
+Der Pfad der Datei oder der hier eingefügte Schlüsseltext.
+O caminho do arquivo, ou o texto da chave colado aqui.
+
+Il server non offre un key exchange post-quantum e questa connessione lo pretende
+The server does not offer a post-quantum key exchange and this connection requires it
+El servidor no ofrece un key exchange poscuántico y esta conexión lo exige
+Le serveur n'offre pas de key exchange post-quantique et cette connexion l'exige
+Der Server bietet keinen Post-Quanten-Key-Exchange an, und diese Verbindung verlangt ihn
+O servidor não oferece um key exchange pós-quântico e esta conexão o exige
+
+Il server non offre un key exchange post-quantum: il traffico registrato oggi potrebbe essere letto in futuro.
+The server does not offer a post-quantum key exchange: traffic recorded today could be read in the future.
+El servidor no ofrece un key exchange poscuántico: el tráfico grabado hoy podría leerse en el futuro.
+Le serveur n'offre pas de key exchange post-quantique : le trafic enregistré aujourd'hui pourrait être lu plus tard.
+Der Server bietet keinen Post-Quanten-Key-Exchange an: Heute aufgezeichneter Verkehr könnte später lesbar werden.
+O servidor não oferece um key exchange pós-quântico: o tráfego gravado hoje poderia ser lido no futuro.
+
+Jump host: una connessione salvata, o utente@host:porta
+Jump host: a saved connection, or user@host:port
+Jump host: una conexión guardada, o usuario@host:puerto
+Jump host : une connexion enregistrée, ou utilisateur@hôte:port
+Jump Host: eine gespeicherte Verbindung oder benutzer@host:port
+Jump host: uma conexão salva, ou usuário@host:porta
+
+Key exchange classico
+Classic key exchange
+Key exchange clásico
+Key exchange classique
+Klassischer Key Exchange
+Key exchange clássico
+
+La ritrovi nell'elenco, e si apre con un clic.
+You will find it in the list, and it opens with a click.
+La encontrarás en la lista, y se abre con un clic.
+Vous la retrouvez dans la liste, et elle s'ouvre d'un clic.
+Du findest sie in der Liste und öffnest sie mit einem Klick.
+Fica na lista e abre com um clique.
+
+La shell locale, cosa si riapre e cosa si ricorda.
+The local shell, what reopens and what is remembered.
+La shell local, qué se vuelve a abrir y qué se recuerda.
+Le shell local, ce qui se rouvre et ce qui est mémorisé.
+Die lokale Shell, was wieder geöffnet und was gemerkt wird.
+A shell local, o que se reabre e o que é lembrado.
+
+La versione, i dati e le preferenze.
+The version, the data and the preferences.
+La versión, los datos y las preferencias.
+La version, les données et les préférences.
+Version, Daten und Einstellungen.
+A versão, os dados e as preferências.
+
+Lascia che l'agente lo richieda
+Let the agent ask again
+Dejar que el agente lo pida otra vez
+Laisser l'agent redemander
+Agenten erneut fragen lassen
+Deixar o agente pedir de novo
+
+Lasciala vuota per scriverla ogni volta.
+Leave it empty to type it every time.
+Déjala vacía para escribirla cada vez.
+Laissez-le vide pour le saisir à chaque fois.
+Leer lassen, um es jedes Mal einzugeben.
+Deixe vazia para a escrever de cada vez.
+
+Le chiavi restano nell'SSH agent di questo computer.
+The keys stay in this computer's SSH agent.
+Las claves se quedan en el SSH agent de este equipo.
+Les clés restent dans le SSH agent de cet ordinateur.
+Die Schlüssel bleiben im SSH Agent dieses Computers.
+As chaves ficam no SSH agent deste computador.
+
+Le finestre dei programmi remoti si aprono qui. Serve un server X acceso: XQuartz su macOS, VcXsrv su Windows. Solo dove ti fidi.
+Windows of remote programs open here. It needs a running X server: XQuartz on macOS, VcXsrv on Windows. Only where you trust the server.
+Las ventanas de los programas remotos se abren aquí. Hace falta un servidor X en marcha: XQuartz en macOS, VcXsrv en Windows. Solo donde te fíes.
+Les fenêtres des programmes distants s'ouvrent ici. Il faut un serveur X actif : XQuartz sur macOS, VcXsrv sur Windows. Seulement si vous avez confiance.
+Fenster entfernter Programme öffnen sich hier. Nötig ist ein laufender X-Server: XQuartz auf macOS, VcXsrv auf Windows. Nur wo du vertraust.
+As janelas dos programas remotos abrem aqui. É preciso um servidor X ligado: XQuartz no macOS, VcXsrv no Windows. Só onde você confia.
+
+Le nuove sessioni sono private
+New sessions are private
+Las nuevas sesiones son privadas
+Les nouvelles sessions sont privées
+Neue Sitzungen sind privat
+As novas sessões são privadas
+
+Le scorciatoie, copiare e incollare.
+Shortcuts, copy and paste.
+Los atajos, copiar y pegar.
+Les raccourcis, copier et coller.
+Tastenkürzel, Kopieren und Einfügen.
+Os atalhos, copiar e colar.
+
+Legge anche ciò che bash, zsh e fish ricordano per conto loro
+Also reads what bash, zsh and fish remember on their own
+Lee también lo que bash, zsh y fish recuerdan por su cuenta
+Lit aussi ce que bash, zsh et fish mémorisent de leur côté
+Liest auch, was bash, zsh und fish selbst speichern
+Lê também o que bash, zsh e fish guardam por conta própria
+
+Limite per jump host
+Limit per jump host
+Límite por jump host
+Limite par jump host
+Limit pro Jump Host
+Limite por jump host
+
+Lo chiede una volta, quando l'agente entra nel gruppo: scegli se vale finché ci resta o per qualche minuto.
+It asks once, when the agent joins the group: choose whether it lasts while it stays or for a few minutes.
+Lo pregunta una vez, cuando el agente entra en el grupo: elige si vale mientras siga o por unos minutos.
+Demande une fois, quand l'agent entre dans le groupe : choisissez tant qu'il y reste ou pour quelques minutes.
+Fragt einmal, wenn der Agent in die Gruppe kommt: solange er bleibt oder für einige Minuten.
+Pergunta uma vez, quando o agente entra no grupo: escolha se vale enquanto ficar ou por alguns minutos.
+
+Lo togli quando vuoi, in Impostazioni › Permessi.
+Take it back at any time in Settings › Permissions.
+Quítalo cuando quieras en Ajustes › Permisos.
+Retirez-la à tout moment dans Réglages › Autorisations.
+Jederzeit zurücknehmbar unter Einstellungen › Berechtigungen.
+Retire quando quiser em Configurações › Permissões.
+
+Login, script e tastiera
+Login, scripts and keyboard
+Login, scripts y teclado
+Login, scripts et clavier
+Login, Skripte und Tastatur
+Login, scripts e teclado
+
+Modifica connessione
+Edit connection
+Editar conexión
+Modifier la connexion
+Verbindung bearbeiten
+Editar conexão
+
+Nascondi banner e MOTD
+Hide banner and MOTD
+Ocultar banner y MOTD
+Masquer la bannière et le MOTD
+Banner und MOTD ausblenden
+Ocultar banner e MOTD
+
+Non c'è niente da salvare
+There is nothing to save
+No hay nada que guardar
+Il n'y a rien à enregistrer
+Es gibt nichts zu speichern
+Não há nada para salvar
+
+Non chiedere più per i comandi rischiosi
+Don't ask again for risky commands
+No volver a preguntar por los comandos peligrosos
+Ne plus demander pour les commandes risquées
+Bei riskanten Befehlen nicht mehr fragen
+Não perguntar mais para comandos arriscados
+
+Non chiedere più per i comandi rischiosi degli agenti
+Don't ask again for agents' risky commands
+No volver a preguntar por los comandos peligrosos de los agentes
+Ne plus demander pour les commandes risquées des agents
+Bei riskanten Befehlen von Agenten nicht mehr fragen
+Não perguntar mais para comandos arriscados dos agentes
+
+Non consentire
+Don't allow
+No permitir
+Ne pas autoriser
+Nicht erlauben
+Não permitir
+
+Nuova scheda
+New tab
+Nueva pestaña
+Nouvel onglet
+Neuer Tab
+Nova aba
+
+Ogni quanto mandare un segnale di vita; 0 lo spegne
+How often to send a sign of life; 0 turns it off
+Cada cuánto enviar una señal de vida; 0 la apaga
+À quelle fréquence envoyer un signe de vie ; 0 le désactive
+Wie oft ein Lebenszeichen gesendet wird; 0 schaltet es aus
+De quanto em quanto enviar um sinal de vida; 0 desliga
+
+Ogni volta, anche se l'agente ha già accesso al gruppo
+Every time, even if the agent already has access to the group
+Cada vez, aunque el agente ya tenga acceso al grupo
+À chaque fois, même si l'agent a déjà accès au groupe
+Jedes Mal, auch wenn der Agent schon Zugriff auf die Gruppe hat
+Sempre, mesmo que o agente já tenha acesso ao grupo
+
+Per {} minuti
+For {} minutes
+Durante {} minutos
+Pendant {} minutes
+Für {} Minuten
+Por {} minutos
+
+Per {} secondi
+For {} seconds
+Durante {} segundos
+Pendant {} secondes
+Für {} Sekunden
+Por {} segundos
+
+Potrà leggere gli schermi e proporre comandi.
+It will be able to read the screens and propose commands.
+Podrá leer las pantallas y proponer comandos.
+Il pourra lire les écrans et proposer des commandes.
+Er kann die Bildschirme lesen und Befehle vorschlagen.
+Poderá ler as telas e propor comandos.
+
+Potrà leggere gli schermi ed eseguire comandi, senza chiederlo ogni volta.
+It will be able to read the screens and run commands, without asking each time.
+Podrá leer las pantallas y ejecutar comandos, sin preguntar cada vez.
+Il pourra lire les écrans et exécuter des commandes, sans demander à chaque fois.
+Er kann die Bildschirme lesen und Befehle ausführen, ohne jedes Mal zu fragen.
+Poderá ler as telas e executar comandos, sem perguntar de cada vez.
+
+Prima scegli nome e gruppo
+First choose name and group
+Primero elige nombre y grupo
+Choisissez d'abord le nom et le groupe
+Zuerst Name und Gruppe wählen
+Primeiro escolha nome e grupo
+
+Programma
+Program
+Programa
+Programme
+Programm
+Programa
+
+Prova nell'ordine SSH agent, private key e password, finché una funziona.
+Tries SSH agent, private key and password in this order, until one works.
+Prueba en orden SSH agent, private key y contraseña, hasta que una funcione.
+Essaie dans l'ordre SSH agent, private key et mot de passe, jusqu'à ce que l'un fonctionne.
+Probiert der Reihe nach SSH Agent, Private Key und Passwort, bis eines klappt.
+Tenta por ordem SSH agent, private key e senha, até uma funcionar.
+
+Può richiederlo
+Let it ask
+Puede pedirlo
+Peut redemander
+Darf wieder fragen
+Pode pedir
+
+Quale shell
+Which shell
+Qué shell
+Quel shell
+Welche Shell
+Qual shell
+
+Quanti segnali senza risposta prima di chiudere
+How many signals without an answer before closing
+Cuántas señales sin respuesta antes de cerrar
+Combien de signaux sans réponse avant de fermer
+Wie viele Zeichen ohne Antwort vor dem Schließen
+Quantos sinais sem resposta antes de fechar
+
+Quanto aspettare la risposta del server
+How long to wait for the server to answer
+Cuánto esperar la respuesta del servidor
+Combien de temps attendre la réponse du serveur
+Wie lange auf die Antwort des Servers gewartet wird
+Quanto esperar pela resposta do servidor
+
+Revoca
+Revoke
+Revocar
+Révoquer
+Widerrufen
+Revogar
+
+Ripristina le preferenze
+Reset preferences
+Restablecer las preferencias
+Réinitialiser les préférences
+Einstellungen zurücksetzen
+Repor as preferências
+
+Ripristina…
+Reset…
+Restablecer…
+Réinitialiser…
+Zurücksetzen…
+Repor…
+
+Salva…
+Save…
+Guardar…
+Enregistrer…
+Speichern…
+Salvar…
+
+Scarta
+Discard
+Descartar
+Abandonner
+Verwerfen
+Descartar
+
+Scarta le modifiche
+Discard changes
+Descartar los cambios
+Abandonner les modifications
+Änderungen verwerfen
+Descartar alterações
+
+Scegli il jump host
+Choose the jump host
+Elige el jump host
+Choisissez le jump host
+Jump Host wählen
+Escolha o jump host
+
+Scegli il tipo: si può cambiare anche dopo.
+Choose the type: you can change it later.
+Elige el tipo: se puede cambiar después.
+Choisissez le type : il peut être changé ensuite.
+Wähle den Typ: Er lässt sich später ändern.
+Escolha o tipo: pode mudar depois.
+
+Scheda precedente
+Previous tab
+Pestaña anterior
+Onglet précédent
+Vorheriger Tab
+Aba anterior
+
+Scheda successiva
+Next tab
+Pestaña siguiente
+Onglet suivant
+Nächster Tab
+Próxima aba
+
+Schede e finestra
+Tabs and window
+Pestañas y ventana
+Onglets et fenêtre
+Tabs und Fenster
+Abas e janela
+
+Script
+Scripts
+Scripts
+Scripts
+Skripte
+Scripts
+
+Scrivi dove collegarti
+Type where to connect
+Escribe dónde conectarte
+Écrivez où vous connecter
+Gib ein, wohin verbunden wird
+Escreva onde se conectar
+
+Scrivi il ProxyCommand
+Type the ProxyCommand
+Escribe el ProxyCommand
+Écrivez le ProxyCommand
+ProxyCommand eingeben
+Escreva o ProxyCommand
+
+Sessione aperta
+Open session
+Sesión abierta
+Session ouverte
+Offene Sitzung
+Sessão aberta
+
+Sessioni
+Sessions
+Sesiones
+Sessions
+Sitzungen
+Sessões
+
+Si collega al server senza passare da altri.
+Connects to the server without going through others.
+Se conecta al servidor sin pasar por otros.
+Se connecte au serveur sans passer par d'autres.
+Verbindet sich ohne Umweg mit dem Server.
+Conecta-se ao servidor sem passar por outros.
+
+Sicurezza
+Security
+Seguridad
+Sécurité
+Sicherheit
+Segurança
+
+Solo la stessa macchina, il suo gruppo, o tutto ciò che hai scritto
+Only the same machine, its group, or everything you typed
+Solo la misma máquina, su grupo, o todo lo que has escrito
+Seulement la même machine, son groupe, ou tout ce que vous avez écrit
+Nur dieselbe Maschine, ihre Gruppe oder alles, was du geschrieben hast
+Só a mesma máquina, o seu grupo, ou tudo o que você escreveu
+
+Spento: rm, reboot e simili partono subito su tutte le macchine
+Off: rm, reboot and the like start at once on every machine
+Apagado: rm, reboot y similares arrancan enseguida en todas las máquinas
+Désactivé : rm, reboot et autres partent aussitôt sur toutes les machines
+Aus: rm, reboot und Ähnliches starten sofort auf allen Maschinen
+Desligado: rm, reboot e semelhantes arrancam logo em todas as máquinas
+
+Spento: un agente con accesso al gruppo può cancellare o spegnere senza chiederlo
+Off: an agent with access to the group can delete or shut down without asking
+Apagado: un agente con acceso al grupo puede borrar o apagar sin preguntar
+Désactivé : un agent ayant accès au groupe peut effacer ou éteindre sans demander
+Aus: Ein Agent mit Zugriff auf die Gruppe kann ohne Rückfrage löschen oder ausschalten
+Desligado: um agente com acesso ao grupo pode apagar ou desligar sem perguntar
+
+Stanno nella cassaforte: aprila per cambiarle
+They are in the vault: open it to change them
+Están en la caja fuerte: ábrela para cambiarlas
+Elles sont dans le coffre : ouvrez-le pour les changer
+Sie liegen im Tresor: Öffne ihn, um sie zu ändern
+Estão no cofre: abra-o para as mudar
+
+Su GitHub, con licenza MIT
+On GitHub, under the MIT license
+En GitHub, con licencia MIT
+Sur GitHub, sous licence MIT
+Auf GitHub, unter MIT-Lizenz
+No GitHub, com licença MIT
+
+Tastiera e appunti
+Keyboard and clipboard
+Teclado y portapapeles
+Clavier et presse-papiers
+Tastatur und Ablage
+Teclado e transferência
+
+Testo, cronologia e registrazione restano fuori. La shell può conservare la propria cronologia
+Text, history and recording are left out. The shell may keep its own history
+Quedan fuera el texto, el historial y la grabación. La shell puede guardar su propio historial
+Texte, historique et enregistrement sont exclus. Le shell peut garder son propre historique
+Text, Verlauf und Aufzeichnung bleiben außen vor. Die Shell kann ihren eigenen Verlauf behalten
+Texto, histórico e gravação ficam de fora. A shell pode guardar o seu próprio histórico
+
+Tornano come appena installato. Lingua, shell, blocco della cassaforte e sessioni private restano come sono.
+They go back to how they were when first installed. Language, shell, vault lock and private sessions stay as they are.
+Vuelven a como estaban recién instalado. Idioma, shell, bloqueo de la caja fuerte y sesiones privadas se quedan como están.
+Elles redeviennent comme à l'installation. Langue, shell, verrouillage du coffre et sessions privées ne changent pas.
+Alles wie frisch installiert. Sprache, Shell, Tresorsperre und private Sitzungen bleiben, wie sie sind.
+Voltam a como eram ao instalar. Idioma, shell, bloqueio do cofre e sessões privadas ficam como estão.
+
+Un agente lo chiede una volta sola, quando la sua scheda entra in un gruppo
+An agent asks only once, when its tab joins a group
+Un agente lo pide una sola vez, cuando su pestaña entra en un grupo
+Un agent ne le demande qu'une fois, quand son onglet entre dans un groupe
+Ein Agent fragt nur einmal, wenn sein Tab in eine Gruppe kommt
+Um agente pede só uma vez, quando a sua aba entra num grupo
+
+Un solo collegamento per più schede: la seconda si apre subito, senza un altro accesso
+One connection for several tabs: the second opens at once, without signing in again
+Una sola conexión para varias pestañas: la segunda se abre enseguida, sin otro acceso
+Une seule connexion pour plusieurs onglets : le deuxième s'ouvre aussitôt, sans nouvelle authentification
+Eine Verbindung für mehrere Tabs: Der zweite öffnet sofort, ohne neue Anmeldung
+Uma só conexão para várias abas: a segunda abre logo, sem outro acesso
+
+Vale anche per le connessioni che aggiungi al gruppo dopo.
+It also covers connections you add to the group later.
+Vale también para las conexiones que añadas al grupo después.
+Cela vaut aussi pour les connexions ajoutées au groupe plus tard.
+Das gilt auch für Verbindungen, die du später zur Gruppe hinzufügst.
+Vale também para as conexões que você adicionar ao grupo depois.
+
+Vale dalla prossima apertura.
+Applies from the next time it opens.
+Vale desde la próxima apertura.
+S'applique à la prochaine ouverture.
+Gilt ab dem nächsten Öffnen.
+Vale a partir da próxima abertura.
+
+\nKey exchange {}: {}\nCipher: {}
+\n{} key exchange: {}\nCipher: {}
+\nKey exchange {}: {}\nCipher: {}
+\nKey exchange {} : {}\nCipher : {}
+\nKey Exchange {}: {}\nCipher: {}
+\nKey exchange {}: {}\nCipher: {}
+
+ancora {} min
+{} min left
+quedan {} min
+encore {} min
+noch {} Min.
+faltam {} min
+
+finché resta nel gruppo
+while it stays in the group
+mientras siga en el grupo
+tant qu'il reste dans le groupe
+solange er in der Gruppe bleibt
+enquanto ficar no grupo
+
+rm, reboot, reload, mkfs e simili, prima che partano su tutte le macchine
+rm, reboot, reload, mkfs and the like, before they start on every machine
+rm, reboot, reload, mkfs y similares, antes de que arranquen en todas las máquinas
+rm, reboot, reload, mkfs et autres, avant qu'elles partent sur toutes les machines
+rm, reboot, reload, mkfs und Ähnliches, bevor sie auf allen Maschinen starten
+rm, reboot, reload, mkfs e semelhantes, antes de arrancarem em todas as máquinas
+
+Accesso degli agenti
+Agent access
+Acceso de agentes
+Accès des agents
+Agentenzugriff
+Acesso dos agentes
+
+Comandi rischiosi degli agenti
+Risky agent commands
+Comandos peligrosos de agentes
+Commandes risquées des agents
+Riskante Agentenbefehle
+Comandos arriscados dos agentes
+
+Comandi rischiosi nella shell comune
+Risky commands in the shared shell
+Comandos peligrosos en la shell común
+Commandes risquées dans le shell commun
+Riskante Befehle in der gemeinsamen Shell
+Comandos arriscados na shell comum
+
+Richiesta in attesa: {}
+Pending request: {}
+Solicitud pendiente: {}
+Demande en attente : {}
+Offene Anfrage: {}
+Pedido pendente: {}
+
+ProxyCommand non avviato: {}
+ProxyCommand failed to start: {}
+No se inició ProxyCommand: {}
+Échec du lancement de ProxyCommand : {}
+ProxyCommand nicht gestartet: {}
+ProxyCommand não iniciado: {}
+
+Nessun algoritmo in comune ({}); il server offre {}. Per un apparato vecchio attiva «Legacy algorithms»
+No common algorithm ({}); server offers {}. For older devices enable “Legacy algorithms”
+Sin algoritmo común ({}); el servidor ofrece {}. Para equipos antiguos activa «Legacy algorithms»
+Aucun algorithme commun ({}), le serveur propose {}. Pour les anciens appareils, activez « Legacy algorithms »
+Kein gemeinsamer Algorithmus ({}); der Server bietet {}. Für alte Geräte „Legacy algorithms“ aktivieren
+Nenhum algoritmo em comum ({}); o servidor oferece {}. Para dispositivos antigos ative “Legacy algorithms”
+
+Le modifiche ai permessi degli agenti hanno effetto immediato.
+Agent permission changes take effect immediately.
+Los cambios en los permisos de agentes se aplican de inmediato.
+Les modifications des autorisations des agents prennent effet immédiatement.
+Änderungen an Agentenrechten gelten sofort.
+As alterações nas permissões dos agentes têm efeito imediato.

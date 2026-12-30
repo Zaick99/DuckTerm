@@ -1,48 +1,43 @@
 use super::*;
 use std::sync::Weak;
 
-pub(super) struct Scope {
-    op: String,
-    hosts: Vec<(String, Weak<Shared>)>,
-    // Nessuna scadenza temporale: il gruppo e la scheda devono comunque esistere.
+/// La risposta di chi usa l'app, per tutto un gruppo.
+pub(super) struct Consent {
+    pub(super) group: String,
+    pub(super) grant: Grant,
+    /// Senza, finché la scheda resta nel gruppo.
     pub(super) until: Option<Instant>,
+    pub(super) proposals_only: bool,
     limit: Option<u64>,
 }
-impl Scope {
-    pub(super) fn new(op: &str, hosts: &[&Peer], choice: &str, limit: Option<u64>) -> Self {
+
+impl Consent {
+    /// `choice` è una delle chiavi di `Policy::durations`; nessuna: un no.
+    pub(super) fn new(group: &str, choice: Option<&str>, policy: &Policy) -> Self {
+        let limit = policy.consent_seconds;
         let until = match (choice, limit) {
-            ("group", None) => None,
-            _ => {
-                let seconds = choice.parse::<u64>().unwrap_or(0).min(limit.unwrap_or(3600)).min(3600);
+            (None, _) | (Some("group"), None) => None,
+            (Some(c), _) => {
+                let seconds = c.parse::<u64>().unwrap_or(0).min(limit.unwrap_or(LONGEST)).min(LONGEST);
                 Some(Instant::now() + Duration::from_secs(seconds))
             }
         };
-        Self {
-            op: op.into(),
-            hosts: hosts
-                .iter()
-                .map(|p| (p.name.clone(), Arc::downgrade(&p.shared)))
-                .collect(),
-            until,
-            limit,
-        }
+        Self { group: group.into(), grant: if choice.is_some() { Grant::Yes } else { Grant::No }, until, limit, proposals_only: policy.proposals_only }
     }
     pub(super) fn live(&self) -> bool {
         self.until.is_none_or(|end| Instant::now() < end)
     }
-    pub(super) fn valid(&self, limit: Option<u64>) -> bool {
-        self.limit == limit && self.live()
+    pub(super) fn left(&self) -> Option<Duration> {
+        self.until.map(|end| end.saturating_duration_since(Instant::now()))
     }
-    pub(super) fn allows(&self, op: &str, hosts: &[&Peer], limit: Option<u64>) -> bool {
-        self.op == op
-            && self.valid(limit)
-            && hosts.iter().all(|p| {
-                self.hosts.iter().any(|(name, session)| {
-                    name == &p.name && session.ptr_eq(&Arc::downgrade(&p.shared))
-                })
-            })
+    /// Il sì vale solo per i permessi e il limite mostrati nella domanda.
+    pub(super) fn valid(&self, policy: &Policy) -> bool {
+        self.grant == Grant::Yes && self.limit == policy.consent_seconds && self.proposals_only == policy.proposals_only && self.live()
     }
 }
+
+/// La durata più lunga fra quelle a tempo.
+const LONGEST: u64 = 3600;
 
 /// Local operator settings: agents/policy.json, never supplied in tool arguments.
 #[derive(Deserialize)]
@@ -82,14 +77,16 @@ fn consent_limit<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u64>, 
 
 impl Policy {
     pub(super) fn durations(&self) -> Vec<(String, String)> {
-        let mut items = vec![("0".into(), tr("Solo questa volta").into())];
-        let max = self.consent_seconds.unwrap_or(3600).min(3600);
-        for seconds in [60, 300, 900, 3600].into_iter().filter(|s| *s < max).chain([max]).filter(|s| *s > 0) {
-            let label = if seconds % 60 == 0 { format!("{} min", seconds / 60) } else { format!("{seconds} s") };
-            items.push((seconds.to_string(), label));
+        let mut items: Vec<(String, String)> = vec![];
+        match self.consent_seconds {
+            None => items.push(("group".into(), tr("Finché resta nel gruppo").into())),
+            Some(0) => items.push(("0".into(), tr("Solo questa volta").into())),
+            Some(_) => {}
         }
-        if self.consent_seconds.is_none() {
-            items.push(("group".into(), tr("Fino alla chiusura del gruppo o alla revoca").into()));
+        let max = self.consent_seconds.unwrap_or(LONGEST).min(LONGEST);
+        for seconds in [300, 900, 1800, 3600].into_iter().filter(|s| *s < max).chain([max]).filter(|s| *s > 0) {
+            let label = if seconds % 60 == 0 { tf!("Per {} minuti", seconds / 60) } else { tf!("Per {} secondi", seconds) };
+            items.push((seconds.to_string(), label));
         }
         items
     }
@@ -317,7 +314,8 @@ pub(super) async fn act(q: Request) -> Result<Value, String> {
         return Err("Too many targets".into());
     }
     let start = now();
-    let (s, epoch) = admit(&q, &policy).await?;
+    let (s, permit) = admit(&q, &policy).await?;
+    let epoch = permit.epoch;
     let consent = if s.reach == Reach::Ask {
         "operator"
     } else {
@@ -332,7 +330,7 @@ pub(super) async fn act(q: Request) -> Result<Value, String> {
     );
     static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let id = format!("{start}-{}", SERIAL.fetch_add(1, Ordering::Relaxed));
-    let mut result = perform(&q, &s, epoch, &policy).await?;
+    let mut result = perform(&q, &s, permit, &policy).await?;
     if current(&lock(board()), &q.token, epoch).is_err() {
         return Err("access ended; do not retry an action automatically".into());
     }
@@ -377,18 +375,14 @@ pub(super) async fn act(q: Request) -> Result<Value, String> {
         _ => {}
     }
     if policy.preview && rows.iter().any(|v| v["untrusted_data"] == true) {
-        if !s
-            .me
-            .confirm_command(
-                tr("Anteprima: il filtro può non rilevare tutti i segreti"),
-                preview(&plain(&result)),
-                tr("Consenti"),
-            )
-            .await
-        {
+        let ask = s.me.confirm_command(
+            tr("Anteprima: il filtro può non rilevare tutti i segreti"),
+            preview(&plain(&result)),
+            tr("Consenti"),
+        );
+        if !permit.prompt(&q.token, ask).await? {
             return Err("Output withheld by user; do not repeat the action".into());
         }
-        current(&lock(board()), &q.token, epoch)?;
     }
     Ok(result)
 }

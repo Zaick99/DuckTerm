@@ -434,7 +434,7 @@ impl Group {
                         ui.label(tr("Campione: 1 · poi lotti, ultimo ripetuto"));
                         ui.horizontal_wrapped(|ui| {
                             ui.add(TextEdit::singleline(&mut p.sizes).desired_width(90.));
-                            ui.label(tr("Limite per salto"));
+                            ui.label(tr("Limite per jump host"));
                             ui.add(egui::DragValue::new(&mut p.per_jump).range(1..=999));
                             ui.label("{word} [a-zA-Z0-9_]");
                             ui.add(TextEdit::singleline(&mut p.word).desired_width(85.));

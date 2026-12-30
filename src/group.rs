@@ -479,6 +479,8 @@ pub struct Look<'a> {
     pub size: f32,
     pub tint: bool,
     pub suggest: bool,
+    /// I comandi che cancellano o spengono si confermano.
+    pub careful: bool,
     /// Le console del gruppo sono già tutte in questa finestra.
     pub grid: bool,
 }
@@ -962,7 +964,7 @@ impl Group {
                         }
                     } else if !self.input.trim().is_empty() && !members.is_empty() {
                         let t = std::mem::take(&mut self.input);
-                        if capture::risky(&t) || self.workflow.confirm_selection {
+                        if k.careful && capture::risky(&t) || self.workflow.confirm_selection {
                             out = Some(Ask::Confirm(t, self.targets(members)));
                         } else {
                             self.run(&t, members);
@@ -1641,7 +1643,7 @@ mod tests {
         hist.add("❯ test", "test", "show run");
         let look = Look {
             p: &duck::palette(true), scheme: &crate::schemes::all()[0], hist: &hist,
-            size: 14.0, tint: false, suggest: true, grid: false,
+            size: 14.0, tint: false, suggest: true, careful: true, grid: false,
         };
         let key = |key| Event::Key {
             key, physical_key: None, pressed: true, repeat: false, modifiers: Default::default(),

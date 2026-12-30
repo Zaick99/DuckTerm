@@ -388,7 +388,12 @@ impl Open {
         join(&mut mine.places, self.contents.places, over);
         mine.folded.extend(self.contents.folded);
         join(&mut mine.groups, self.contents.groups, over);
-        join(&mut mine.teams, self.contents.teams, over);
+        // Importing connections must not grant an agent access on this machine.
+        let mut teams = self.contents.teams;
+        for (name, team) in &mut teams {
+            team.agents = mine.teams.get(name).map_or(crate::model::Reach::Never, |local| local.agents);
+        }
+        join(&mut mine.teams, teams, over);
         join(&mut mine.folders, self.contents.folders, over);
         join(&mut mine.keys, self.contents.keys, over);
         n
@@ -638,8 +643,10 @@ mod tests {
         assert_eq!(o.settings.as_ref().unwrap().scrollback, 77);
         assert_eq!(o.into(&mut mine, false), Count { new: 1, replaced: 0, kept: 1 });
         assert_eq!((mine.profiles.len(), mine.profiles[1].host.as_str()), (2, "vecchio"));
-        assert_eq!((mine.teams["casa"].agents, mine.keys.len()), (Reach::Read, 1));
+        assert_eq!((mine.teams["casa"].agents, mine.keys.len()), (Reach::Never, 1));
+        mine.teams.get_mut("casa").unwrap().agents = Reach::Ask;
         assert_eq!(read(&raw, "papera").unwrap().into(&mut mine, true).replaced, 1);
+        assert_eq!(mine.teams["casa"].agents, Reach::Ask);
         assert_eq!((mine.profiles[1].host.as_str(), mine.profiles[1].key.as_str()), ("nuovo", "-----BEGIN segreto"));
     }
 }

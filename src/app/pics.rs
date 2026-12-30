@@ -21,7 +21,7 @@ macro_rules! arts {
 
 arts! {
     Info "info", Look "look", Connections "connections", Groups "groups", Shell "shell", Hints "hints", Edit "edit",
-    Vault "vault", VaultOpen "vault_open", VaultNew "vault_new", Updates "updates", System "system",
+    Vault "vault", VaultOpen "vault_open", VaultNew "vault_new", Updates "updates", Permits "permits",
     Ssh "kind_ssh", Telnet "kind_telnet", Serial "kind_serial", Tcp "kind_tcp", Local "kind_local",
 }
 
@@ -63,7 +63,11 @@ pub fn cap(ui: &Ui, p: &Palette, key: Rect, text: &str, size: f32) {
 fn split(keys: &str) -> Vec<&str> {
     match keys.strip_prefix('⌘') {
         Some(rest) => vec!["⌘", rest],
-        None => keys.split('+').collect(),
+        // «Ctrl++»: l'ultimo è il tasto, non un separatore.
+        None => match keys.strip_suffix("++") {
+            Some(rest) => rest.split('+').chain(["+"]).collect(),
+            None => keys.split('+').collect(),
+        },
     }
 }
 
@@ -110,6 +114,12 @@ pub enum Pic {
     Select,
     RightClick,
     Lines,
+    /// Un comando che cancella, fermato da una domanda.
+    Risk,
+    /// Lo stesso, dato da un agente.
+    RiskAgent,
+    /// Righe che non si ricordano.
+    Private,
 }
 
 pub const SIZE: Vec2 = vec2(64.0, 42.0);
@@ -251,6 +261,23 @@ pub fn pic(ui: &mut Ui, p: &Palette, what: Pic) {
             }
             g.text(r.min + vec2(53.0, 21.0), Align2::CENTER_CENTER, "?", FontId::proportional(16.0), p.accent);
         }
+        Pic::Risk | Pic::RiskAgent => {
+            frame();
+            if matches!(what, Pic::Risk) {
+                mark(8.0, 18.0);
+            } else {
+                g.text(r.min + vec2(11.0, 20.5), Align2::CENTER_CENTER, '\u{f06a9}', duck::glyph(11.0), p.accent);
+            }
+            g.text(r.min + vec2(20.0, 21.0), Align2::LEFT_CENTER, "rm", FontId::monospace(9.5), p.label);
+            g.text(r.min + vec2(50.0, 21.0), Align2::CENTER_CENTER, '\u{ea6c}', duck::glyph(14.0), p.red);
+        }
+        Pic::Private => {
+            frame();
+            for k in 0..3 {
+                bar(8.0, 9.0 + 10.0 * k as f32, [30.0, 20.0, 26.0][k], duck::alpha(p.label_3, 0x60));
+            }
+            g.text(r.min + vec2(50.0, 21.0), Align2::CENTER_CENTER, '\u{f05f9}', duck::glyph(16.0), p.accent);
+        }
     }
 }
 
@@ -262,12 +289,13 @@ mod tests {
     fn a_combination_becomes_its_keys() {
         assert_eq!(split("Ctrl+Maiusc+C"), ["Ctrl", "Maiusc", "C"]);
         assert_eq!(split("⌘F"), ["⌘", "F"]);
+        assert_eq!(split("Ctrl++"), ["Ctrl", "+"]);
         assert_eq!(split("→"), ["→"]);
     }
 
     #[test]
     fn every_art_is_a_picture() {
-        for a in [Art::Info, Art::Look, Art::Connections, Art::Groups, Art::Shell, Art::Hints, Art::Edit, Art::Vault, Art::VaultOpen, Art::VaultNew, Art::Updates, Art::System, Art::Ssh, Art::Telnet, Art::Serial, Art::Tcp, Art::Local] {
+        for a in [Art::Info, Art::Look, Art::Connections, Art::Groups, Art::Shell, Art::Hints, Art::Edit, Art::Vault, Art::VaultOpen, Art::VaultNew, Art::Updates, Art::Permits, Art::Ssh, Art::Telnet, Art::Serial, Art::Tcp, Art::Local] {
             assert!(eframe::icon_data::from_png_bytes(a.png()).is_ok());
         }
     }

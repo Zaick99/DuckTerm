@@ -70,7 +70,9 @@ impl Privacy {
             ui.painter().circle_filled(c, 5.5, p.label);
             return;
         }
-        let half = [(0.0, -6.5), (5.2, -4.8), (5.2, 0.5), (3.4, 4.2), (0.0, 6.8)];
+        // Alto quanto l'ingranaggio accanto. Una punta pesa meno delle spalle: a riquadri pari sembrerebbe
+        // più in alto, così scende di quel poco che rimette il peso sulla stessa riga.
+        let half = [(0.0, -5.4), (4.8, -3.9), (4.8, 1.1), (3.2, 4.1), (0.0, 6.2)];
         let left = half[1..4].iter().rev().map(|(x, y)| (-x, *y));
         let edge = half.iter().copied().chain(left).map(|(x, y)| c + vec2(x, y)).collect();
         let fill = if self == Privacy::On { p.accent } else { egui::Color32::TRANSPARENT };
@@ -165,7 +167,7 @@ enum Dialog {
     ChangePassword { a: String, b: String, focus: bool },
     Paste { tab: u64, text: String },
     Delete(String),
-    Broadcast { tab: u64, command: String, targets: Vec<group::Target> },
+    Broadcast { tab: u64, command: String, targets: Vec<group::Target>, mute: bool },
     Disconnect(String),
     Icon { of: Whose, filter: String, focus: bool },
     NewGroup { tab: u64, name: String, focus: bool },
@@ -280,7 +282,6 @@ pub enum Want {
     Trust(String, bool),
     Open(Profile),
     Save(Profile),
-    SaveOpen(Profile),
     Delete(String),
     OpenGroup(String),
     /// Scegliere l'icona della connessione che si sta scrivendo.
@@ -584,7 +585,7 @@ impl App {
         }
         let chain = match known.map_or_else(|| self.chain(&p), Ok) {
             Ok(c) => c,
-            Err(e) => return self.info(tr("Salto SSH"), e),
+            Err(e) => return self.info("Jump host", e),
         };
         // Una connessione riprende nel suo schermo, con ciò che c'era.
         if let Some(Page::Term(t)) = at.and_then(|i| self.tabs.get_mut(i)).map(|t| &mut t.page)
@@ -687,7 +688,7 @@ impl App {
                 .filter(|m| m.tab != id)
                 .map(|m| Peer { name: m.name, kind: m.s.profile.kind.label(), shared: m.s.shared.clone(), screen: m.s.screen.clone() })
                 .collect();
-            Seat { me: x.s.shared.clone(), group: x.group.clone(), reach: reach(&x.group), peers }
+            Seat { me: x.s.shared.clone(), group: x.group.clone(), reach: reach(&x.group), agent: crate::agents::is_agent(&x.s.profile.command), peers }
         })
         .collect()
     }
@@ -734,7 +735,7 @@ impl App {
     fn chain(&self, p: &Profile) -> Result<Vec<Profile>, String> {
         fn expand(all: &[Profile], jump: &str, depth: usize, out: &mut Vec<Profile>) -> Result<(), String> {
             if depth > 8 {
-                return Err(tr("I salti SSH si richiamano a vicenda").into());
+                return Err(tr("I jump host si richiamano a vicenda").into());
             }
             for j in jump.split(',').map(str::trim).filter(|j| !j.is_empty()) {
                 let hop = all
@@ -971,7 +972,7 @@ impl App {
         let want = {
             let m = Self::members(&self.tabs, &g.name);
             let size = self.set.font_size.min(if grid { 12.0 } else { f32::MAX });
-            let k = group::Look { p, scheme: &scheme, hist: &self.hist, size, tint: self.set.tint, suggest: self.set.suggest && !private, grid };
+            let k = group::Look { p, scheme: &scheme, hist: &self.hist, size, tint: self.set.tint, suggest: self.set.suggest && !private, careful: self.set.warn_risky, grid };
             g.show(ui, &k, id, &m, &names, grab)
         };
         let name = g.name.clone();
@@ -985,7 +986,7 @@ impl App {
         match want {
             Some(group::Ask::Grid) => self.grid(ui.ctx().content_rect().size(), &name),
             Some(group::Ask::Apart) => self.ungrid(id, &name),
-            Some(group::Ask::Confirm(command, targets)) => self.dialog = Some(Dialog::Broadcast { tab: self.tabs[i].id, command, targets }),
+            Some(group::Ask::Confirm(command, targets)) => self.dialog = Some(Dialog::Broadcast { tab: self.tabs[i].id, command, targets, mute: false }),
             Some(group::Ask::Go(tab)) => {
                 if let Some(j) = self.tabs.iter().position(|t| t.id == tab) {
                     self.go(j);
@@ -1087,7 +1088,9 @@ impl App {
             }
         }
         if let Page::Group(g) = &gone.page {
-            crate::agents::revoke_group(&g.name);
+            if !g.name.is_empty() {
+                crate::agents::revoke_group(&g.name);
+            }
             let keep: Vec<bool> = self.closed.iter().map(|p| shell(&p.group)).collect();
             let mut keep = keep.into_iter();
             self.closed.retain(|_| keep.next().unwrap_or(false));
@@ -1218,7 +1221,7 @@ impl App {
         let base = q.title();
         q.name = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base} ({n})") }).find(free).unwrap_or(base);
         self.form.p.name.clone_from(&q.name);
-        let was = self.form.from.replace(q.name.clone());
+        let was = self.form.from.clone();
         (q, was)
     }
 
@@ -1233,9 +1236,13 @@ impl App {
                 crate::model::put(&mut v.data.profiles, p, was.as_deref());
                 if let Err(e) = v.save() {
                     v.data = before;
-                    self.form.from = was.or(self.form.from.take());
                     self.info(tr("Connessione non salvata"), e.to_string());
-                } else if let Some(was) = was {
+                    return;
+                }
+                if self.form.open && self.form.p.name == name && v.data.profiles.contains(&self.form.p) {
+                    self.form.open = false;
+                }
+                if let Some(was) = was {
                     // Le schede già aperte restano sue, anche col nome nuovo.
                     self.probes.remove(&was);
                     let open = self.tabs.iter_mut().filter_map(|t| if let Page::Term(t) = &mut t.page { Some(&mut t.s.profile) } else { None });
@@ -1436,7 +1443,11 @@ impl App {
             }
             Deed::Revoke(tab) => {
                 if let Some(Page::Term(t)) = self.tabs.iter().find(|t| t.id == tab).map(|t| &t.page) {
-                    crate::agents::revoke(&t.s.shared);
+                    if matches!(Self::reach(&self.safe, &t.group), crate::model::Reach::Full | crate::model::Reach::Read) {
+                        crate::agents::block(&t.s.shared, true);
+                    } else {
+                        crate::agents::revoke(&t.s.shared);
+                    }
                 }
             }
             Deed::Keep(q) => self.keep_connection(q),
@@ -1547,7 +1558,9 @@ impl App {
                 ui.close();
             }
         }
-        if crate::agents::active(&t.s.shared).is_some() && duck::item(ui, '\u{ea75}', tr("Togli il permesso all'agente"), "").clicked() {
+        if let Some(a) = crate::agents::active(&t.s.shared)
+            && duck::item(ui, '\u{ea75}', if a.grant == crate::agents::Grant::No { tr("Lascia che l'agente lo richieda") } else { tr("Togli il permesso all'agente") }, "").clicked()
+        {
             out = Some(Deed::Revoke(tab.id));
             ui.close();
         }
@@ -1616,8 +1629,24 @@ impl App {
         screen_locked && !matches!(safe, Safe::Open(_))
     }
 
-    fn privacy_menu(&mut self, ui: &mut Ui, p: &Palette) {
+    /// Da dove vengono i suggerimenti.
+    fn sources(&mut self, ui: &mut Ui, p: &Palette) {
         use history::Scope;
+        let scopes = [Scope::Host, Scope::Group, Scope::Global];
+        let mut at = scopes.iter().position(|x| *x == self.hist.sources.scope).unwrap_or(0);
+        if duck::choose(ui, p, "fonti", &[('\u{eb50}', tr("Solo host")), ('\u{ebd2}', tr("Gruppo")), ('\u{eb01}', tr("Globale"))], &mut at) {
+            self.hist.sources.scope = scopes[at];
+            self.save_sources();
+        }
+    }
+
+    fn shell_source(&mut self, on: bool) {
+        self.hist.sources.local = on;
+        self.hist.read_shells();
+        self.save_sources();
+    }
+
+    fn privacy_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let private = self.tabs.get(self.active).is_some_and(|tab| match &tab.page {
             Page::Term(t) => t.private,
             Page::Group(g) => Self::private_group(&self.tabs, &g.name),
@@ -1671,17 +1700,9 @@ impl App {
                 Frame::new().inner_margin(Margin::symmetric(10, 0)).show(ui, |ui| ui.vertical(|ui| duck::caption(ui, p, privacy_notice())));
                 ui.separator();
                 duck::menu_title(ui, tr("Fonti dei suggerimenti"));
-                let before = self.hist.sources;
-                let scopes = [Scope::Host, Scope::Group, Scope::Global];
-                let mut at = scopes.iter().position(|x| *x == before.scope).unwrap_or(0);
-                duck::choose(ui, p, "fonti", &[('\u{eb50}', tr("Solo host")), ('\u{ebd2}', tr("Gruppo")), ('\u{eb01}', tr("Globale"))], &mut at);
-                self.hist.sources.scope = scopes[at];
+                self.sources(ui, p);
                 if duck::item_switch(ui, p, '\u{ea85}', tr("Cronologia delle shell locali"), self.hist.sources.local).clicked() {
-                    self.hist.sources.local = !self.hist.sources.local;
-                    self.hist.read_shells();
-                }
-                if before != self.hist.sources {
-                    self.save_sources();
+                    self.shell_source(!self.hist.sources.local);
                 }
                 ui.separator();
                 let available = matches!(self.safe, Safe::Open(_) | Safe::Locked);
@@ -1741,8 +1762,8 @@ impl App {
                 && t.s.shared.kex().is_some_and(|k| !k.post_quantum)
                 && ui.available_width() > 420.0
             {
-                duck::chip(ui, tr("Scambio classico"), p.accent)
-                    .on_hover_text(tr("Il server non offre uno scambio post-quantum: il traffico registrato oggi potrebbe essere letto in futuro."));
+                duck::chip(ui, tr("Key exchange classico"), p.accent)
+                    .on_hover_text(tr("Il server non offre un key exchange post-quantum: il traffico registrato oggi potrebbe essere letto in futuro."));
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 self.lights(ui);
@@ -1961,13 +1982,13 @@ impl App {
         }
         if let Some(k) = t.s.shared.kex() {
             let how = if k.post_quantum { tr("post-quantum") } else { tr("classico") };
-            out += &tf!("\nScambio {}: {}\nCifrario: {}", how, k.name, k.cipher);
+            out += &tf!("\nKey exchange {}: {}\nCipher: {}", how, k.name, k.cipher);
         }
         if crate::agents::blocked(&t.s.shared) {
             out += &tf!("\nAgente: {}", tr("bloccato"));
-        } else if let Some((grant, last)) = crate::agents::active(&t.s.shared) {
-            let state = if grant == crate::agents::Grant::No { tr("permesso negato") } else { tr("ha il permesso") };
-            out += &tf!("\nAgente: {}", last.as_deref().unwrap_or(state));
+        } else if let Some(a) = crate::agents::active(&t.s.shared) {
+            let state = if a.grant == crate::agents::Grant::No { tr("permesso negato") } else { tr("ha il permesso") };
+            out += &tf!("\nAgente: {}", a.last.as_deref().unwrap_or(state));
         }
         if let Some(f) = t.s.shared.recording() {
             out += &tf!("\nRegistro: {}", f.display());
@@ -2191,6 +2212,11 @@ impl App {
                 ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.45).show(ui, |ui| {
                     ui.add(egui::Label::new(RichText::new(&a.text).monospace()).wrap().selectable(true));
                 });
+            } else if !a.choices.is_empty() {
+                // I nomi vengono da fuori: si leggono come sono, senza farne impronte.
+                ScrollArea::vertical().max_height((ctx.content_rect().height() - 390.0).clamp(64.0, 180.0)).show(ui, |ui| {
+                    ui.label(&a.text);
+                });
             } else if !a.text.is_empty() {
                 duck::ask_text(ui, &a.text);
             }
@@ -2198,8 +2224,18 @@ impl App {
                 ui.label(RichText::new(why).color(p.red));
             }
             let mut enter = a.easy && ui.input(|i| i.key_pressed(Key::Enter));
-            for (key, label) in &a.choices {
-                ui.radio_value(&mut values[0], key.clone(), label);
+            if !a.choices.is_empty() {
+                Frame::new().fill(p.bg_field_alt).stroke(egui::Stroke::new(1.0_f32, p.separator)).corner_radius(duck::PANEL).inner_margin(4).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.spacing_mut().interact_size.y = duck::HEIGHT + 2.0;
+                    for (key, label) in &a.choices {
+                        duck::choice(ui, &mut values[0], key.clone(), label);
+                    }
+                });
+                duck::caption(ui, p, tr("Lo togli quando vuoi, in Impostazioni › Permessi."));
+            }
+            if let Some(mute) = &mut a.mute {
+                duck::check(ui, p, mute, tr("Non chiedere più per i comandi rischiosi degli agenti"));
             }
             for (i, (label, echo)) in a.fields.iter().enumerate() {
                 duck::caption(ui, p, label);
@@ -2212,21 +2248,25 @@ impl App {
                 enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             }
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            duck::answers(ui, |ui| {
                 let yes = if a.danger { duck::danger(ui, p, a.ok) } else { duck::primary(ui, p, a.ok) };
                 if yes.clicked() || enter {
                     done = Some(true);
                 }
-                if duck::soft(ui, tr("Annulla")).clicked() {
+                if duck::soft(ui, if a.choices.is_empty() { tr("Annulla") } else { tr("Non consentire") }).clicked() {
                     done = Some(false);
                 }
             });
         });
-        if r.should_close() {
+        if r.should_close() && a.choices.is_empty() {
             done.get_or_insert(false);
         }
         if let Some(ok) = done {
             let (a, values, _) = t.ask.take().expect("appena vista");
+            if ok && a.mute == Some(true) {
+                self.set.warn_risky_agents = false;
+                self.save_settings();
+            }
             answer(a.reply, ok.then_some(values));
             self.grab = true;
         }
@@ -2273,7 +2313,7 @@ impl App {
                             ui.add(egui::Label::new(RichText::new(head).monospace()).wrap_mode(egui::TextWrapMode::Extend));
                         });
                     });
-                    ui.horizontal(|ui| {
+                    duck::answers(ui, |ui| {
                         if duck::primary(ui, p, tr("Incolla")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             keep = false;
                             let (tab, text) = (*tab, std::mem::take(text));
@@ -2287,7 +2327,7 @@ impl App {
                 Dialog::Delete(name) => {
                     ui.heading(tf!("Eliminare «{}»?", name));
                     ui.label(tr("La connessione e la sua password spariscono dalla cassaforte."));
-                    ui.horizontal(|ui| {
+                    duck::answers(ui, |ui| {
                         if duck::danger(ui, p, tr("Elimina")).clicked() {
                             keep = false;
                             self.delete_profile(name);
@@ -2301,7 +2341,7 @@ impl App {
                 Dialog::DropGroup(g) => {
                     ui.heading(tf!("Eliminare il gruppo «{}»?", g));
                     ui.label(tr("Le sue connessioni restano salvate, senza gruppo. Spariscono le impostazioni del gruppo."));
-                    ui.horizontal(|ui| {
+                    duck::answers(ui, |ui| {
                         if duck::danger(ui, p, tr("Elimina")).clicked() {
                             keep = false;
                             self.delete_group(g);
@@ -2324,7 +2364,7 @@ impl App {
                     duck::caption(ui, p, tr("Altre variabili, una per riga: NOME=valore"));
                     ui.add_space(-6.0);
                     ui.add(egui::TextEdit::multiline(more).hint_text("OLLAMA_HOST=127.0.0.1:11434").desired_rows(2).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
-                    ui.horizontal(|ui| {
+                    duck::answers(ui, |ui| {
                         if duck::primary(ui, p, tr("Salva")).clicked() {
                             keep = false;
                             let typed = known.iter().map(|(k, v)| (k.to_string(), v.trim().to_string()));
@@ -2347,7 +2387,7 @@ impl App {
                     } else if *live > 1 {
                         ui.label(tr("Quello che sta girando si interrompe."));
                     }
-                    ui.horizontal(|ui| {
+                    duck::answers(ui, |ui| {
                         if duck::danger(ui, p, tr("Chiudi")).clicked() {
                             keep = false;
                             match target {
@@ -2364,7 +2404,7 @@ impl App {
                         }
                     });
                 }
-                Dialog::Broadcast { tab, command, targets } => {
+                Dialog::Broadcast { tab, command, targets, mute } => {
                     let count = targets.iter().filter(|t| t.selected).count();
                     ui.heading(tf!("Eseguire su {} macchine?", count));
                     ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.4).show(ui, |ui| {
@@ -2373,10 +2413,17 @@ impl App {
                             ui.label(format!("{} {}", if target.selected { "→" } else { "×" }, target.label));
                         }
                     });
-                    ui.label(tr("Questo comando può cancellare dati o spegnere le macchine, e parte su tutte insieme."));
-                    ui.horizontal(|ui| {
+                    if crate::capture::risky(command) && self.set.warn_risky {
+                        ui.label(tr("Questo comando può cancellare dati o spegnere le macchine, e parte su tutte insieme."));
+                        duck::check(ui, p, mute, tr("Non chiedere più per i comandi rischiosi"));
+                    }
+                    duck::answers(ui, |ui| {
                         if duck::danger(ui, p, tr("Esegui su tutte")).clicked() {
                             keep = false;
+                            if *mute {
+                                self.set.warn_risky = false;
+                                self.save_settings();
+                            }
                             self.broadcast(*tab, command, targets);
                         }
                         if duck::soft(ui, tr("Annulla")).clicked() {
@@ -2425,7 +2472,7 @@ impl App {
                 Dialog::Disconnect(name) => {
                     ui.heading(tr("Disconnettere con un comando in corso?"));
                     ui.label(tr("Il comando si interrompe a metà sulle macchine che non hanno finito, a meno che non giri in tmux o screen."));
-                    ui.horizontal(|ui| {
+                    duck::answers(ui, |ui| {
                         if duck::danger(ui, p, tr("Disconnetti")).clicked() {
                             keep = false;
                             self.disconnect_group(name);
@@ -2443,7 +2490,7 @@ impl App {
                         r.request_focus();
                     }
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                    ui.horizontal(|ui| {
+                    duck::answers(ui, |ui| {
                         if (duck::primary(ui, p, tr("Aggiungi")).clicked() || enter) && !name.trim().is_empty() {
                             keep = false;
                             self.set_group(*tab, name.trim());
@@ -2460,7 +2507,7 @@ impl App {
                         ui.label(tf!("Riavviando si chiudono le sessioni aperte ({}), con ciò che sta girando.", open));
                     }
                     duck::caption(ui, p, if *admin { tr("È un pacchetto di sistema: chiederà la password di amministratore.") } else { tr("Se aspetti, si installa da solo quando chiudi DuckTerm.") });
-                    ui.horizontal(|ui| {
+                    duck::answers(ui, |ui| {
                         if duck::primary(ui, p, tr("Riavvia ora")).clicked() {
                             keep = false;
                             // La password si chiede con la finestra ancora aperta: annullando non si perde nulla.
@@ -2512,7 +2559,7 @@ impl App {
                         tr("Spariscono dalla macchina remota. Non c'è un cestino.")
                     });
                     duck::caption(ui, p, dir);
-                    ui.horizontal(|ui| {
+                    duck::answers(ui, |ui| {
                         if duck::danger(ui, p, tr("Elimina")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             keep = false;
                             if *forever {
@@ -2697,7 +2744,7 @@ fn two_passwords(ui: &mut Ui, p: &Palette, a: &mut String, b: &mut String, focus
     let late = problem.is_some() && b.chars().count() >= a.chars().count() && !b.is_empty();
     ui.label(RichText::new(problem.unwrap_or(" ")).size(11.0).color(if late { p.red } else { p.label_2 }));
     let mut out = None;
-    ui.horizontal(|ui| {
+    duck::answers(ui, |ui| {
         let r = ui.add_enabled_ui(problem.is_none(), |ui| duck::primary(ui, p, ok)).inner;
         if problem.is_none() && (r.clicked() || enter) {
             out = Some(true);
@@ -2890,6 +2937,11 @@ impl eframe::App for App {
         self.poll_probes(&ctx);
         self.revive(&ctx);
         self.shortcuts(&ctx);
+        for tab in &mut self.tabs {
+            if let Page::Term(t) = &mut tab.page && t.ask.as_ref().is_some_and(|(a, ..)| a.reply.is_closed()) {
+                t.ask = None;
+            }
+        }
         for t in &mut self.tabs {
             if let Page::Group(g) = &mut t.page
                 && g.busy()
@@ -2899,6 +2951,7 @@ impl eframe::App for App {
             }
         }
 
+        crate::agents::careful(self.set.warn_risky_agents);
         crate::agents::publish(Self::seats(&self.tabs, |g| Self::reach(&self.safe, g)));
         self.watch_jobs(&ctx);
 

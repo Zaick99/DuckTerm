@@ -508,8 +508,7 @@ impl App {
             Ok(result) => result,
             Err(e) => return self.info(tr("Importazione non riuscita"), e.to_string()),
         };
-        let trust = store::import_hosts(&hosts);
-        let mut prefs_error = None;
+        let mut parts = Parts { hosts, prefs: prefs.is_some(), counts: [n.new, n.replaced, n.kept], done: vec![], left: vec![] };
         if let Some(s) = prefs {
             // La shell scelta là può non esserci qui.
             self.set = crate::model::Settings {
@@ -528,22 +527,91 @@ impl App {
             duck::set_glass(self.set.transparency);
             self.logo = Self::logos(ctx, self.set.accent);
             self.apply_theme(ctx);
-            prefs_error = store::save_settings(&self.set).err();
         }
-        let mut summary = String::new();
-        if let Some(e) = prefs_error {
-            summary.push_str(&format!("{}: {e}", tr("Preferenze non salvate")));
+        parts.go(store::import_hosts, || store::save_settings(&self.set));
+        self.dialog = Some(super::Dialog::Imported(parts));
+    }
+}
+
+/// Ciò che si importa dopo la cassaforte: ogni parte può non riuscire per conto suo, e si riprova da sola.
+pub(super) struct Parts {
+    hosts: Vec<(String, u16, String)>,
+    prefs: bool,
+    counts: [usize; 3],
+    done: Vec<&'static str>,
+    left: Vec<(&'static str, String)>,
+}
+
+impl Parts {
+    fn go(&mut self, hosts: impl FnOnce(&[(String, u16, String)]) -> std::io::Result<()>, prefs: impl FnOnce() -> std::io::Result<()>) {
+        self.left.clear();
+        let mut note = |name, r: std::io::Result<()>| match r {
+            Ok(()) => {
+                self.done.push(name);
+                true
+            }
+            Err(e) => {
+                self.left.push((name, e.to_string()));
+                false
+            }
+        };
+        if !self.hosts.is_empty() && note(tr("Impronte SSH"), hosts(&self.hosts)) {
+            self.hosts.clear();
         }
-        if let Err(e) = trust {
-            summary.push_str(&tf!("\nImpronte SSH non importate: {}", e));
+        if self.prefs && note(tr("Preferenze"), prefs()) {
+            self.prefs = false;
         }
-        self.dialog = Some(super::Dialog::Info { art: Art::Done, title: tr("Configurazione importata").into(), text: summary.trim().into(), counts: Some([n.new, n.replaced, n.kept]) });
+    }
+
+    /// Il riepilogo. Falso quando si chiude.
+    pub(super) fn show(&mut self, ui: &mut Ui, p: &Palette, set: &crate::model::Settings) -> bool {
+        let part = !self.left.is_empty();
+        let title = if part { tr("Importata solo in parte") } else { tr("Configurazione importata") };
+        pics::hero(ui, p, if part { Art::Warn } else { Art::Done }, title, "");
+        let [new, replaced, kept] = self.counts;
+        pics::tally(ui, p, &[(new, tr("Nuove")), (replaced, tr("Sostituite")), (kept, tr("Lasciate com'erano"))]);
+        if part || !self.done.is_empty() {
+            for name in [tr("Connessioni")].iter().chain(&self.done) {
+                ui.label(RichText::new(format!("✔ {name}")).color(p.green));
+            }
+        }
+        for (name, e) in &self.left {
+            ui.label(RichText::new(format!("✖ {name}: {e}")).color(p.red));
+        }
+        if self.prefs && part {
+            duck::caption(ui, p, tr("Le preferenze valgono adesso, ma riaprendo DuckTerm tornerebbero quelle di prima."));
+        }
+        let mut keep = true;
+        duck::answers(ui, |ui| {
+            if part && duck::primary(ui, p, tr("Riprova ciò che manca")).clicked() {
+                self.go(store::import_hosts, || store::save_settings(set));
+            }
+            let close = if part { duck::soft(ui, tr("Chiudi")) } else { duck::primary(ui, p, tr("Va bene")) };
+            if close.clicked() || !part && ui.input(|i| i.key_pressed(Key::Enter)) {
+                keep = false;
+            }
+        });
+        keep
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_that_fails_is_told_and_retried_alone() {
+        let bad = || Err(std::io::Error::other("disco pieno"));
+        let mut p = Parts { hosts: vec![("web".into(), 22, "SHA256:x".into())], prefs: true, counts: [1, 0, 0], done: vec![], left: vec![] };
+        p.go(|_| Ok(()), bad);
+        assert_eq!((p.done.len(), p.left.len(), p.hosts.len(), p.prefs), (1, 1, 0, true));
+        assert!(p.left[0].1.contains("disco pieno"));
+        p.go(|_| panic!("già fatta"), || Ok(()));
+        assert!(p.left.is_empty() && !p.prefs && p.done.len() == 2);
+        let mut p = Parts { hosts: vec![("web".into(), 22, "SHA256:x".into())], prefs: false, counts: [1, 0, 0], done: vec![], left: vec![] };
+        p.go(|_| bad(), || panic!("non chieste"));
+        assert_eq!((p.done.len(), p.left.len(), p.hosts.len()), (0, 1, 1));
+    }
 
     #[test]
     fn impronte_solo_con_consenso() {

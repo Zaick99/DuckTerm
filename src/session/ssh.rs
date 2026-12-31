@@ -2,6 +2,9 @@
 //!
 //! Lo scambio di chiavi post-quantum è sempre proposto per primo; con `pq_only` è l'unico.
 
+mod known;
+use known::Said;
+
 use crate::lang::tr;
 use crate::tf;
 use std::borrow::Cow;
@@ -131,6 +134,7 @@ fn preferred(p: &Profile) -> Preferred {
 }
 
 pub(crate) struct Client {
+    rules: known::Rules,
     host: String,
     port: u16,
     shared: Arc<Shared>,
@@ -149,11 +153,20 @@ impl client::Handler for Client {
     type Error = russh::Error;
 
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
-        let PublicKeyOrCertificate::PublicKey { key, .. } = key else { return Ok(false) };
+        let (key, said) = self.rules.check(&self.host, key).inspect_err(|_| self.shared.refuse())?;
         let print = key.fingerprint(HashAlg::Sha256).to_string();
         let kind = key.algorithm().to_string();
         let at = format!("{}:{}", self.host, self.port);
-        let (title, text, ok, danger) = match store::check_host(&self.host, self.port, &print)? {
+        if said == Said::Certified {
+            return Ok(true);
+        }
+        // Ciò che si è accettato qui vale più di una riga vecchia di `known_hosts`.
+        let found = match (store::check_host(&self.host, self.port, &print)?, said) {
+            (HostCheck::Unknown, Said::Known) => HostCheck::Known,
+            (HostCheck::Unknown, Said::Changed(old)) => HostCheck::Changed(old),
+            (x, _) => x,
+        };
+        let (title, text, ok, danger) = match found {
             HostCheck::Known => return Ok(true),
             HostCheck::Unknown => (
                 tr("Host mai visto"),
@@ -272,6 +285,9 @@ fn explain(e: russh::Error, p: &Profile) -> String {
     match e {
         russh::Error::NoCommonAlgo { kind: russh::AlgorithmKind::Kex, .. } if p.pq_only => {
             tr("Il server non offre un key exchange post-quantum e questa connessione lo pretende").into()
+        }
+        russh::Error::NoCommonAlgo { kind: russh::AlgorithmKind::Key, theirs, .. } if theirs.iter().any(|key| key.ends_with("-cert-v01@openssh.com")) => {
+            tr("Certificato host SSH non valido o non attendibile").into()
         }
         russh::Error::NoCommonAlgo { kind, theirs, .. } if !p.legacy => {
             tf!("Nessun algoritmo in comune ({}); il server offre {}. Per un apparato vecchio attiva «Legacy algorithms»", format!("{:?}", kind), theirs.join(", "))
@@ -500,6 +516,17 @@ async fn connect(hops: &[Profile], sink: &mut Sink, remotes: &Remotes, screen: &
         let mut config = client::Config::default();
         config.client_id = russh::SshId::Standard(concat!("SSH-2.0-DuckTerm_", env!("CARGO_PKG_VERSION")).into());
         config.preferred = preferred(p);
+        let rules = known::Rules::load(p.host.trim(), p.port).map_err(|e| {
+            sink.shared.refuse();
+            format!("SSH known_hosts: {e}")
+        })?;
+        // Se qui è già accettata una chiave, si continua a chiedere quella.
+        if store::trusted(p.host.trim(), p.port).is_none() {
+            rules.prefer(config.preferred.key.to_mut());
+        }
+        if rules.certificates() {
+            config.preferred.host_key_certificates = config.preferred.key.clone();
+        }
         config.keepalive_interval = (p.keepalive > 0).then(|| Duration::from_secs(p.keepalive.into()));
         config.keepalive_max = p.keepalive_max.max(1) as usize;
         config.nodelay = true;
@@ -507,6 +534,7 @@ async fn connect(hops: &[Profile], sink: &mut Sink, remotes: &Remotes, screen: &
         let last = i + 1 == hops.len();
         let banner = Arc::new(Mutex::new(String::new()));
         let client = Client {
+            rules,
             host: p.host.trim().into(),
             port: p.port,
             shared: sink.shared.clone(),
@@ -678,9 +706,21 @@ async fn authenticate(h: &mut Handle<Client>, p: &Profile, sink: &mut Sink, bann
                 return Ok(());
             }
             sink.note(tr("Il server non accetta questa chiave"));
-        } else if auto {
-            for k in default_keys() {
-                if a.can(MethodKind::PublicKey) && a.key(k).await? {
+        } else if auto && let Some(home) = home() {
+            for name in ["id_ed25519", "id_ecdsa", "id_rsa"] {
+                if !a.can(MethodKind::PublicKey) {
+                    break;
+                }
+                let Ok(text) = std::fs::read_to_string(home.join(".ssh").join(name)) else {
+                    continue;
+                };
+                let text = zeroize::Zeroizing::new(text);
+                let k = match russh::keys::decode_secret_key(&text, None) {
+                    Ok(k) => k,
+                    Err(russh::keys::Error::KeyIsEncrypted) => unlock(&text, name, &shared).await?,
+                    Err(_) => continue,
+                };
+                if a.key(k).await? {
                     return Ok(());
                 }
             }
@@ -750,20 +790,33 @@ async fn load_key(p: &Profile, shared: &Shared) -> Result<PrivateKey, String> {
     if is_public(&text) {
         return Err(tr("Questa è la chiave pubblica: serve quella privata, di solito il file con lo stesso nome senza .pub").into());
     }
-    let mut pass = (!p.key_pass.is_empty()).then(|| p.key_pass.clone());
-    for _ in 0..3 {
-        match russh::keys::decode_secret_key(&text, pass.as_deref()) {
-            Ok(k) => return Ok(k),
-            Err(russh::keys::Error::KeyIsEncrypted) => {}
-            Err(e) if pass.is_none() && !text.contains("ncryp") => return Err(tf!("Chiave non leggibile: {}", e)),
-            Err(_) => {}
+    let pass = (!p.key_pass.is_empty()).then_some(p.key_pass.as_str());
+    match russh::keys::decode_secret_key(&text, pass) {
+        Ok(k) => return Ok(k),
+        Err(russh::keys::Error::KeyIsEncrypted) => {}
+        Err(e) if pass.is_none() && !text.contains("ncryp") => {
+            return Err(tf!("Chiave non leggibile: {}", e));
         }
-        if pass.is_some() {
+        Err(_) => {}
+    }
+    if pass.is_some() {
+        shared.wrong(tr("Passphrase della chiave errata"));
+    }
+    unlock(&text, "", shared).await
+}
+
+async fn unlock(text: &str, name: &str, shared: &Shared) -> Result<PrivateKey, String> {
+    for attempt in 0..3 {
+        if attempt > 0 {
             shared.wrong(tr("Passphrase della chiave errata"));
         }
         let f = vec![(tr("Passphrase").to_string(), false)];
-        let a = shared.ask(tr("Chiave protetta"), tr("La chiave privata è cifrata."), f, tr("Sblocca"), false).await;
-        pass = Some(a.and_then(|mut v| v.pop()).ok_or(tr("Accesso annullato"))?);
+        let message = format!("{} {name}", tr("La chiave privata è cifrata."));
+        let a = shared.ask(tr("Chiave protetta"), message.trim(), f, tr("Sblocca"), false).await;
+        let pass = zeroize::Zeroizing::new(a.and_then(|mut v| v.pop()).ok_or(tr("Accesso annullato"))?);
+        if let Ok(k) = russh::keys::decode_secret_key(text, Some(&pass)) {
+            return Ok(k);
+        }
     }
     Err(tr("Passphrase della chiave errata").into())
 }
@@ -777,16 +830,6 @@ pub(crate) fn expand(s: &str) -> std::path::PathBuf {
         (Some(r), Some(h)) => h.join(r),
         _ => s.into(),
     }
-}
-
-/// Le chiavi abituali di OpenSSH, solo se non sono protette da passphrase.
-fn default_keys() -> Vec<PrivateKey> {
-    let Some(h) = home() else { return vec![] };
-    ["id_ed25519", "id_ecdsa", "id_rsa"]
-        .iter()
-        .filter_map(|n| std::fs::read_to_string(h.join(".ssh").join(n)).ok())
-        .filter_map(|t| russh::keys::decode_secret_key(&zeroize::Zeroizing::new(t), None).ok())
-        .collect()
 }
 
 type AnyAgent = AgentClient<Box<dyn russh::keys::agent::client::AgentStream + Send + Unpin>>;

@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 use eframe::egui::Context;
 
 use super::{App, Page, Safe, Tab, Win};
-use crate::keep::{self, Keeper, Old, OldWin, Saved, What};
+use crate::keep::{self, Keeper, Old, OldWin, Past, Saved, What};
+use crate::lang::tr;
+use crate::tf;
 use crate::layout::Node;
 use crate::model::{Kind, Profile};
 use crate::vault::Vault;
@@ -148,12 +150,60 @@ impl App {
         if self.keep.is_none() || !self.set.reopen {
             return;
         }
+        if self.keep.as_ref().is_some_and(|k| k.unsaved) {
+            self.later.push((tr("Le schede dell'ultima volta"), tr("DuckTerm si è chiuso prima di riuscire a salvare tutto: schede e testi delle console sono quelli dell'ultimo salvataggio riuscito.").into()));
+        }
         if matches!(self.safe, Safe::None) {
-            if let Some(s) = Keeper::tabs(None) {
+            if let Some(s) = self.past() {
                 self.restore(ctx, s, false);
             }
         } else if Keeper::sealed_tabs() {
-            self.waiting = Some(Keeper::tabs(None).map_or(0, |s| s.waiting));
+            self.waiting = Some(Keeper::waiting());
+        }
+    }
+
+    /// Le schede dell'ultima volta; se qualcosa non va lo si dice, invece di ricominciare da capo in silenzio.
+    fn past(&mut self) -> Option<Saved> {
+        let title = tr("Le schede dell'ultima volta");
+        match self.keep.as_ref()?.past(self.vault()) {
+            Past::Nothing => None,
+            Past::Whole(s) => Some(s),
+            Past::Before(s) => {
+                self.later.push((title, tr("L'ultimo salvataggio era rovinato: ho riaperto quello precedente. Il file rovinato resta nella cartella dei dati, col nome che finisce in «damaged».").into()));
+                Some(s)
+            }
+            Past::Lost => {
+                self.later.push((title, tr("Il salvataggio era rovinato e non ce n'è uno precedente. Connessioni e gruppi salvati non c'entrano: ci sono tutti. Il file rovinato resta nella cartella dei dati, col nome che finisce in «damaged».").into()));
+                None
+            }
+            Past::Unreadable(e) => {
+                self.later.push((title, tf!("Ci sono ma non riesco a leggerle: {}. Per non perderle, finché non riapri DuckTerm non salvo quelle nuove.", e)));
+                None
+            }
+        }
+    }
+
+    /// Dice che qualcosa non si salva, e intanto riprova proprio quello.
+    fn heed(&mut self) {
+        let Some(k) = &self.keep else { return };
+        if let Some(e) = k.trouble() {
+            self.later.push((tr("Schede e testi non salvati"), tf!("{}. Continuo a riprovare: se chiudi adesso, la prossima volta ritrovi l'ultimo salvataggio riuscito.", e)));
+        }
+        let behind = k.behind();
+        if behind.is_empty() {
+            self.unkept = None;
+        } else if self.unkept.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(30) {
+            self.unkept = Some(Instant::now());
+            if behind.contains("") {
+                self.look = Default::default();
+            }
+            for t in &self.tabs {
+                if let Page::Term(t) = &t.page
+                    && let Some(l) = t.log.as_ref().filter(|l| !t.private && behind.contains(&l.id))
+                {
+                    k.save(&t.s.screen, l);
+                }
+            }
         }
     }
 
@@ -167,7 +217,7 @@ impl App {
         self.refill();
         let asked = self.waiting.take();
         if asked.is_some()
-            && let Some(s) = Keeper::tabs(self.vault())
+            && let Some(s) = self.past()
         {
             // Chi ha premuto `+` da sé vuole le aperture rapide, non le schede di prima.
             self.restore(ctx, s, asked == Some(0) && self.tabs.len() > 1);
@@ -292,6 +342,7 @@ impl App {
     /// Scrive ciò che è cambiato, senza fretta.
     pub(super) fn remember(&mut self, ctx: &Context) {
         self.refill();
+        self.heed();
         for t in &mut self.tabs {
             if let Page::Term(t) = &mut t.page
                 && let Some(left) = t.sweep()
@@ -301,7 +352,7 @@ impl App {
         }
         // Finché la cassaforte cambia chiave si aspetta: sarebbe chiuso con quella di prima.
         let Some(k) = self.keep.as_ref().filter(|_| !matches!(self.safe, Safe::Working(_))) else { return };
-        let mut soon: Option<Duration> = None;
+        let mut soon: Option<Duration> = self.unkept.map(|_| Duration::from_secs(5));
         let mut wait = |d: Duration| soon = Some(soon.map_or(d, |s| s.min(d)));
         for t in &mut self.tabs {
             let Page::Term(t) = &mut t.page else { continue };
@@ -364,6 +415,14 @@ impl App {
 
     /// Prima di uscire. Dopo, un'altra finestra può prendere il posto di questa.
     pub(super) fn settle_memory(&mut self) {
+        self.save_memory();
+        if let Some(k) = self.keep.take() {
+            k.leave();
+        }
+    }
+
+    /// Scrive ora ciò che serve a riprendere, senza smettere di ricordare.
+    pub(super) fn save_memory(&mut self) {
         self.remember_folders();
         for t in &self.tabs {
             if let Page::Term(t) = &t.page {
@@ -376,6 +435,5 @@ impl App {
             }
             k.flush();
         }
-        self.keep = None;
     }
 }

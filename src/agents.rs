@@ -24,6 +24,7 @@ use crate::model::Reach;
 use crate::term::{Screen, Shared, Status, lock};
 use crate::tf;
 
+pub(crate) mod journal;
 mod safeguards;
 use safeguards::*;
 
@@ -78,6 +79,8 @@ pub struct Access {
     pub last: Option<String>,
     /// Quanto manca, se il permesso scade.
     pub left: Option<Duration>,
+    /// A quante console, se non a tutto il gruppo.
+    pub only: Option<usize>,
 }
 
 /// Se i comandi che cancellano o spengono si confermano anche a chi ha già il permesso.
@@ -98,6 +101,8 @@ struct Board {
     turns: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
     /// L'ultimo comando dato da ogni agente, e quando.
     last: HashMap<String, (Instant, String)>,
+    /// Quando si è guardato se c'erano console nuove da avvisare, e non ce n'erano.
+    quiet: Option<Instant>,
 }
 
 static BOARD: OnceLock<Mutex<Board>> = OnceLock::new();
@@ -108,13 +113,44 @@ fn board() -> &'static Mutex<Board> {
 
 /// Le schede com'è adesso. Chi ha cambiato gruppo perde anche il permesso che gli si era dato.
 pub fn publish(seats: Vec<Seat>) {
-    let fresh = lock(board()).settle(seats);
+    let (fresh, late) = {
+        let mut b = lock(board());
+        let fresh = b.settle(seats);
+        // Le regole si leggono dal disco: non a ogni fotogramma per una console che non c'entra.
+        let late = if b.quiet.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) { vec![] } else { b.late(None) };
+        let late = if late.is_empty() { late } else { Policy::load().map_or(vec![], |p| b.late(Some(&p))) };
+        b.quiet = Some(Instant::now()).filter(|_| late.is_empty()).or(b.quiet);
+        (fresh, late)
+    };
+    for (token, p) in late {
+        // Sopra `vim` sporcherebbe: si aspetta che torni il prompt.
+        if p.screen.lock().mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN) {
+            continue;
+        }
+        p.shared.sign(&p.screen, tr("agente: può usare anche questa console"));
+        if let Some(c) = lock(board()).grants.get_mut(&token) {
+            c.told.push(Arc::downgrade(&p.shared));
+        }
+    }
     for (token, epoch) in fresh {
         crate::session::runtime().spawn(async move { greet(&token, epoch).await });
     }
 }
 
 impl Board {
+    /// Le console arrivate in un gruppo già concesso, in cui non lo si è ancora detto.
+    /// `policy`: solo quelle che le regole lasciano usare.
+    fn late(&self, policy: Option<&Policy>) -> Vec<(String, Peer)> {
+        let mut out = vec![];
+        for (token, c) in self.grants.iter().filter(|(_, c)| c.grant == Grant::Yes && c.only.is_none() && c.live()) {
+            let known = |p: &Peer| c.told.iter().any(|s| std::ptr::eq(s.as_ptr(), Arc::as_ptr(&p.shared)));
+            let Some(s) = self.seats.get(token) else { continue };
+            let peers = policy.map_or_else(|| s.peers.clone(), |p| visible(s.clone(), p).peers);
+            out.extend(peers.into_iter().filter(|p| !p.agent && p.shared.status() == Status::Open && !known(p)).map(|p| (token.clone(), p)));
+        }
+        out
+    }
+
     /// Mette a posto le schede e i permessi; torna quelle a cui va chiesto adesso.
     fn settle(&mut self, seats: Vec<Seat>) -> Vec<(String, u64)> {
         let now: HashMap<_, _> = seats.into_iter().filter_map(|s| Some((s.me.token()?, s))).collect();
@@ -125,7 +161,7 @@ impl Board {
             }
         }
         // Anche un blocco o un cambio di gruppo brevissimo invalida le richieste in volo.
-        let Board { seats, grants, last, greeted, turns } = self;
+        let Board { seats, grants, last, greeted, turns, .. } = self;
         for (token, old) in seats.iter() {
             if !now.get(token).is_some_and(|s| old.continues(s)) {
                 old.me.agent_epoch.fetch_add(1, Ordering::Relaxed);
@@ -152,8 +188,8 @@ pub fn active(s: &Shared) -> Option<Access> {
     let last = used.map(|l| format!("{} · {}", l.1, ago(l.0.elapsed())));
     match b.grants.get(&t) {
         Some(c) if c.grant == Grant::Yes && !c.live() => None,
-        Some(c) => Some(Access { grant: c.grant, last, left: c.left() }),
-        None => used.map(|_| Access { grant: Grant::Yes, last, left: None }),
+        Some(c) => Some(Access { grant: c.grant, last, left: c.left(), only: c.only.as_ref().map(|o| o.iter().filter(|s| s.strong_count() > 0).count()) }),
+        None => used.map(|_| Access { grant: Grant::Yes, last, left: None, only: None }),
     }
 }
 
@@ -348,7 +384,11 @@ async fn admit(q: &Request, policy: &Policy) -> Result<(Seat, Permit), String> {
         return Err(NO.into());
     };
     // Mentre si rispondeva può essere arrivato o uscito qualcuno.
-    let now = current(&lock(board()), token, epoch)?.clone();
+    let b = lock(board());
+    let mut now = current(&b, token, epoch)?.clone();
+    if let Some(c) = b.grants.get(token) {
+        now.peers.retain(|p| c.covers(p));
+    }
     Ok((visible(now, policy), permit))
 }
 
@@ -426,12 +466,18 @@ async fn consent(token: &str, epoch: u64, s: &Seat, who: &str, policy: &Policy) 
     let names = s.peers.iter().map(|p| preview(&p.name)).collect::<Vec<_>>().join(", ");
     let can = if policy.proposals_only { tr("Potrà leggere gli schermi e proporre comandi.") } else { tr("Potrà leggere gli schermi ed eseguire comandi, senza chiederlo ogni volta.") };
     let leads = if s.leads { format!("{} ", tr("Dirigerà gli altri agenti: potrà dare loro compiti e rispondere alle loro domande.")) } else { String::new() };
-    let text = format!("{names}\n\n{can} {leads}{}", tr("Vale anche per le connessioni che aggiungi al gruppo dopo."));
+    let text = format!("{names}\n\n{can} {leads}");
     let ask = s.me.choose(title, text, policy.durations(), tr("Consenti"));
     let answer = Permit { epoch, until: None }.prompt(token, ask).await?;
     let mut b = lock(board());
     current(&b, token, epoch)?;
-    let c = Consent::new(&s.group, answer.as_deref(), policy);
+    let wide = answer.as_ref().is_none_or(|a| a.1);
+    let answer = answer.map(|a| a.0);
+    let mut c = Consent::new(&s.group, answer.as_deref(), policy);
+    c.told = s.peers.iter().map(|p| Arc::downgrade(&p.shared)).collect();
+    if !wide {
+        c.only = Some(s.peers.iter().map(|p| Arc::downgrade(&p.shared)).collect());
+    }
     // «Solo questa volta» non si riusa, ma copre la richiesta che ha fatto la domanda.
     let once = policy.consent_seconds == Some(0) && answer.as_deref() == Some("0");
     let permit = (once || c.valid(policy)).then_some(Permit { epoch, until: if once { None } else { c.until } });
@@ -458,7 +504,7 @@ fn still(token: &str, epoch: u64, peer: &Peer, write: bool) -> bool {
             && match s.reach {
                 Reach::Full => true,
                 // Anche se è scaduto: ciò che è partito col permesso arriva in fondo.
-                Reach::Ask => b.grants.get(token).is_some_and(|g| g.grant == Grant::Yes && (!write || !g.proposals_only)),
+                Reach::Ask => b.grants.get(token).is_some_and(|g| g.grant == Grant::Yes && (!write || !g.proposals_only) && g.covers(peer)),
                 Reach::Read => !write,
                 Reach::Never => false,
             }
@@ -635,7 +681,8 @@ const GONE: &str = "Access ended: this tab was moved out of the group, or the us
 
 /// Stessa sequenza inviata al terminale: \r indica Invio, \\ una barra letterale.
 fn preview(text: &str) -> String {
-    text.chars().flat_map(char::escape_debug).collect()
+    // Le virgolette restano come sono: una barra vera è già doppia, e non si confonde.
+    text.chars().map(|c| if matches!(c, '"' | '\'') { c.to_string() } else { c.escape_debug().to_string() }).collect()
 }
 
 /// Un comando che spegne o cancella lo si conferma ogni volta, anche a chi ha già il permesso; a meno che
@@ -1402,6 +1449,8 @@ mod tests {
         let command = format!("echo {} ; echo SHA256:abc", "x".repeat(600));
         assert_eq!(preview(&command), command);
         assert_eq!(preview("a\r"), "a\\r");
+        assert_eq!(preview("sh -c \"rm 'x'\""), "sh -c \"rm 'x'\"");
+        assert_eq!(preview("a\\\"\n"), "a\\\\\"\\n");
     }
 
     fn peer(name: &str) -> Peer {
@@ -1417,10 +1466,14 @@ mod tests {
 
     /// Aspetta la domanda e risponde.
     async fn reply(me: &Shared, choice: Option<&str>) -> crate::term::Ask {
+        reply_with(me, choice.as_ref().map(std::slice::from_ref)).await
+    }
+
+    async fn reply_with(me: &Shared, said: Option<&[&str]>) -> crate::term::Ask {
         loop {
             if let Some(mut a) = me.next_ask() {
                 let tx = std::mem::replace(&mut a.reply, tokio::sync::oneshot::channel().0);
-                tx.send(choice.map(|c| vec![c.into()])).unwrap();
+                tx.send(said.map(|s| s.iter().map(|x| (*x).to_owned()).collect())).unwrap();
                 return a;
             }
             tokio::task::yield_now().await;
@@ -1448,11 +1501,18 @@ mod tests {
             let (_, permit) = result.unwrap();
             let epoch = permit.epoch;
             // Un'altra azione, e una connessione arrivata dopo o ricollegata: niente domande.
-            lock(board()).seats.get_mut(&token).unwrap().peers.push(peer("late"));
+            let late = peer("late");
+            late.shared.set_status(Status::Open);
+            lock(board()).seats.get_mut(&token).unwrap().peers.push(late);
             for (op, on) in [("run", "host"), ("send", "late"), ("list", "*")] {
                 assert!(soon(admit(&ask(op, on), &policy)).await.is_ok());
             }
             assert!(me.next_ask().is_none());
+            let arrived: Vec<_> = lock(board()).late(None).into_iter().filter(|l| l.0 == token).map(|l| l.1.name).collect();
+            assert!(!arrived.is_empty() && arrived.iter().all(|n| n == "late"), "{arrived:?}");
+            // In una console che le regole escludono non si scrive che l'agente la può usare.
+            let strict = Policy { exclude: vec!["late".into()], ..Policy::default() };
+            assert!(lock(board()).late(Some(&strict)).iter().all(|l| l.0 != token));
             assert!(still(&token, epoch, &host, true) && !still(&token, epoch, &peer("host"), true));
             match action {
                 "close" => revoke_group("consent-test"),
@@ -1597,6 +1657,32 @@ mod tests {
         lock(board()).seats.remove(token);
     }
 
+    #[tokio::test]
+    async fn a_yes_for_these_consoles_leaves_out_the_next_ones() {
+        let token = "consent-only".to_owned();
+        let host = peer("host");
+        let seat = seat_of(&token, "consent-only", vec![host.clone()]);
+        let me = seat.me.clone();
+        lock(board()).seats.insert(token.clone(), seat);
+        let ask = |on: &str| Request { token: token.clone(), op: "run".into(), on: vec![on.into()], ..Default::default() };
+        let policy = Policy::default();
+        let (first, late) = (ask("host"), ask("late"));
+        let (result, _) = soon(async { tokio::join!(admit(&first, &policy), reply_with(&me, Some(&["group", crate::term::ONLY]))) }).await;
+        let epoch = result.unwrap().1.epoch;
+        let new = peer("late");
+        // Una scheda diversa con lo stesso nome non eredita niente.
+        let twin = peer("host");
+        lock(board()).seats.get_mut(&token).unwrap().peers.extend([new.clone(), twin.clone()]);
+        let (seen, _) = soon(admit(&late, &policy)).await.unwrap();
+        assert_eq!(seen.peers.len(), 1);
+        assert!(lock(board()).late(None).iter().all(|l| l.0 != token), "a chi non può usarle non si dice niente");
+        assert!(still(&token, epoch, &host, true) && !still(&token, epoch, &new, false) && !still(&token, epoch, &twin, true));
+        assert!(me.next_ask().is_none(), "non richiede da capo");
+        assert_eq!(active(&me).unwrap().only, Some(1));
+        revoke(&me);
+        lock(board()).seats.remove(&token);
+    }
+
     #[test]
     fn an_agent_is_asked_once_when_it_joins() {
         let mut b = Board::default();
@@ -1687,6 +1773,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn journal_covers_filtered_reads_and_policy_denials() {
+        let token = "journal-test";
+        let mut seat = seat_of(token, "private", vec![peer("TOKEN=hidden")]);
+        seat.reach = Reach::Full;
+        lock(board()).seats.insert(token.into(), seat);
+        let dir = std::env::temp_dir().join(format!("journal-{}-{}", std::process::id(), now()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("policy.json"), r#"{"audit":false,"proposals_only":true}"#).unwrap();
+        let request = |op: &str| Request {
+            token: token.into(), who: "Codex".into(), op: op.into(), on: vec!["TOKEN=hidden".into()],
+            text: "echo hidden".into(), filter: "differences".into(), ..Default::default()
+        };
+        assert_eq!(act_in(request("read"), &dir).await.unwrap(), json!([]));
+        assert!(act_in(request("run"), &dir).await.is_err());
+        lock(board()).seats.remove(token);
+        let log = std::fs::read_to_string(dir.join("journal.json")).unwrap();
+        assert!(!log.contains("hidden") && !log.contains(token));
+        let rows: Vec<Value> = serde_json::from_str(&log).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["operation"], "read");
+        assert_eq!(rows[1]["outcome"], "denied");
+        assert!(rows[1]["destination"].is_string());
+        assert_eq!(rows[0]["destination"], rows[1]["destination"]);
+        assert!(!dir.join("audit.json").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn proposal_is_reviewed_but_never_sent() {
         let (screen, shared) = crate::term::new(&Default::default(), 0, crate::schemes::pick("", true));
         let (_, me) = crate::term::new(&Default::default(), 0, crate::schemes::pick("", true));
@@ -1694,7 +1808,7 @@ mod tests {
         me.set_token(token.clone());
         let peer = Peer { name: "host".into(), kind: "local", agent: false, shell: false, screen, shared: shared.clone() };
         lock(board()).seats.insert(token.clone(), Seat { me: me.clone(), group: "g".into(), reach: Reach::Read, agent: false, leads: false, peers: vec![peer] });
-        let q = Request { token: token.clone(), op: "propose".into(), text: "echo a".into(), on: vec!["host".into()], ..Default::default() };
+        let q = Request { token: token.clone(), op: "propose".into(), who: "TOKEN=sentinel".into(), text: "echo a".into(), on: vec!["host".into()], ..Default::default() };
         let review = async {
             loop {
                 if let Some(a) = me.next_ask() {
@@ -1708,7 +1822,15 @@ mod tests {
                 tokio::task::yield_now().await;
             }
         };
-        let (result, _) = tokio::time::timeout(Duration::from_secs(2), async { tokio::join!(act(q), review) }).await.unwrap();
+        let dir = std::env::temp_dir().join(format!("proposal-{}-{}", std::process::id(), now()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("policy.json"), r#"{"audit":true,"mask":["sentinel"]}"#).unwrap();
+        let (result, _) = tokio::time::timeout(Duration::from_secs(2), async { tokio::join!(act_in(q, &dir), review) }).await.unwrap();
+        for file in ["audit.json", "journal.json"] {
+            let log = std::fs::read_to_string(dir.join(file)).unwrap();
+            assert!(!log.contains("echo") && !log.contains("sentinel"));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
         let result = result.unwrap();
         assert_eq!(result[0]["status"], "edited; not sent");
         assert!(!result.to_string().contains("echo b"));

@@ -3,10 +3,10 @@
 //! cassaforte chiusa, si rilegge solo aprendola. Senza, sono file leggibili solo dall'utente.
 
 use std::fs::File;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
-use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 use alacritty_terminal::Term;
 use alacritty_terminal::event::EventListener;
@@ -21,7 +21,7 @@ use crate::layout::Node;
 use crate::model::{Kind, Profile};
 use crate::store;
 use crate::term::Screen;
-use crate::vault::{Lid, Vault, write_atomic};
+use crate::vault::{Lid, TABS_BEFORE, Vault, write_atomic};
 
 /// Oltre, delle righe più vecchie si fa a meno.
 const MOST: usize = 4 * 1024 * 1024;
@@ -159,11 +159,110 @@ enum Job {
     Done(Sender<()>),
 }
 
+/// Com'è andata a rileggere le schede dell'ultima volta.
+pub enum Past {
+    Nothing,
+    Whole(Saved),
+    /// Le ultime sono rovinate: queste sono quelle riaperte la volta prima.
+    Before(Saved),
+    /// Rovinate, e non c'è altro. Il file resta da parte.
+    Lost,
+    /// Ci sono ma non si leggono: non ci si scrive sopra.
+    Unreadable(String),
+}
+
+const DAMAGED: &str = "damaged";
+
+/// `vault`: quelle cifrate. Quelle in chiaro le può aver scritte chiunque.
+fn past(dir: &Path, vault: Option<&Vault>) -> Past {
+    let (name, before) = if vault.is_some() { ("tabs.duck", TABS_BEFORE) } else { ("tabs.json", "tabs.before.json") };
+    let open = |raw: &[u8]| -> Option<Saved> {
+        match vault {
+            Some(v) => serde_json::from_slice(&v.unseal_tabs(raw)?).ok(),
+            None => serde_json::from_slice(raw).ok(),
+        }
+    };
+    let earlier = || std::fs::read(dir.join(before)).ok().and_then(|b| open(&b));
+    let raw = match std::fs::read(dir.join(name)) {
+        Ok(raw) => raw,
+        // Dopo un recupero può non esserci ancora stato un salvataggio: la copia di prima vale ancora.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return earlier().map_or(Past::Nothing, Past::Before),
+        Err(e) => return Past::Unreadable(e.to_string()),
+    };
+    if let Some(s) = open(&raw) {
+        let _ = write_atomic(&dir.join(before), &raw);
+        return Past::Whole(s);
+    }
+    if let Err(e) = std::fs::rename(dir.join(name), dir.join(format!("{name}.{DAMAGED}"))) {
+        return Past::Unreadable(e.to_string());
+    }
+    // Di una cassaforte che non c'è più: non è un guasto.
+    let foreign = vault.is_some_and(|v| v.foreign_tabs(&raw));
+    earlier().map_or(if foreign { Past::Nothing } else { Past::Lost }, Past::Before)
+}
+
+fn write_tabs(dir: &Path, b: &[u8], waiting: usize, lid: Option<&Lid>) -> Result<(), String> {
+    let (plain, sealed) = (dir.join("tabs.json"), dir.join("tabs.duck"));
+    let put = |to: &Path, b: &[u8]| write_atomic(to, b).map_err(|e| e.to_string());
+    match lid {
+        Some(l) => {
+            put(&sealed, &l.seal_tabs(b).map_err(|e| e.to_string())?)?;
+            put(&plain, format!("{{\"waiting\":{waiting}}}").as_bytes())?;
+            // Con una cassaforte non resta in chiaro niente di prima.
+            for n in ["tabs.before.json", "tabs.json.damaged"] {
+                let _ = std::fs::remove_file(dir.join(n));
+            }
+        }
+        None => {
+            put(&plain, b)?;
+            let _ = std::fs::remove_file(sealed);
+        }
+    }
+    Ok(())
+}
+
+/// Cosa non si riesce a scrivere. Guarisce solo scrivendo la stessa cosa, non perché ne è riuscita un'altra.
+#[derive(Default)]
+struct Health {
+    /// Il testo di una console, o le schede se il nome è vuoto.
+    bad: std::collections::HashSet<String>,
+    told: Option<Instant>,
+    news: Option<String>,
+}
+
+impl Health {
+    /// Fra un avviso e l'altro: un disco che va e viene non deve riaprire il dialogo di continuo.
+    const REST: Duration = Duration::from_secs(600);
+
+    /// `Ok(false)`: non c'era niente da scrivere, e non dice niente.
+    fn mark(&mut self, what: &str, r: Result<bool, String>) {
+        match r {
+            Ok(true) => drop(self.bad.remove(what)),
+            Ok(false) => {}
+            Err(e) => {
+                if self.bad.is_empty() && self.told.is_none_or(|t| t.elapsed() >= Self::REST) {
+                    self.told = Some(Instant::now());
+                    self.news = Some(e);
+                }
+                self.bad.insert(what.into());
+            }
+        }
+    }
+}
+
+/// Uscendo senza essere riusciti a salvare si cambia nome a un file che c'è già: riesce anche a disco pieno.
+const LEAVING: [&str; 2] = ["saved", "unsaved"];
+
 /// Solo la prima finestra ricorda: due che scrivono le stesse schede si coprirebbero.
 pub struct Keeper {
     _alone: File,
     pub lid: Option<Arc<Lid>>,
     jobs: Sender<Job>,
+    health: Arc<Mutex<Health>>,
+    /// Le schede di prima non si leggono: scrivendo si perderebbero.
+    hold: std::cell::Cell<bool>,
+    /// L'ultima volta si è usciti senza riuscire a salvare.
+    pub unsaved: bool,
 }
 
 fn dir() -> PathBuf {
@@ -191,11 +290,26 @@ impl Keeper {
         let alone = File::create(store::dir().join("window.lock")).ok()?;
         alone.try_lock().ok()?;
         let (jobs, todo) = channel();
+        let health = Arc::new(Mutex::new(Health::default()));
+        let marks = health.clone();
+        let [saved, unsaved] = LEAVING.map(|n| store::dir().join(n));
+        let late = std::fs::rename(&unsaved, &saved).is_ok();
+        if !saved.exists() {
+            let _ = File::create(&saved);
+        }
         std::thread::Builder::new()
             .name("duck-keep".into())
             .spawn(move || {
                 for j in todo {
-                    work(j);
+                    let what = match &j {
+                        Job::Text(_, log, _) | Job::Forget(Some(log)) => Some(log.id.clone()),
+                        Job::Tabs(..) => Some(String::new()),
+                        _ => None,
+                    };
+                    let r = work(j);
+                    if let Some(what) = what {
+                        marks.lock().unwrap_or_else(|e| e.into_inner()).mark(&what, r);
+                    }
                 }
             })
             .ok()?;
@@ -206,7 +320,7 @@ impl Keeper {
                 let _ = std::fs::remove_file(&f.0);
             }
         }
-        Some(Self { _alone: alone, lid: Lid::load(store::dir()).map(Arc::new), jobs })
+        Some(Self { _alone: alone, lid: Lid::load(store::dir()).map(Arc::new), jobs, health, hold: std::cell::Cell::new(false), unsaved: late })
     }
 
     /// La cassaforte si è aperta, o è appena nata.
@@ -216,11 +330,27 @@ impl Keeper {
         let _ = self.jobs.send(Job::Seal(lid));
     }
 
-    /// Aspetta che ciò che si è chiesto sia sul disco.
-    pub fn flush(&self) {
+    /// Aspetta che ciò che si è chiesto sia sul disco. Falso se non ha fatto in tempo.
+    pub fn flush(&self) -> bool {
         let (tx, rx) = channel();
-        if self.jobs.send(Job::Done(tx)).is_ok() {
-            let _ = rx.recv_timeout(Duration::from_secs(5));
+        self.jobs.send(Job::Done(tx)).is_ok() && rx.recv_timeout(Duration::from_secs(5)).is_ok()
+    }
+
+    /// Perché si è cominciato a non riuscire a scrivere, una volta sola.
+    pub fn trouble(&self) -> Option<String> {
+        self.health.lock().unwrap_or_else(|e| e.into_inner()).news.take()
+    }
+
+    /// Ciò che sul disco è rimasto indietro: i testi per nome, le schede col nome vuoto.
+    pub fn behind(&self) -> std::collections::HashSet<String> {
+        self.health.lock().unwrap_or_else(|e| e.into_inner()).bad.clone()
+    }
+
+    /// Si esce: se qualcosa non è finito sul disco lo si dirà riaprendo.
+    pub fn leave(&self) {
+        if !self.flush() || !self.behind().is_empty() {
+            let [saved, unsaved] = LEAVING.map(|n| store::dir().join(n));
+            let _ = std::fs::rename(saved, unsaved);
         }
     }
 
@@ -265,7 +395,8 @@ impl Keeper {
     }
 
     pub fn save_tabs(&self, s: &Saved) {
-        if (self.lid.is_some() || !Vault::exists(store::dir()))
+        if !self.hold.get()
+            && (self.lid.is_some() || !Vault::exists(store::dir()))
             && let Ok(b) = serde_json::to_vec(&s.snapshot(self.lid.is_some()))
         {
             let _ = self.jobs.send(Job::Tabs(b, s.waiting, self.lid.clone()));
@@ -277,13 +408,17 @@ impl Keeper {
         let _ = self.jobs.send(Job::Forget(log.cloned()));
     }
 
-    /// Le schede dell'ultima volta. A cassaforte chiusa si sa solo quante connessioni aspettano.
-    pub fn tabs(vault: Option<&Vault>) -> Option<Saved> {
-        match vault {
-            // Quelle in chiaro le può aver scritte chiunque.
-            Some(v) => serde_json::from_slice(&v.unseal_tabs(&std::fs::read(store::dir().join("tabs.duck")).ok()?)?).ok(),
-            None => serde_json::from_slice(&std::fs::read(store::dir().join("tabs.json")).ok()?).ok(),
-        }
+    /// Le schede dell'ultima volta.
+    pub fn past(&self, vault: Option<&Vault>) -> Past {
+        let past = past(store::dir(), vault);
+        self.hold.set(matches!(past, Past::Unreadable(_)));
+        past
+    }
+
+    /// A cassaforte chiusa si sa solo quante connessioni aspettano.
+    pub fn waiting() -> usize {
+        let raw = std::fs::read(store::dir().join("tabs.json")).unwrap_or_default();
+        serde_json::from_slice::<Saved>(&raw).map_or(0, |s| s.waiting)
     }
 
     pub fn sealed_tabs() -> bool {
@@ -297,14 +432,15 @@ fn fresh() -> String {
     b.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn work(j: Job) {
+/// Vero se ha scritto. Se non riesce dice perché: ciò che c'era sul disco è rimasto com'era.
+fn work(j: Job) -> Result<bool, String> {
     // Con un'altra password adesso c'è un'altra chiave: chiuso con questa non lo aprirebbe nessuno.
     let stale = match &j {
         Job::Text(_, _, l) | Job::Tabs(_, _, l) => l.as_ref().is_some_and(|l| !l.fits(store::dir())),
         _ => false,
     };
     if stale {
-        return;
+        return Ok(false);
     }
     match j {
         Job::Seal(l) => {
@@ -323,38 +459,23 @@ fn work(j: Job) {
             }
         }
         Job::Text(screen, log, lid) => {
-            let Some(text) = dump(&screen.lock()) else { return };
+            let Some(text) = dump(&screen.lock()) else { return Ok(false) };
             let name = |ext| dir().join(format!("{}-{}.{}.{ext}", log.conn, log.id, log.part));
             let to = name(if lid.is_some() { "duck" } else { "txt" });
             let blank = text.iter().all(u8::is_ascii_whitespace);
             if !blank {
                 let raw = match &lid {
-                    Some(l) => l.seal(&text).ok(),
-                    None => Some(text),
+                    Some(l) => l.seal(&text).map_err(|e| e.to_string())?,
+                    None => text,
                 };
-                if raw.is_none_or(|r| write_atomic(&to, &r).is_err()) {
-                    return;
-                }
+                write_atomic(&to, &raw).map_err(|e| e.to_string())?;
             }
             // Ciò che era in altri pezzi, o in chiaro, adesso è tutto qui.
             for f in files().iter().filter(|f| f.2 == log.id && (blank || f.0 != to) && f.3 >= log.part) {
                 let _ = std::fs::remove_file(&f.0);
             }
         }
-        Job::Tabs(b, waiting, lid) => {
-            let (plain, sealed) = (store::dir().join("tabs.json"), store::dir().join("tabs.duck"));
-            match lid {
-                Some(l) => {
-                    let Ok(raw) = l.seal_tabs(&b) else { return };
-                    let _ = write_atomic(&sealed, &raw);
-                    let _ = write_atomic(&plain, format!("{{\"waiting\":{waiting}}}").as_bytes());
-                }
-                None => {
-                    let _ = write_atomic(&plain, &b);
-                    let _ = std::fs::remove_file(sealed);
-                }
-            }
-        }
+        Job::Tabs(b, waiting, lid) => write_tabs(store::dir(), &b, waiting, lid.as_deref())?,
         Job::Forget(log) => {
             for f in files().iter().filter(|f| log.as_ref().is_none_or(|l| f.2 == l.id)) {
                 let _ = std::fs::remove_file(&f.0);
@@ -362,6 +483,7 @@ fn work(j: Job) {
         }
         Job::Done(tx) => drop(tx.send(())),
     }
+    Ok(true)
 }
 
 // ---- dallo schermo al testo, e ritorno ----
@@ -512,6 +634,91 @@ mod tests {
     use super::*;
     use alacritty_terminal::event::VoidListener;
     use alacritty_terminal::term::{Config, test::TermSize};
+
+    fn folder(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("duckterm-keep-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_ruined_snapshot_gives_back_the_one_before() {
+        for sealed in [false, true] {
+            let d = folder(if sealed { "chiuse" } else { "aperte" });
+            let vault = sealed.then(|| Vault::create(&d, "a").unwrap());
+            let lid = vault.as_ref().map(Vault::lid);
+            let write = |n: usize| {
+                let s = Saved { active: n, ..Default::default() };
+                write_tabs(&d, &serde_json::to_vec(&s.snapshot(sealed)).unwrap(), 0, lid.as_ref())
+            };
+            let read = || past(&d, vault.as_ref());
+            assert!(matches!(read(), Past::Nothing));
+            write(1).unwrap();
+            assert!(matches!(read(), Past::Whole(s) if s.active == 1));
+            write(2).unwrap();
+            let file = d.join(if sealed { "tabs.duck" } else { "tabs.json" });
+            let raw = std::fs::read(&file).unwrap();
+            std::fs::write(&file, &raw[..raw.len() / 2]).unwrap();
+            assert!(matches!(read(), Past::Before(s) if s.active == 1));
+            // Il rovinato resta da parte; finché non si salva di nuovo, si riparte da quelle.
+            assert_eq!(std::fs::read(file.with_extension(format!("{}.damaged", file.extension().unwrap().to_str().unwrap()))).unwrap(), raw[..raw.len() / 2]);
+            assert!(matches!(read(), Past::Before(s) if s.active == 1));
+            // Pieno di zeri, come dopo che è mancata la corrente.
+            std::fs::write(&file, vec![0; raw.len()]).unwrap();
+            assert!(matches!(read(), Past::Before(s) if s.active == 1));
+            // Una scrittura che non riesce lo dice, e lascia ciò che c'era.
+            write(3).unwrap();
+            let wall = d.join("tabs.tmp");
+            std::fs::create_dir_all(wall.join("x")).unwrap();
+            assert!(write(4).is_err());
+            assert!(matches!(read(), Past::Whole(s) if s.active == 3));
+            std::fs::remove_dir_all(wall).unwrap();
+            // Presente ma illeggibile non è assente.
+            std::fs::remove_file(&file).unwrap();
+            std::fs::create_dir(&file).unwrap();
+            assert!(matches!(read(), Past::Unreadable(_)));
+            std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_failure_is_told_once_and_heals_only_by_itself() {
+        let mut h = Health::default();
+        let bad = || Err("disco pieno".to_string());
+        h.mark("a", bad());
+        assert_eq!(h.news.take().as_deref(), Some("disco pieno"));
+        for _ in 0..5 {
+            // Le schede si salvano, il testo no.
+            h.mark("", Ok(true));
+            h.mark("a", Ok(false));
+            h.mark("a", bad());
+            assert!(h.news.is_none() && h.bad.len() == 1);
+        }
+        // Va e viene: guarito, ma non se ne riparla subito.
+        h.mark("a", Ok(true));
+        assert!(h.bad.is_empty());
+        h.mark("", bad());
+        assert!(h.news.is_none() && h.bad.contains(""));
+    }
+
+    #[test]
+    fn a_vault_leaves_no_readable_tabs_behind() {
+        let d = folder("chiaro");
+        write_tabs(&d, b"{\"active\":1}", 0, None).unwrap();
+        assert!(matches!(past(&d, None), Past::Whole(_)) && d.join("tabs.before.json").exists());
+        let v = Vault::create(&d, "a").unwrap();
+        write_tabs(&d, b"{\"active\":1}", 2, Some(&v.lid())).unwrap();
+        assert!(!d.join("tabs.before.json").exists());
+        // Quelle di un'altra cassaforte non sono un guasto.
+        let e = folder("altra");
+        let w = Vault::create(&e, "a").unwrap();
+        std::fs::copy(d.join("tabs.duck"), e.join("tabs.duck")).unwrap();
+        assert!(matches!(past(&e, Some(&w)), Past::Nothing));
+        for d in [d, e] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
+    }
 
     #[test]
     fn schede_in_chiaro_solo_campi_ammessi() {

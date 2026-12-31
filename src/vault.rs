@@ -430,6 +430,18 @@ impl Vault {
         Ok(v)
     }
 
+    /// Schede chiuse con la chiave di un'altra cassaforte. Un file senza la sua targhetta è solo rovinato.
+    pub fn foreign_tabs(&self, raw: &[u8]) -> bool {
+        let id = raw.get(8..40);
+        let whole = raw.get(..8).is_some_and(|m| m == TABS.magic || m == TABS.old);
+        whole && id.is_some() && id != Some(&self.identity.id()) && !self.old.as_ref().is_some_and(|o| id == Some(&o.id()))
+    }
+
+    /// La password nuova vale già, ma qualche file è ancora chiuso con la chiave di prima: si riprova riaprendola.
+    pub fn unfinished(&self) -> bool {
+        self.old.is_some()
+    }
+
     /// Ciò che serve per riaprirla senza password. A metà di un cambio di password, niente.
     pub fn secret(&self) -> Option<&[u8]> {
         (self.old.is_none() && !self.lax).then_some(self.identity.seeds.as_slice())
@@ -554,13 +566,19 @@ impl Vault {
             }
             Ok(())
         };
-        again(&self.dir.join(HISTORY.name), &HISTORY)?;
-        again(&self.dir.join(TABS.name), &TABS)?;
-        for f in std::fs::read_dir(self.dir.join("console")).into_iter().flatten().flatten() {
-            if f.path().extension().is_some_and(|x| x == "duck") {
-                again(&f.path(), &CONSOLE)?;
-            }
+        // Uno che non riesce non ferma gli altri; ma finché ne resta uno la chiave di prima serve ancora.
+        let mut all = vec![again(&self.dir.join(HISTORY.name), &HISTORY)];
+        all.extend([TABS.name, TABS_BEFORE].map(|n| again(&self.dir.join(n), &TABS)));
+        match std::fs::read_dir(self.dir.join("console")) {
+            Ok(files) => all.extend(files.map(|f| match f {
+                Ok(f) if f.path().extension().is_some_and(|x| x == "duck") => again(&f.path(), &CONSOLE),
+                Ok(_) => Ok(()),
+                Err(e) => Err(e.into()),
+            })),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => all.push(Err(e.into())),
         }
+        all.into_iter().collect::<Result<(), Error>>()?;
         lock.write(&self.dir, &self.identity, None)?;
         self.old = None;
         Ok(())
@@ -577,6 +595,9 @@ impl Vault {
         }
     }
 }
+
+/// Le schede dell'ultima volta che si sono riaperte bene.
+pub const TABS_BEFORE: &str = "tabs.before.duck";
 
 /// Il turno fra più finestre, finché resta in vita.
 fn turn(dir: &Path) -> Option<std::fs::File> {
@@ -928,6 +949,56 @@ mod tests {
         v.data.profiles.clear();
         assert!(v.save().is_err() && v.change_password("c").is_err());
         assert_eq!(std::fs::read(d.join("vault.duck")).unwrap(), now);
+    }
+
+    /// Un testo che non si riesce a riscrivere non ferma gli altri, e la chiave di prima resta finché serve.
+    #[test]
+    fn a_change_that_cannot_finish_keeps_the_old_key() {
+        let d = dir("resta");
+        as_before(&d, "a");
+        let mut v = Vault::unlock(&d, "a").unwrap();
+        std::fs::write(d.join("console/z-z.0.duck"), v.lid().seal(b"ultimo").unwrap()).unwrap();
+        // Al posto del file provvisorio c'è una cartella piena: scrivere lì non riesce.
+        let wall = d.join("console/a-b.0.tmp");
+        std::fs::create_dir_all(wall.join("x")).unwrap();
+        v.change_password("b").unwrap();
+        assert!(v.unfinished());
+        whole(&v);
+        let again = Vault::unlock(&d, "b").unwrap();
+        assert!(again.unfinished());
+        whole(&again);
+        let id = again.lid().id;
+        assert_eq!(std::fs::read(d.join("console/z-z.0.duck")).unwrap().get(8..40), Some(id.as_slice()), "gli altri sono già a posto");
+        std::fs::remove_dir_all(wall).unwrap();
+        let done = Vault::unlock(&d, "b").unwrap();
+        assert!(!done.unfinished());
+        whole(&done);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_listed_is_not_an_empty_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = dir("muta");
+        as_before(&d, "a");
+        let mut v = Vault::unlock(&d, "a").unwrap();
+        let console = d.join("console");
+        let allow = |m| std::fs::set_permissions(&console, std::fs::Permissions::from_mode(m)).unwrap();
+        allow(0o000);
+        if std::fs::read_dir(&console).is_ok() {
+            // Root legge comunque: qui non c'è niente da provare.
+            return allow(0o700);
+        }
+        v.change_password("b").unwrap();
+        assert!(v.unfinished());
+        drop(v);
+        assert!(Vault::unlock(&d, "b").unwrap().unfinished());
+        allow(0o700);
+        let v = Vault::unlock(&d, "b").unwrap();
+        assert!(!v.unfinished());
+        whole(&v);
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

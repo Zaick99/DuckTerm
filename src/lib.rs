@@ -10,6 +10,7 @@ mod handset;
 pub mod app;
 pub mod bundle;
 mod clock;
+mod risk;
 pub mod capture;
 mod compare;
 mod digest;

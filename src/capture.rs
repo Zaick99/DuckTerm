@@ -451,17 +451,7 @@ fn mentions(line: &str, a: &Address) -> bool {
 }
 
 /// Comandi che su molte macchine insieme meritano una conferma.
-pub fn risky(command: &str) -> bool {
-    let words: Vec<String> = command.split(|c: char| c.is_whitespace() || ";|&".contains(c)).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
-    let bare = |w: &String| w.rsplit('/').next().unwrap_or("").to_string();
-    words.iter().enumerate().any(|(i, w)| {
-        let b = bare(w);
-        ["reload", "reboot", "shutdown", "poweroff", "halt", "mkfs", "dd", "rm", "del", "erase", "format", "write", "wipefs", "init"].contains(&b.as_str())
-            && (b != "init" || words.get(i + 1).is_some_and(|n| n == "0" || n == "6"))
-            && (b != "write" || words.get(i + 1).is_some_and(|n| n == "erase"))
-            || b.starts_with("mkfs.")
-    })
-}
+pub use crate::risk::risky;
 
 #[cfg(test)]
 mod tests {

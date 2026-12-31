@@ -64,6 +64,89 @@ fn locked_key_asks_for_the_passphrase() {
     assert_eq!(seen, ["Host mai visto", "Chiave protetta"]);
 }
 
+// HOME e agente sono globali: soltanto il processo figlio vede le chiavi di prova.
+#[test]
+fn openssh_isolated() {
+    use std::fs;
+    if std::env::var_os("DUCKTERM_SSH_CHILD").is_none() {
+        let home = std::env::temp_dir().join(format!("duckterm-openssh-{}", std::process::id()));
+        fs::create_dir(&home).unwrap();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "openssh_isolated", "--nocapture"])
+            .env("DUCKTERM_SSH_CHILD", "1")
+            .env("HOME", &home)
+            .env_remove("SSH_AUTH_SOCK")
+            .status()
+            .unwrap();
+        fs::remove_dir_all(home).unwrap();
+        assert!(status.success());
+        return;
+    }
+    let Some(mut srv) = server("openssh", "") else {
+        return;
+    };
+    let dir = PathBuf::from(std::env::var_os("HOME").unwrap()).join(".ssh");
+    fs::create_dir(&dir).unwrap();
+    fs::copy(srv.dir.join("locked"), dir.join("id_ed25519")).unwrap();
+    let hosts = dir.join("known_hosts");
+    let host = fs::read_to_string(srv.dir.join("host.pub")).unwrap();
+    fs::write(&hosts, format!("[127.0.0.1]:{} {host}", srv.port)).unwrap();
+    assert!(Command::new("ssh-keygen").args(["-q", "-H", "-f"]).arg(&hosts).status().unwrap().success());
+    let hashed = fs::read_to_string(&hosts).unwrap();
+    assert!(hashed.starts_with("|1|"));
+    let mut p = profile(&srv);
+    p.auth = duckterm::model::Auth::Auto;
+    p.key.clear();
+    p.reuse = false;
+    let s = open(p.clone(), vec![]);
+    let tries = std::cell::Cell::new(0);
+    let seen = until(
+        &s,
+        |title| {
+            assert_eq!(title, "Chiave protetta");
+            tries.set(tries.get() + 1);
+            Some(vec![if tries.get() == 3 { "papera" } else { "no" }.into()])
+        },
+        is_open,
+    );
+    assert_eq!(seen.len(), 3);
+    assert_eq!(fs::read_to_string(&hosts).unwrap(), hashed);
+    let cancelled = open(p.clone(), vec![]);
+    assert_eq!(until(&cancelled, |_| None, |s| failed(s).is_some()), ["Chiave protetta"]);
+    assert!(failed(&cancelled).unwrap().contains("annullato"));
+    fs::write(&hosts, format!("{hashed}@revoked\t{hashed}")).unwrap();
+    let revoked = open(p, vec![]);
+    assert!(until(&revoked, |_| None, |s| failed(s).is_some()).is_empty());
+    assert!(failed(&revoked).unwrap().contains("revocata"), "{:?}", failed(&revoked));
+
+    // Lo stesso server deve ora provare il possesso della chiave certificata.
+    srv.child.kill().unwrap();
+    srv.child.wait().unwrap();
+    keygen(&srv.dir.join("ca"), "");
+    let ca = fs::read_to_string(srv.dir.join("ca.pub")).unwrap();
+    assert!(Command::new("ssh-keygen").current_dir(&srv.dir)
+        .args(["-q", "-s", "ca", "-I", "test", "-h", "-n", "127.0.0.1", "-V", "-1m:+1h", "host.pub"]).status().unwrap().success());
+    let config = srv.dir.join("conf");
+    let mut conf = fs::OpenOptions::new().append(true).open(&config).unwrap();
+    writeln!(conf, "HostCertificate {}", srv.dir.join("host-cert.pub").display()).unwrap();
+    srv.child = Command::new(SSHD).args(["-D", "-f"]).arg(config).spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while std::net::TcpStream::connect(("127.0.0.1", srv.port)).is_err() {
+        assert!(Instant::now() < deadline && srv.child.try_wait().unwrap().is_none());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let authority = format!("@cert-authority [127.0.0.1]:{} {ca}", srv.port);
+    fs::write(&hosts, &authority).unwrap();
+    let mut p = profile(&srv);
+    p.reuse = false;
+    let certified = open(p.clone(), vec![]);
+    assert!(until(&certified, |_| None, is_open).is_empty());
+    fs::write(&hosts, format!("{authority}@revoked * {ca}")).unwrap();
+    let revoked = open(p, vec![]);
+    assert!(until(&revoked, |_| None, |s| failed(s).is_some()).is_empty());
+    assert!(failed(&revoked).unwrap().contains("revocata"), "{:?}", failed(&revoked));
+}
+
 #[test]
 fn forwards_through_a_jump() {
     let Some(srv) = server("fwd", "") else { return };

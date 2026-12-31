@@ -97,6 +97,36 @@ jobs:
           # The installer is the same program: its name tells it what to do.
           cp dist/DuckTerm.exe dist/DuckTerm-Setup.exe
           cp dist/DuckTerm-arm64.exe dist/DuckTerm-Setup-arm64.exe
+      - name: Verify Windows publisher signatures
+        shell: pwsh
+        env:
+          REQUIRE_SIGNED: ${{ vars.REQUIRE_PLATFORM_SIGNATURES }}
+        run: |
+          foreach ($file in Get-ChildItem dist/*.exe) {
+            $sig = Get-AuthenticodeSignature -FilePath $file.FullName
+            if ($sig.Status -eq 'NotSigned' -and $env:REQUIRE_SIGNED -ne '1') {
+              Write-Warning "$($file.Name) is unsigned"
+            } elseif ($sig.Status -ne 'Valid') { throw "$($file.Name): $($sig.Status)" }
+          }
+      - name: Install over the previous release, data untouched
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern DuckTerm-Setup.exe --dir previous
+          if ($LASTEXITCODE) { throw 'no previous installer' }
+          $exe = "$env:LOCALAPPDATA\Programs\DuckTerm\DuckTerm.exe"; $data = "$env:APPDATA\duck\DuckTerm"
+          New-Item -ItemType Directory -Force $data | Out-Null; Set-Content "$data\upgrade-test" kept
+          foreach ($setup in 'previous\DuckTerm-Setup.exe', 'dist\DuckTerm-Setup.exe') {
+            $p = Start-Process $setup /S -Wait -PassThru
+            if ($p.ExitCode) { throw "$setup exits $($p.ExitCode)" }
+          }
+          if ((Get-FileHash $exe).Hash -ne (Get-FileHash dist\DuckTerm.exe).Hash) { throw 'the new version did not take the place of the previous one' }
+          if ((Get-Content "$data\upgrade-test") -ne 'kept') { throw 'the data did not survive' }
+          $p = Start-Process $exe -PassThru; Start-Sleep 10
+          if ($p.HasExited -and $p.ExitCode) { throw "the installed version exits $($p.ExitCode)" }
+          if (-not $p.HasExited) { Stop-Process $p }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: windows, path: dist, if-no-files-found: error }
 
@@ -119,6 +149,13 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       - run: test "$(plutil -extract CFBundleShortVersionString raw target/dmg/DuckTerm.app/Contents/Info.plist)" = "${{ needs.version.outputs.version }}"
+      - name: Verify macOS signature and notarization in strict mode
+        if: vars.REQUIRE_PLATFORM_SIGNATURES == '1'
+        run: |
+          spctl --assess --type execute target/dmg/DuckTerm.app
+          xcrun stapler validate dist/*.dmg
+      - name: The program in the bundle starts
+        run: test "$(target/dmg/DuckTerm.app/Contents/MacOS/DuckTerm -V)" = "DuckTerm ${{ needs.version.outputs.version }}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: macos, path: dist, if-no-files-found: error }
 
@@ -133,11 +170,23 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { persist-credentials: false }
-      - run: sudo apt-get update && sudo apt-get install -y libudev-dev
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev xvfb xauth libxkbcommon-x11-0 libgl1-mesa-dri
       - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal
       - run: cargo build --release --locked
       - run: packaging/linux/build.sh
       - run: test "$(dpkg-deb -f dist/*.deb Version)" = "${{ needs.version.outputs.version }}"
+      - name: Install over the previous release and bring back its tabs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          arch=$(dpkg --print-architecture)
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern "*$arch.deb" --dir previous
+          sudo apt-get install -y ./previous/*.deb
+          program=$(readlink -f "$(command -v DuckTerm || command -v duckterm)")
+          cp "$program" previous/DuckTerm
+          sudo apt-get install -y ./dist/*.deb
+          test "$("$program" -V)" = "DuckTerm ${{ needs.version.outputs.version }}"
+          xvfb-run -a python3 scripts/quality_cli.py "$program" previous/DuckTerm
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: '${{ matrix.os }}', path: dist, if-no-files-found: error }
 
@@ -189,6 +238,32 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: android, path: 'dist/DuckTerm-${{ needs.version.outputs.version }}-android.apk', if-no-files-found: error }
 
+  android-upgrade:
+    needs: [version, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: android, path: dist }
+      - name: Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"; image='system-images;android-34;aosp_atd;x86_64'
+          "$sdk/sdkmanager" emulator platform-tools "$image" > /dev/null
+          echo no | "$sdk/avdmanager" create avd -f -n upgrade -k "$image"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd upgrade -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emulator.log; exit 1; }
+      - name: Install over the previous release, data kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern '*-android.apk' --dir previous
+          scripts/android_upgrade.sh previous/*.apk "dist/DuckTerm-$VERSION-android.apk" "$VERSION"
+
   ios:
     needs: version
     if: needs.version.outputs.fresh == '1' && !inputs.candidate && !inputs.signature
@@ -198,12 +273,20 @@ jobs:
         with: { persist-credentials: false }
       - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal && rustup target add aarch64-apple-ios
       - run: packaging/ios/build.sh
+      - name: Check iOS distribution prerequisites
+        if: vars.REQUIRE_PLATFORM_SIGNATURES == '1'
+        run: |
+          app=target/ios/Payload/DuckTerm.app
+          test -s "$app/embedded.mobileprovision"
+          codesign --verify --strict --deep "$app"
+          codesign -dv "$app" 2>&1 | grep '^Authority=Apple Distribution:'
+
       - run: test "$(plutil -extract CFBundleShortVersionString raw target/ios/Payload/DuckTerm.app/Info.plist)" = "${{ needs.version.outputs.version }}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: ios, path: dist, if-no-files-found: error }
 
   candidate:
-    needs: [version, test, windows, macos, linux, android, ios]
+    needs: [version, test, windows, macos, linux, android, android-upgrade, ios]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

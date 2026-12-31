@@ -1,4 +1,6 @@
-"""Linux smoke test: xvfb-run -a python3 scripts/quality_cli.py target/debug/DuckTerm."""
+"""Linux smoke test: xvfb-run -a python3 scripts/quality_cli.py target/debug/DuckTerm [previous DuckTerm].
+
+With a previous version, the new one must also bring back the tabs that version left open."""
 import json
 import os
 from pathlib import Path
@@ -35,10 +37,14 @@ def launch(binary, home, args, expected):
         proc.wait(timeout=5)
 
 
-with tempfile.TemporaryDirectory() as folder:
-    home = Path(folder)
-    (home / 'settings.json').write_text(json.dumps({'update': False, 'reopen': True}))
-    binary = Path(sys.argv[1]).resolve(strict=True)
-    launch(binary, home, [], [])
-    launch(binary, home, ['--local'], ['Local'])
-    launch(binary, home, [], ['Local'])
+def main(binary, previous=None):
+    with tempfile.TemporaryDirectory() as folder:
+        home = Path(folder)
+        (home / 'settings.json').write_text(json.dumps({'update': False, 'reopen': True}))
+        launch(binary, home, [], [])
+        launch(previous or binary, home, ['--local'], ['Local'])
+        launch(binary, home, [], ['Local'])
+
+
+if __name__ == '__main__':
+    main(*(Path(a).resolve(strict=True) for a in sys.argv[1:]))

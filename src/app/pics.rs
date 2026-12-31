@@ -21,7 +21,7 @@ macro_rules! arts {
 }
 
 arts! {
-    Info "info", Look "look", Connections "connections", Groups "groups", Shell "shell", Hints "hints", Edit "edit",
+    Info "info", Hello "info", Look "look", Connections "connections", Groups "groups", Shell "shell", Hints "hints", Edit "edit",
     Vault "vault", VaultOpen "vault_open", VaultNew "vault_new", Updates "updates", Permits "permits",
     Ssh "kind_ssh", Telnet "kind_telnet", Serial "kind_serial", Tcp "kind_tcp", Local "kind_local",
     Warn "say_warn", Guard "say_guard", Private "say_private", Import "say_import", Export "say_export", Done "say_done",
@@ -42,6 +42,7 @@ impl Art {
             Art::Look => tr("Aspetto"),
             Art::Ssh | Art::Telnet | Art::Serial | Art::Tcp | Art::Local | Art::Connections => tr("Connessioni"),
             Art::Done => tr("Fatto"),
+            Art::Hello => tr("Primo avvio"),
             Art::Paste | Art::Close => tr("Sessioni"),
             _ => tr("Avviso"),
         }
@@ -83,6 +84,34 @@ pub fn hero(ui: &mut Ui, p: &Palette, a: Art, title: &str, note: &str) {
         crate::motion::enter(ui, id.with("testo"), 0, from, vec2(12.0, 0.0), 0.06);
     });
     ui.add_space(10.0);
+}
+
+/// Una scheda da scegliere: la figura, il nome, cosa fa e la freccia. `n` è il posto nella fila, da cui
+/// dipende quando entra.
+#[allow(clippy::too_many_arguments)]
+pub fn entry(ui: &mut Ui, p: &Palette, a: Art, title: &str, note: &str, size: Vec2, on: bool, n: usize) -> egui::Response {
+    let from = crate::motion::mark(ui);
+    let (r, resp, k) = duck::card(ui, p, size, on, title, Sense::click());
+    let side = size.y / 1.5;
+    let at = Rect::from_center_size(r.left_center() + vec2(size.y / 2.0, 0.0), Vec2::splat(side + 5.0 * k));
+    art(ui, p, a, at);
+    let left = r.left() + size.y;
+    let big = size.y > 80.0;
+    let room = r.right() - left - 34.0;
+    let mut job = egui::text::LayoutJob::simple_singleline(title.into(), duck::display(if big { 15.0 } else { 13.5 }), p.label);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+    let name = ui.painter().layout_job(job);
+    let mut job = egui::text::LayoutJob::simple(note.into(), FontId::proportional(11.5), p.label_2, room);
+    job.wrap.max_rows = 2;
+    let about = ui.painter().layout_job(job);
+    let top = r.center().y - (name.size().y + 3.0 + about.size().y) / 2.0;
+    let under = top + name.size().y + 3.0;
+    ui.painter().galley(pos2(left, top), name, p.label);
+    ui.painter().galley(pos2(left, under), about, p.label_2);
+    let c = r.right_center() - vec2(18.0 - 4.0 * k, 0.0);
+    ui.painter().line(vec![c + vec2(-2.5, -5.0), c + vec2(2.5, 0.0), c + vec2(-2.5, 5.0)], Stroke::new(1.8_f32, p.label_3.lerp_to_gamma(p.accent, k)));
+    crate::motion::enter(ui, egui::Id::unique(("scheda", title, n)), 0, from, vec2(0.0, 18.0), 0.05 * n as f64);
+    resp
 }
 
 /// Quante cose, in grande, col loro nome sotto; i numeri salgono comparendo.
@@ -198,6 +227,16 @@ pub fn art(ui: &Ui, _p: &Palette, a: Art, r: Rect) {
         t
     });
     egui::Image::new(&t).paint_at(ui, r);
+}
+
+/// Il contenuto di un dialogo. Sul telefono, con la tastiera aperta, può essere più alto dello schermo: scorre,
+/// così i tasti in fondo si raggiungono sempre.
+pub fn fit<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    if !duck::PHONE {
+        return add(ui);
+    }
+    let room = (ui.ctx().content_rect().height() - 48.0).max(80.0);
+    egui::ScrollArea::vertical().id_salt("dialogo che scorre").max_height(room).min_scrolled_height(room).show(ui, add).inner
 }
 
 macro_rules! files {

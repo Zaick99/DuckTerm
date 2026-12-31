@@ -601,7 +601,7 @@ impl App {
                         }
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                             ui.add(egui::Label::new(&q.name).truncate());
-                            ui.add(egui::Label::new(RichText::new(q.place()).size(11.0).color(p.label_2)).truncate());
+                            ui.add(egui::Label::new(RichText::new(q.endpoint()).size(11.0).color(p.label_2)).truncate());
                         });
                     });
                 });

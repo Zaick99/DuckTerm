@@ -6,6 +6,14 @@ Everything DuckTerm does, in detail. For the short version, and the downloads, s
 [Phone](#on-a-phone) · [Connections](#connections) · [Encryption](#encryption) · [Updates](#updates) ·
 [Packages](#packages)
 
+## Start without a mouse
+
+On first launch, create a vault, import a DuckTerm backup or try a private session. Private mode applies to new sessions until you switch it off. A shell can still keep its own history.
+
+Use **Ctrl+Shift** (on macOS, **Command**) with **N** for the connection picker, **D** to open the picker in a new pane on the right, **E** to toggle the file explorer where available, or **O** to move to the next pane. **Ctrl+comma** (**Command+comma** on macOS) opens Settings. Close any confirmation dialog first.
+
+The confirmation for risky commands in groups and agents is a warning, not a sandbox. It recognises common nested commands and destructive options, but cannot predict what an alias, script or remote program does. Check the targets and use restricted accounts.
+
 ## Everything by dragging
 
 **No key combination to learn.** Take a tab, or the title of a pane, and put it where
@@ -171,6 +179,10 @@ has it, `find / -name app.conf` with the servers that have the file.
   Otherwise a prompt is only an estimate of completion. `echo check; false` and `echo check; true` both print
   `check`; text alone cannot tell them apart. The agent's `[done]` does not mean exit status zero. Terminal
   markers can be printed by programs too: never use them as proof to authorize another operation.
+- **Exit codes from your servers.** DuckTerm does not add anything to the commands it sends, so a plain Bash or Zsh over SSH gives
+  *result not verified*. To see which machines failed, add one line on each server: in `~/.bashrc`
+  `PROMPT_COMMAND='printf "\033]133;D;%s\007" "$?"'"${PROMPT_COMMAND:+;$PROMPT_COMMAND}"`, or in `~/.zshrc`
+  `precmd() { printf '\033]133;D;%s\007' "$?" }`. Then the summary counts the codes, machine by machine.
 - **Slow hosts.** After 120 seconds a pending result is uncertain. Continue observing to wait for a late
   answer without resending the command. A timeout does not stop the remote process.
 - **Tables and addresses, tidied up.** `ip a`, `df`, `docker ps`, `show interfaces status`, `show vlan`, `swctrl port show` and many
@@ -204,8 +216,10 @@ which apply to all its connections wherever they have no choice of their own. A 
 from the page of the **+**, which shows the ones installed on this computer, and drop its tab on a group.
 
 - **It asks once.** When its tab joins a group, DuckTerm asks whether to give it the group: while it stays there, or for 5, 15, 30
-  or 60 minutes. The answer covers reading and running, on every connection of the group, including those you add or reconnect
-  later. It ends when the tab leaves the group, the time runs out, you revoke it or the vault locks; only then does it ask again.
+  or 60 minutes. The answer covers reading and running, on every connection of the group. **Also for connections you add later** is on:
+  turn it off to give only the consoles open now. Those keep the permission when they reconnect; for the others, revoke it and let
+  the agent ask again. With it on, a console that joins the group shows a line saying the agent can use it
+  (not in local shells on Windows). It ends when the tab leaves the group, the time runs out, you revoke it or the vault locks; only then does it ask again.
   An agent typed by hand in a shell is asked the first time it uses the group.
 - **Each group can have its own rule**, in **Settings › Permissions** or on the page of the group: ask once, read only, run
   without asking, or never. The same page lists the agents that have access now.
@@ -277,6 +291,8 @@ what is behind; the text and the bar at the top stay solid. On Linux it needs a 
 - **It opens on your connections**: tap one to open it, hold it to change it.
 - **Two rows of keys** above the keyboard: Esc, Tab, Ctrl, Alt, the arrows, the symbols a phone hides. Held down, they repeat.
 - **Hold a word** in the console to select it, slide to extend, then **Copy** or **Paste**. **Two fingers** change the size of the text.
+- **More consoles together**: one below the other upright, side by side when you turn the phone. When they do not fit, as while you
+  type, you see one at a time: the row of names above switches. The button in a pane's title enlarges it.
 - **Back** goes up one page; from a console it leaves DuckTerm open behind.
 
 **On iPhone and iPad** a second tap on the console hides the keyboard. There is no local shell and no serial port, and iOS suspends
@@ -383,16 +399,35 @@ servers without a post-quantum exchange. Telnet and raw TCP are not encrypted at
 They are in `%APPDATA%\duck\DuckTerm`, `~/.config/duck/DuckTerm` or
 `~/Library/Application Support/duck/DuckTerm`; `DUCKTERM_HOME` moves them.
 
+## If something goes wrong
+
+- **Tabs did not come back.** DuckTerm says whether the last save was damaged or unreadable. It reopens the one before when there is
+  one, and keeps the damaged file in the data folder with a name ending in `damaged`. Saved connections are in the vault, not there.
+- **Password change to be completed.** The new password already works; some console text is still sealed with the previous key. Free
+  some disk space or fix the permissions of the data folder, then lock and open the vault: DuckTerm finishes by itself.
+- **An update did not install.** The reason appears at the next start. If DuckTerm does not open at all after an update, the previous
+  program is beside it until the new one has run for a while: `.DuckTerm.before` on Linux, `DuckTerm.old-….exe` on Windows,
+  `.DuckTerm-vecchio-….app` on macOS. Give it back the original name. With the `.deb` there is no such copy: install the previous
+  package from the releases page.
+- **Keep a backup**: **Settings › Vault › Export** makes one file with everything, protected by the vault password in use at export time.
+
 ## Updates
 
 **It updates itself.** Once a day DuckTerm asks GitHub whether there is a newer version; it sends nothing
 about you or your connections. The new one is downloaded, its SHA-256 checked, and it takes the place of
-the old one when you close the window, or at once with **Update**. A session is never closed for an
-update. The `.deb` asks for the administrator password; on phones the button opens the download page.
+the old one when you close the window. **Update** does it at once: it closes the open sessions, after telling you how many. On Windows
+and with the Linux archive, if the new version ends with an error in its first seconds after **Restart now**, the previous one comes back,
+tells you why and installs that version again only if you ask. On macOS, with the `.deb`, or when the update is installed as you close the
+window, nobody is there to notice: see [If something goes wrong](#if-something-goes-wrong). The `.deb` asks for the administrator password; on iPhone and iPad the button opens the download page.
 **Automatic updates**, in the settings, turns it off.
 
+**On Android** DuckTerm only tells you that there is a new version. Press **Update** and it downloads the APK, checks its signature
+and SHA-256, and installs it over the app: connections and vault stay. The first time Android asks you to allow DuckTerm to install
+apps; from Android 12 on, later updates usually need no other confirmation. Open sessions close, and you open DuckTerm again.
+**On iPhone and iPad** an app cannot replace itself: install the new `.ipa` over the old one with AltStore or Sideloadly.
+
 **Manifest signature.** New builds require an embedded release signer and a valid signature for the exact version
-before installing a desktop update. An empty signer list disables installation, not verification. Older versions
+before installing an update. An empty signer list disables installation, not verification. Older versions
 may only check the hash. See [release signing and transition](signing.md) before upgrading.
 
 ## Packages

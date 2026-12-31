@@ -6,6 +6,8 @@ use crate::lang::{self, tr};
 use crate::tf;
 use eframe::egui::{self, Align, CentralPanel, Color32, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel, Rect, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2};
 
+mod journal;
+
 use super::frame;
 use super::panes::Thing;
 use super::pics::{self, Art, Pic};
@@ -130,6 +132,7 @@ fn sections() -> [Section; 10] {
 /// Cosa la pagina ricorda da un fotogramma all'altro.
 #[derive(Default)]
 pub struct Prefs {
+    journal: journal::Log,
     at: usize,
     /// Sul telefono: si è dentro a una sezione, e non nell'elenco.
     inside: bool,
@@ -230,7 +233,7 @@ impl Sheet<'_> {
         let done = Frame::new().inner_margin(Margin::symmetric(16, 9)).show(ui, |ui| {
             let text = |ui: &mut Ui| {
                 if note.is_empty() {
-                    ui.label(name);
+                    ui.add(egui::Label::new(name).wrap());
                     return;
                 }
                 ui.vertical(|ui| {
@@ -240,7 +243,7 @@ impl Sheet<'_> {
                 });
             };
             ui.set_width(ui.available_width());
-            if below || ui.available_width() < 400.0 {
+            if below || ui.available_width() < 520.0 {
                 text(ui);
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(add);
@@ -261,13 +264,15 @@ impl Sheet<'_> {
                         }
                         ui.add_space(6.0);
                     }
-                    let half = ui.available_width() * if step { 1.0 } else { 0.54 };
+                    // Il selettore dei colori con il campione richiede 220 + 62 punti più i margini.
+                    let width = ui.available_width();
+                    let half = if step { width } else { (width * 0.54).min(width - 304.0) };
                     ui.scope(|ui| {
                         ui.set_width(half);
                         text(ui);
                     });
                     if !step {
-                        ui.with_layout(Layout::right_to_left(Align::Center), add);
+                        ui.with_layout(Layout::right_to_left(Align::Center).with_main_wrap(true), add);
                     }
                 });
             }
@@ -348,7 +353,7 @@ impl Sheet<'_> {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             ui.add_space(16.0);
-            ui.label(RichText::new(title.to_uppercase()).size(11.0).color(self.p.label_3));
+            ui.add(egui::Label::new(RichText::new(title.to_uppercase()).size(11.0).color(self.p.label_3)).wrap());
         });
     }
 }
@@ -583,6 +588,7 @@ impl App {
             Some(Do::Create) => self.dialog = Some(Dialog::Create { a: String::new(), b: String::new(), then: None, focus: true }),
             Some(Do::Change) => self.dialog = Some(Dialog::ChangePassword { a: String::new(), b: String::new(), focus: true }),
             Some(Do::Update) => match self.updater.state() {
+                State::Offer(v) => self.dialog = Some(Dialog::Update { version: v.to_string(), admin: false }),
                 State::Ready(v, how, _) => self.dialog = Some(Dialog::Update { version: v.to_string(), admin: matches!(how, crate::update::How::Deb(_)) }),
                 _ => ctx.open_url(egui::OpenUrl::new_tab(crate::update::PAGE)),
             },
@@ -789,7 +795,7 @@ impl App {
 
     fn list(&mut self, ui: &mut Ui, p: &Palette, narrow: bool) -> Option<(usize, Option<String>)> {
         let mut open = None;
-        let news = matches!(self.updater.state(), State::Ready(..) | State::ByHand(..));
+        let news = matches!(self.updater.state(), State::Ready(..) | State::Offer(_) | State::ByHand(..));
         ui.spacing_mut().item_spacing.y = 1.0;
         let plate = ui.painter().add(Shape::Noop);
         let top = ui.cursor().top();
@@ -810,7 +816,12 @@ impl App {
                 group = s.group;
             }
             let on = k == self.prefs.at && !duck::PHONE;
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if duck::PHONE { 46.0 } else { 38.0 }), Sense::click());
+            let label = (!narrow).then(|| {
+                let reserved = if k == UPDATES && news { 63.0 } else { 47.0 };
+                ui.painter().layout(s.title.into(), duck::display(12.5), if on { p.accent_text } else { p.label }, (ui.available_width() - reserved).max(1.0))
+            });
+            let height = label.as_ref().map_or(0.0, |g| g.size().y + 8.0).max(if duck::PHONE { 46.0 } else { 38.0 });
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, s.title));
             if on {
                 // L'evidenza è una sola, e scivola sulla sezione scelta.
@@ -821,8 +832,8 @@ impl App {
                 ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
             }
             self.badge(ui, p, k, Rect::from_center_size(r.left_center() + vec2(19.0, 0.0), Vec2::splat(26.0)));
-            if !narrow {
-                ui.painter().text(r.left_center() + vec2(41.0, 0.0), egui::Align2::LEFT_CENTER, s.title, duck::display(12.5), if on { p.accent_text } else { p.label });
+            if let Some(label) = label {
+                ui.painter().galley(r.left_center() + vec2(41.0, -label.size().y / 2.0), label, p.label);
             }
             if k == UPDATES && news {
                 ui.painter().circle_filled(if narrow { r.right_top() + vec2(-6.0, 6.0) } else { r.right_center() - vec2(12.0, 0.0) }, 3.5, p.accent);
@@ -861,7 +872,7 @@ impl App {
                         let (r, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
                         pics::art(ui, p, art, r);
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            ui.add(egui::Label::new(RichText::new(title).font(duck::display(18.0))).truncate());
+                            ui.add(egui::Label::new(RichText::new(title).font(duck::display(18.0))).wrap());
                         });
                     });
                     return;
@@ -1052,6 +1063,7 @@ impl App {
         if cfg!(handheld) {
             return;
         }
+        self.prefs.journal.show(ui, sheet);
         let safe_mode = self.set.safe_mode;
         let open = matches!(self.safe, Safe::Open(_));
         sheet.card(ui, tr("Accesso degli agenti"), |ui, sheet| {
@@ -1073,6 +1085,9 @@ impl App {
                 let mut note = format!("{} · {until}", t.group);
                 if t.leads.is_some() {
                     note = format!("{} · {note}", tr("orchestratore"));
+                }
+                if let Some(n) = a.only.filter(|_| !no) {
+                    note = format!("{note} · {}", tf!("solo le {} di quando hai detto sì", n));
                 }
                 if let Some(l) = a.last {
                     note = format!("{note} · {l}");
@@ -1128,15 +1143,19 @@ impl App {
             State::Checking => tr("Controllo…").into(),
             State::Latest => tr("Hai già l'ultima").into(),
             State::Downloading(v) => tf!("Scarico la {}…", v),
+            State::Installing(v) => tf!("Installo la {}…", v),
+            State::Offer(v) => tf!("C'è la {}", v),
+            State::Ready(v, ..) if self.updater.on_trial(*v) => tf!("La {} è pronta: riavvia per provarla", v),
             State::Ready(v, ..) => tf!("La {} è pronta: si installa quando chiudi DuckTerm", v),
+            State::Installed(v) => tf!("La {} è installata: si usa riaprendo DuckTerm", v),
             State::ByHand(v, why) => tf!("C'è la {}. {}", v, why),
             State::Failed(e) => tf!("Non riuscito: {}", e),
         };
         sheet.card(ui, tr("Stato"), |ui, sheet| {
             sheet.row(ui, concat!("DuckTerm ", env!("CARGO_PKG_VERSION")), &note, |ui| match &s {
-                State::Checking | State::Downloading(_) => drop(ui.spinner()),
-                State::Latest => drop(duck::chip(ui, tr("Aggiornata"), p.green)),
-                State::Ready(v, ..) | State::ByHand(v, _) => drop(duck::chip(ui, &tf!("Nuova: {}", v), p.accent)),
+                State::Checking | State::Downloading(_) | State::Installing(_) => drop(ui.spinner()),
+                State::Latest | State::Installed(_) => drop(duck::chip(ui, tr("Aggiornata"), p.green)),
+                State::Ready(v, ..) | State::Offer(v) | State::ByHand(v, _) => drop(duck::chip(ui, &tf!("Nuova: {}", v), p.accent)),
                 State::Failed(_) => drop(duck::chip(ui, tr("Non riuscito"), p.red)),
                 State::Idle => {}
             });
@@ -1146,13 +1165,18 @@ impl App {
                         *act = Some(Do::Update);
                     }
                 }),
+                State::Offer(_) => sheet.row(ui, tr("Installa adesso"), tr("La scarica e la installa sopra a questa: i dati restano"), |ui| {
+                    if duck::primary(ui, p, tr("Aggiorna")).clicked() {
+                        *act = Some(Do::Update);
+                    }
+                }),
                 State::ByHand(..) => sheet.row(ui, tr("Installa adesso"), tr("Apre la pagina con i file da scaricare"), |ui| {
                     if duck::primary(ui, p, tr("Aggiorna")).clicked() {
                         *act = Some(Do::Update);
                     }
                 }),
                 _ => sheet.row(ui, tr("Cerca una versione nuova"), "", |ui| {
-                    let busy = matches!(s, State::Checking | State::Downloading(_));
+                    let busy = matches!(s, State::Checking | State::Downloading(_) | State::Installing(_) | State::Installed(_));
                     if ui.add_enabled(!busy, egui::Button::new(tr("Controlla ora"))).clicked() {
                         let ctx = ui.ctx().clone();
                         self.updater.check(&ctx);
@@ -1166,12 +1190,20 @@ impl App {
             });
         });
         sheet.card(ui, tr("Automatici"), |ui, sheet| {
-            sheet.check(ui, &mut self.set.update, tr("Aggiornamenti automatici"), tr("DuckTerm si tiene aggiornato da solo"));
+            // Sul telefono si cerca soltanto: a scaricare si comincia premendo.
+            let (title, note) = if cfg!(handheld) { (tr("Cerca ogni giorno"), tr("Avvisa quando c'è una versione nuova")) } else { (tr("Aggiornamenti automatici"), tr("DuckTerm si tiene aggiornato da solo")) };
+            sheet.check(ui, &mut self.set.update, title, note);
         });
         sheet.card(ui, tr("Come funziona"), |ui, sheet| {
             sheet.step(ui, '\u{f0c2}', tr("Cerca"), tr("Una volta al giorno chiede a GitHub se c'è una versione nuova. Non manda nient'altro"));
             sheet.step(ui, '\u{f019}', tr("Scarica e controlla"), tr("L'impronta SHA-256 del file deve essere quella pubblicata, altrimenti si butta"));
-            sheet.step(ui, '\u{f011}', tr("Installa quando chiudi"), tr("Le sessioni aperte non si interrompono mai da sole"));
+            if cfg!(target_os = "ios") {
+                // La installa chi ha firmato l'app, da fuori.
+            } else if cfg!(handheld) {
+                sheet.step(ui, '\u{f011}', tr("Installa quando premi Aggiorna"), tr("Le sessioni aperte non si interrompono mai da sole"));
+            } else {
+                sheet.step(ui, '\u{f011}', tr("Installa quando chiudi"), tr("Le sessioni aperte non si interrompono mai da sole"));
+            }
         });
     }
 
@@ -1446,7 +1478,7 @@ impl App {
     fn connect_rows(&mut self, ui: &mut Ui, sheet: &mut Sheet) {
         sheet.row(ui, tr("Nuova connessione"), tr("SSH, Telnet, seriale o TCP"), |_| {});
         for q in self.profiles() {
-            sheet.row(ui, &q.name, &format!("{} · {}", q.kind.label(), q.place()), |_| {});
+            sheet.row(ui, &q.name, &format!("{} · {}", q.kind.label(), q.endpoint()), |_| {});
         }
     }
 
@@ -1509,6 +1541,11 @@ impl App {
             for (name, keys) in [
                 (tr("Nuova scheda"), format!("{cmd}T")),
                 (tr("Chiudi la scheda o le impostazioni"), format!("{cmd}W")),
+                (tr("Pagina delle connessioni"), format!("{cmd}N")),
+                (tr("Dividi il riquadro"), format!("{cmd}D")),
+                (tr("Riquadro successivo"), format!("{cmd}O")),
+                (tr("File"), format!("{cmd}E")),
+                (tr("Impostazioni"), format!("{zoom},")),
                 (tr("Scheda successiva"), "Ctrl+Tab".into()),
                 (tr("Scheda precedente"), format!("{}Tab", tr("Ctrl+Maiusc+"))),
                 (tr("Carattere più grande"), format!("{zoom}+")),

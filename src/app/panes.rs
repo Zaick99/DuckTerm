@@ -232,6 +232,9 @@ pub struct Zones {
     /// Dove si vede ogni riquadro adesso, mentre scivola al suo posto.
     shown: Vec<(u64, Rect)>,
     moving: bool,
+    /// Sul telefono, la console a cui vanno i tasti in fondo allo schermo.
+    #[cfg(any(handheld, feature = "phone"))]
+    keys: Option<u64>,
     /// La finestra dell'ultimo fotogramma, e il suo posto nella fila.
     win: Option<(u64, usize)>,
     /// Trascinamento annullato: finché non si alza il dito non ne comincia un altro.
@@ -262,6 +265,10 @@ const EDGE: f32 = 4.0;
 const TIGHT: f32 = 48.0;
 
 const HEAD: f32 = if duck::PHONE { 28.0 } else { 22.0 };
+/// La fila dei nomi, quando sul telefono si vede un riquadro per volta.
+const PASS: f32 = 38.0;
+/// La stessa, quando resta posto per poche righe.
+const THIN: f32 = 24.0;
 
 /// Nome, stato e icona di una scheda o di un riquadro.
 pub fn describe(t: &Tab, p: &Palette) -> (String, Option<Color32>, String) {
@@ -301,6 +308,20 @@ pub fn cross(ui: &Ui, c: Pos2, half: f32, color: Color32) {
     let s = Stroke::new(1.25_f32, color);
     ui.painter().line_segment([c + vec2(-half, -half), c + vec2(half, half)], s);
     ui.painter().line_segment([c + vec2(-half, half), c + vec2(half, -half)], s);
+}
+
+/// Uno schermo da telefono, comunque lo si tenga: un tablet ha posto per la griglia del computer.
+fn small(ctx: &Context) -> bool {
+    duck::PHONE && ctx.content_rect().size().min_elem() < 600.0
+}
+
+/// Cosa si è scelto dal menu di un riquadro.
+#[derive(Default)]
+struct Chosen {
+    deed: Option<super::Deed>,
+    big: bool,
+    alone: bool,
+    close: bool,
 }
 
 impl App {
@@ -614,9 +635,163 @@ impl App {
         Some((root, carried))
     }
 
-    pub(super) fn panes(&mut self, ui: &mut Ui, p: &Palette) {
-        let area = ui.available_rect_before_wrap();
+    /// I tasti che al telefono mancano, una volta sola per tutti i riquadri: vanno a quello attivo.
+    #[cfg(any(handheld, feature = "phone"))]
+    fn keys(&mut self, ui: &mut Ui, p: &Palette) {
+        // Col dito giù non cambiano: la pagina si muoverebbe sotto a ciò che si sta toccando.
+        // Nemmeno nell'istante in cui si alza: il tocco vale per ciò che c'è lì in quel momento.
+        let touching = ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
+        if touching {
+            ui.ctx().request_repaint();
+        } else {
+            self.zones.keys = self.tabs.get(self.active).filter(|t| matches!(&t.page, Page::Term(x) if !x.files.open)).map(|t| t.id);
+        }
+        let here = self.win();
+        let Some(i) = self.zones.keys.filter(|id| self.wins[here].root.has(*id)).and_then(|id| self.index(id)) else { return };
+        let Page::Term(t) = &mut self.tabs[i].page else { return };
+        egui::Panel::bottom("tasti").frame(Frame::new().fill(p.bg_sidebar).inner_margin(Margin::symmetric(4, 4))).show(ui, |ui| super::touch_keys(ui, t, p));
+    }
+
+    /// Un riquadro per volta: i nomi di tutti in fila, per passare dall'uno all'altro. `back` se ci
+    /// starebbero anche insieme.
+    fn switcher(&mut self, ui: &mut Ui, p: &Palette, r: Rect, one: u64, back: bool) {
         let w = self.win();
+        ui.painter().rect_filled(r, 0, p.bg_toolbar);
+        let mut row = r;
+        if back {
+            let b = Rect::from_min_max(pos2(r.right() - 44.0, r.top()), r.max);
+            row.max.x = b.left();
+            let q = ui.interact(b, Id::unique("tutti i riquadri"), Sense::click());
+            q.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Torna ai riquadri")));
+            ui.painter().text(b.center(), egui::Align2::CENTER_CENTER, '\u{eb4d}', duck::glyph(15.0), if q.is_pointer_button_down_on() { p.accent } else { p.label_2 });
+            if q.clicked() {
+                self.wins[w].big = None;
+            }
+        }
+        let (mut go, mut chosen) = (None, None);
+        let mut child = ui.new_child(UiBuilder::new().id_salt("passa").max_rect(row));
+        egui::ScrollArea::horizontal().scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(&mut child, |ui| {
+            // Più bassa di un tasto: altrimenti la fila crescerebbe e i nomi uscirebbero di sotto.
+            ui.spacing_mut().interact_size.y = r.height();
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                for id in self.wins[w].root.panes() {
+                    let Some(i) = self.index(id) else { continue };
+                    let (name, dot, icon) = self.look(&self.tabs[i], p);
+                    let on = id == one;
+                    let fg = if on { p.accent_text } else { p.label_2 };
+                    let g = duck::line(ui, &name, 13.0, fg, 150.0);
+                    let lead = if icon.is_empty() { 0.0 } else { 21.0 } + if dot.is_some() { 13.0 } else { 0.0 };
+                    let (c, _) = ui.allocate_exact_size(vec2((g.size().x + lead + 24.0).max(64.0), r.height()), Sense::hover());
+                    let q = ui.interact(c, Id::unique(("passa", id)), Sense::click());
+                    q.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, &name));
+                    duck::lit(ui, p, c.shrink2(vec2(2.0, 3.0)), p.accent, on, q.is_pointer_button_down_on());
+                    let mut x = c.left() + 12.0;
+                    if !icon.is_empty() {
+                        glyphs::paint(ui, &icon, Rect::from_center_size(pos2(x + 7.0, c.center().y), Vec2::splat(14.0)));
+                        x += 21.0;
+                    }
+                    if let Some(d) = dot {
+                        duck::mark(ui, pos2(x + 3.0, c.center().y), 6.0, d);
+                        x += 13.0;
+                    }
+                    ui.painter().galley(pos2(x, c.center().y - g.size().y / 2.0), g, fg);
+                    // Scelto da altrove, il suo nome si porta in vista.
+                    let seen = Id::unique("passa in vista");
+                    if on && ui.data(|d| d.get_temp::<u64>(seen)) != Some(id) {
+                        ui.data_mut(|d| d.insert_temp(seen, id));
+                        ui.scroll_to_rect(c, None);
+                    }
+                    if q.clicked() {
+                        go = Some(i);
+                    }
+                    duck::context(&q, |ui| chosen = Some((id, self.pane_menu(ui, id, w))));
+                }
+            });
+        });
+        if let Some(i) = go {
+            let (id, big) = (self.tabs[i].id, self.wins[w].big.is_some());
+            self.go(i);
+            if big {
+                self.wins[w].big = Some(id);
+            }
+        }
+        if let Some((id, c)) = chosen {
+            self.apply_choice(ui, id, c);
+        }
+    }
+
+    /// Il menu di un riquadro.
+    fn pane_menu(&mut self, ui: &mut Ui, id: u64, w: usize) -> Chosen {
+        let mut out = Chosen::default();
+        let Some(i) = self.index(id) else { return out };
+        out.deed = Self::edit_bar(ui, &self.tabs[i]);
+        let full = self.wins[w].big == Some(id);
+        if duck::item(ui, if full { '\u{eb4d}' } else { '\u{eb4c}' }, if full { tr("Torna ai riquadri") } else { tr("Ingrandisci") }, "").clicked() {
+            out.big = true;
+            ui.close();
+        }
+        if duck::item(ui, '\u{eb23}', tr("Porta in una scheda sua"), "").clicked() {
+            out.alone = true;
+            ui.close();
+        }
+        if let Page::Group(g) = &self.tabs[i].page
+            && !g.name.is_empty()
+        {
+            out.deed = self.group_menu(ui, &g.name).or(out.deed.take());
+        }
+        out.deed = self.session_menu(ui, &self.tabs[i]).or(out.deed.take());
+        if matches!(self.tabs[i].page, Page::Term(_)) {
+            if duck::item(ui, '\u{ebd2}', tr("Metti questa sessione in un gruppo…"), "").clicked() {
+                self.dialog = Some(Dialog::NewGroup { tab: id, name: String::new(), focus: true });
+                ui.close();
+            }
+            if duck::item(ui, '\u{eb2a}', tr("Icona…"), "").clicked() {
+                self.dialog = Some(Dialog::Icon { of: Whose::Tab(id), filter: String::new(), focus: true });
+                ui.close();
+            }
+        }
+        if duck::item_danger(ui, '\u{ea76}', tr("Chiudi"), "").clicked() {
+            out.close = true;
+            ui.close();
+        }
+        out
+    }
+
+    fn apply_choice(&mut self, ui: &Ui, id: u64, c: Chosen) {
+        let Some(i) = self.index(id) else { return };
+        let w = self.win();
+        if c.big {
+            let win = &mut self.wins[w];
+            win.big = if win.big == Some(id) { None } else { Some(id) };
+            self.go(i);
+        }
+        if let Some(d) = c.deed {
+            return self.act(ui.ctx(), d);
+        }
+        if c.close {
+            self.ask_pane(i);
+        } else if c.alone {
+            self.detach(id);
+            let win = self.own(id);
+            self.wins.insert((w + 1).min(self.wins.len()), win);
+            self.go_home(id);
+            self.go(i);
+        }
+    }
+
+    pub(super) fn panes(&mut self, ui: &mut Ui, p: &Palette) {
+        #[cfg(any(handheld, feature = "phone"))]
+        self.keys(ui, p);
+        let mut area = ui.available_rect_before_wrap();
+        let w = self.win();
+        // Sul telefono i riquadri stanno in fila lungo il lato lungo, e girandolo si girano con lui.
+        let phone = small(ui.ctx());
+        let tall = ui.ctx().content_rect().aspect_ratio() < 1.0;
+        if phone && let Some(root) = self.wins[w].root.line(tall) {
+            self.wins[w].root = root;
+            self.zones.grip = None;
+        }
         // Prima dei terminali, che altrimenti se lo prenderebbero.
         if self.zones.grip.is_some()
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
@@ -630,12 +805,33 @@ impl App {
         }
         let mut panes = vec![];
         let mut dividers = vec![];
-        let seat = |many: bool| if many { area.shrink(EDGE) } else { area };
+        let seat = |area: Rect, many: bool| if many { area.shrink(EDGE) } else { area };
         let mut many = self.wins[w].root.panes().len() > 1;
         match self.wins[w].big {
-            Some(id) if many => panes.push((id, seat(true))),
-            _ => self.wins[w].root.place(seat(many), &mut panes, &mut dividers),
+            Some(id) if many => panes.push((id, seat(area, true))),
+            _ => self.wins[w].root.place(seat(area, many), &mut panes, &mut dividers),
         }
+        if phone && many && self.drag.is_none() {
+            let mut all = vec![];
+            self.wins[w].root.place(area.shrink(EDGE), &mut all, &mut vec![]);
+            let cramped = Node::cramped(&all, tall);
+            if cramped || self.wins[w].big.is_some() {
+                let one = self.wins[w].big.unwrap_or(self.wins[w].focus);
+                // Fra la tastiera e la barra può non restare che qualche riga: servono tutte.
+                // La fila si assottiglia ma resta: si deve sempre sapere a chi si scrive.
+                if area.height() >= 44.0 {
+                    let row = area.with_max_y(area.top() + if area.height() < 110.0 { THIN } else { PASS });
+                    area.min.y = row.bottom();
+                    self.switcher(ui, p, row, one, !cramped);
+                }
+                // Dalla fila si può averne scelto un altro, o chiuso questo.
+                let Some(win) = self.wins.get(self.win()).filter(|x| x.root.has(one)) else { return };
+                many = false;
+                dividers.clear();
+                panes = vec![(win.big.unwrap_or(win.focus), area)];
+            }
+        }
+        let w = self.win();
         self.zones.content = Some(area);
         // Dove si lascia si decide sulla disposizione vera, non su quella che si muove.
         self.zones.panes.clone_from(&panes);
@@ -643,9 +839,10 @@ impl App {
         self.zones.files.clear();
         let mut carried = vec![];
         if let Some((root, new)) = self.drag.as_ref().filter(|d| d.left_bar).and_then(|d| self.after(d)) {
+            let root = if phone { root.line(tall).unwrap_or(root) } else { root };
             many = root.panes().len() > 1;
             panes.clear();
-            root.place(seat(many), &mut panes, &mut vec![]);
+            root.place(seat(area, many), &mut panes, &mut vec![]);
             carried = new;
         }
         // Cambiando scheda la nuova arriva dal suo lato; nella stessa, gli altri riquadri fanno spazio.
@@ -707,13 +904,16 @@ impl App {
             let icon = self.look(&self.tabs[i], p).2;
             let from = motion::mark(ui);
             let kind = std::mem::discriminant(&self.tabs[i].page);
-            let mut child = ui.new_child(UiBuilder::new().id_salt(("riquadro", id)).max_rect(r));
+            // Un nome suo: contando ciò che lo precede cambierebbe quando compaiono i tasti o la testata, e il
+            // campo in cui si scrive perderebbe il fuoco. Sul telefono la tastiera si richiuderebbe da sola.
+            let mut child = ui.new_child(UiBuilder::new().scope_id(Id::unique(("riquadro", id))).max_rect(r));
             child.set_clip_rect(r.intersect(ui.clip_rect()));
             if many {
                 self.head(&mut child, p, id);
             }
             if let Some(i) = self.index(id) {
-                self.page(&mut child, p, i);
+                let mut inside = child.new_child(UiBuilder::new().scope_id(Id::unique(("pagina", id))).max_rect(child.available_rect_before_wrap()));
+                self.page(&mut inside, p, i);
             }
             if many {
                 let paint = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
@@ -746,6 +946,12 @@ impl App {
         for (zone, all, cursor) in lines.chain(crossings).collect::<Vec<_>>() {
             let name: Vec<_> = all.iter().map(|k| (&dividers[*k].path, dividers[*k].at)).collect();
             let r = ui.interact(zone, ui.scope_id().with(("confine", win, name)), Sense::click_and_drag()).on_hover_and_drag_cursor(cursor);
+            if duck::PHONE && all.len() == 1 {
+                // Col dito non c'è un cursore che dica dove prenderla.
+                let d = &dividers[all[0]];
+                let grip = Rect::from_center_size(d.rect.center(), if d.stacked { vec2(36.0, 3.0) } else { vec2(3.0, 36.0) });
+                ui.painter().rect_filled(grip, 2, p.label_3);
+            }
             if r.hovered() || r.dragged() {
                 for d in all.iter().map(|k| &dividers[*k]) {
                     let line = d.rect.shrink2(if d.stacked { vec2(ROUND, 1.5) } else { vec2(1.5, ROUND) });
@@ -797,11 +1003,11 @@ impl App {
         let w = self.win();
         let on = i == self.active;
         let (name, dot, icon) = self.look(&self.tabs[i], p);
-        let (mut drag, mut close, mut big, mut alone, mut deed) = (false, false, false, false, None);
+        let (mut drag, mut chosen) = (false, Chosen::default());
         Panel::top(Id::unique(("testata", id))).exact_size(HEAD).frame(Frame::new().fill(p.bg_toolbar).inner_margin(Margin::ZERO)).show_separator_line(false).show(ui, |ui| {
             let r = ui.max_rect();
             let folder = self.has_files(i);
-            let tools = if folder { 54.0 } else { 30.0 };
+            let tools = if duck::PHONE { 76.0 } else if folder { 54.0 } else { 30.0 };
             let mut title = r;
             title.max.x = (r.right() - tools).max(r.left());
             let resp = ui.interact(title, Id::unique(("prendi", id)), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
@@ -841,73 +1047,37 @@ impl App {
             if matches!(&self.tabs[i].page, Page::Term(t) if t.leads.is_some()) && end + 22.0 < x + room {
                 ui.painter().text(pos2(end + 8.0, r.center().y), egui::Align2::LEFT_CENTER, '\u{f01a5}', duck::glyph(13.0), p.accent_text);
             }
-            let b = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(24.0, HEAD));
+            if duck::PHONE {
+                // Il doppio tocco e il menu non si vedono: per ingrandire c'è anche il tasto.
+                let b = Rect::from_center_size(pos2(r.right() - 57.0, r.center().y), vec2(38.0, HEAD));
+                let q = ui.interact(b, Id::unique(("ingrandisci", id)), Sense::click());
+                q.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Ingrandisci")));
+                ui.painter().text(b.center(), egui::Align2::CENTER_CENTER, '\u{eb4c}', duck::glyph(13.0), if q.is_pointer_button_down_on() { p.accent } else { fg });
+                chosen.big = q.clicked();
+            }
+            let b = Rect::from_center_size(pos2(r.right() - if duck::PHONE { 19.0 } else { 14.0 }, r.center().y), vec2(if duck::PHONE { 38.0 } else { 24.0 }, HEAD));
             let q = ui.interact(b, Id::unique(("chiudi", id)), Sense::click()).on_hover_text(tr("Chiudi"));
             q.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Chiudi")));
             if q.hovered() {
                 ui.painter().circle_filled(b.center(), 8.5, p.bg_pressed);
             }
             cross(ui, b.center(), 2.75, if q.hovered() { p.red } else { fg });
-            close = q.clicked();
-            big = resp.double_clicked();
+            chosen.close = q.clicked();
+            chosen.big |= resp.double_clicked();
             // Tutto il resto sta nel tasto destro.
             duck::context(&resp, |ui| {
-                deed = Self::edit_bar(ui, &self.tabs[i]);
-                let full = self.wins[w].big == Some(id);
-                if duck::item(ui, if full { '\u{eb4d}' } else { '\u{eb4c}' }, if full { tr("Torna ai riquadri") } else { tr("Ingrandisci") }, "").clicked() {
-                    big = true;
-                    ui.close();
-                }
-                if duck::item(ui, '\u{eb23}', tr("Porta in una scheda sua"), "").clicked() {
-                    alone = true;
-                    ui.close();
-                }
-                if let Page::Group(g) = &self.tabs[i].page
-                    && !g.name.is_empty()
-                {
-                    deed = self.group_menu(ui, &g.name).or(deed.take());
-                }
-                deed = self.session_menu(ui, &self.tabs[i]).or(deed.take());
-                if matches!(self.tabs[i].page, Page::Term(_)) {
-                    if duck::item(ui, '\u{ebd2}', tr("Metti questa sessione in un gruppo…"), "").clicked() {
-                        self.dialog = Some(Dialog::NewGroup { tab: id, name: String::new(), focus: true });
-                        ui.close();
-                    }
-                    if duck::item(ui, '\u{eb2a}', tr("Icona…"), "").clicked() {
-                        self.dialog = Some(Dialog::Icon { of: Whose::Tab(id), filter: String::new(), focus: true });
-                        ui.close();
-                    }
-                }
-                if duck::item_danger(ui, '\u{ea76}', tr("Chiudi"), "").clicked() {
-                    close = true;
-                    ui.close();
-                }
+                let c = self.pane_menu(ui, id, w);
+                chosen = Chosen { deed: c.deed, big: c.big || chosen.big, alone: c.alone, close: c.close || chosen.close };
             });
             if resp.clicked() {
                 self.grab = true;
             }
             drag = self.pulled(ui, &resp, 4.0);
         });
-        if big {
-            let win = &mut self.wins[w];
-            win.big = if win.big == Some(id) { None } else { Some(id) };
-            self.go(i);
-        }
         if drag {
             self.start_drag(Thing::Pane(id), None, p, ui.ctx());
         }
-        if let Some(d) = deed {
-            return self.act(ui.ctx(), d);
-        }
-        if close {
-            self.ask_pane(i);
-        } else if alone {
-            self.detach(id);
-            let win = self.own(id);
-            self.wins.insert((w + 1).min(self.wins.len()), win);
-            self.go_home(id);
-            self.go(i);
-        }
+        self.apply_choice(ui, id, chosen);
     }
 
     fn page(&mut self, ui: &mut Ui, p: &Palette, i: usize) {
@@ -924,6 +1094,11 @@ impl App {
     }
 
     // ---- griglia di un gruppo ----
+
+    /// Una griglia qui si legge. Sul telefono sì, comunque lo si tenga: se non ci sta si vede una console per volta.
+    pub(super) fn grid_fits(area: Vec2) -> bool {
+        duck::PHONE || area.x >= 700.0
+    }
 
     /// Le console del gruppo e la sua shell comune sono già in una finestra sola.
     pub(super) fn gridded(&self, group: u64, name: &str) -> bool {
@@ -982,6 +1157,9 @@ impl App {
     pub(super) fn font_for(&self, id: u64, width: f32) -> f32 {
         let full = self.set.font_size;
         match self.wins.iter().find(|w| w.root.has(id)) {
+            // Sul telefono 80 colonne vorrebbero lettere illeggibili: si stringe appena, e solo se sono in più.
+            Some(_) if duck::PHONE && self.zones.panes.len() > 1 => full.min(11.0),
+            Some(_) if duck::PHONE => full,
             // Nel font incluso una cella è larga circa 0,6 volte il corpo.
             Some(w) if w.fit && w.big.is_none() => ((width / 80.0 / 0.6 * 2.0).floor() / 2.0).max(8.0).min(full),
             _ => full,
@@ -1477,7 +1655,7 @@ impl App {
                 if !self.bring(ctx, thing, g) {
                     return false;
                 }
-                if self.set.grid && area.x >= 700.0 {
+                if self.set.grid && Self::grid_fits(area) {
                     self.grid(area, g);
                 }
                 self.leave_start(page);
@@ -1746,6 +1924,74 @@ mod common_shell_tests {
             app.act(&ctx, super::super::Deed::Common("lab".into()));
             assert_eq!(app.shell_id("lab"), Some(app.tabs[app.active].id));
         }
+    }
+
+    /// Scrivendo nella shell comune sale la tastiera: resta quel riquadro solo, e il campo deve tenere il
+    /// fuoco, o la tastiera si chiuderebbe subito.
+    #[cfg(any(handheld, feature = "phone"))]
+    #[test]
+    fn the_keyboard_leaves_one_pane_and_never_steals_the_focus() {
+        use eframe::egui::{Event, Panel, PointerButton, RawInput};
+        let ctx = Context::default();
+        let mut app = empty_app(&ctx);
+        for (id, host) in [(1, "one"), (2, "two")] {
+            app.push(tab(id, "lab", Kind::Ssh, host).page);
+        }
+        app.act(&ctx, super::super::Deed::Common("lab".into()));
+        app.grid(vec2(360.0, 700.0), "lab");
+        let shell = app.shell_id("lab").unwrap();
+        let mut time = 0.0;
+        let mut frame = |app: &mut App, size: Vec2, keyboard: f32, events: Vec<Event>| {
+            time += 1.0;
+            let input = RawInput { time: Some(time), events, screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                let p = duck::window_palette(true);
+                Panel::bottom("tastiera").exact_size(keyboard).show(ui, |_| {});
+                egui::CentralPanel::default().show(ui, |ui| app.panes(ui, &p));
+            });
+            out.textures_delta.clear();
+            (app.zones.panes.clone(), ctx.memory(|m| m.focused()))
+        };
+        let tall = vec2(360.0, 700.0);
+        for id in [1, shell] {
+            let i = app.index(app.wins[0].root.panes()[usize::from(id == shell) * 2]).unwrap();
+            app.go(i);
+            for _ in 0..40 {
+                frame(&mut app, tall, 0.0, vec![]);
+            }
+            let (all, before) = frame(&mut app, tall, 0.0, vec![]);
+            assert_eq!(all.len(), 3);
+            assert!(all.windows(2).all(|w| w[0].1.bottom() < w[1].1.top()), "uno sotto l'altro");
+            assert!(before.is_some());
+            for _ in 0..4 {
+                let (one, now) = frame(&mut app, tall, 330.0, vec![]);
+                assert_eq!((one.len(), one[0].0), (1, app.tabs[app.active].id));
+                assert_eq!(now, before);
+            }
+            assert_eq!(frame(&mut app, tall, 0.0, vec![]).0.len(), 3);
+        }
+        // Dalla console alla shell comune con un tocco solo, anche se intanto spariscono i tasti.
+        let i = app.index(app.wins[0].root.panes()[0]).unwrap();
+        app.go(i);
+        for _ in 0..40 {
+            frame(&mut app, tall, 0.0, vec![]);
+        }
+        let r = frame(&mut app, tall, 0.0, vec![]).0[2].1;
+        let at = pos2(r.center().x, r.bottom() - 14.0);
+        let press = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(&mut app, tall, 0.0, vec![Event::PointerMoved(at)]);
+        frame(&mut app, tall, 0.0, vec![press(true)]);
+        let (_, touched) = frame(&mut app, tall, 0.0, vec![press(false), Event::PointerGone]);
+        assert!(touched.is_some() && app.tabs[app.active].id == shell);
+        for _ in 0..4 {
+            assert_eq!(frame(&mut app, tall, 0.0, vec![]).1, touched);
+        }
+        // Di traverso stanno affiancati.
+        for _ in 0..40 {
+            frame(&mut app, vec2(780.0, 360.0), 0.0, vec![]);
+        }
+        let wide = frame(&mut app, vec2(780.0, 360.0), 0.0, vec![]).0;
+        assert!(wide.len() == 3 && wide.windows(2).all(|w| w[0].1.right() < w[1].1.left()));
     }
 
     #[test]

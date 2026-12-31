@@ -35,6 +35,10 @@ Se le vecchie chiavi erano usa e getta e non sono recuperabili, non esiste un ag
 
 Le vecchie build che accettavano manifesti non firmati non diventano sicure retroattivamente. Distribuire la prima build con chiave incorporata tramite canale autenticato indipendente; verificare manualmente firma e hash prima dell'installazione. Anche una build compilata con elenco vuoto richiede questo passaggio manuale. Per una rotazione pianificata distribuire prima una versione ponte con entrambe le pubbliche, firmata con la vecchia privata. Passare alla nuova firma solo dopo la migrazione, poi rimuovere la pubblica precedente. Chi salta il ponte dovrà aggiornare manualmente. In caso di compromissione non affidarsi alla vecchia chiave per ristabilire la fiducia.
 
+## Firme di piattaforma
+
+La firma del manifesto non sostituisce Authenticode, Developer ID o il provisioning iOS. La variabile GitHub `REQUIRE_PLATFORM_SIGNATURES=1` blocca la preparazione di nuovi candidati se manca una firma Authenticode valida su uno degli eseguibili Windows, se macOS non supera Gatekeeper e la verifica del ticket di notarizzazione, o se il bundle iOS non ha profilo e firma Apple Distribution. Non firma i pacchetti e non verifica i candidati già preparati. Le build per sideload senza firma richiedono la modalità ordinaria. Non attivare il controllo globale prima di configurare le identità e i passaggi di firma: oggi Windows e iOS non firmano automaticamente.
+
 ## Provenienza del candidato
 
 Il job `candidate` genera `DuckTerm-<versione>-provenance.json` prima di calcolare `SHA256SUMS.txt`. Il documento associa ogni pacchetto al proprio SHA-256, al commit, al repository, agli strumenti fissati dal workflow, all’hash di `Cargo.lock` e all’inventario dei pacchetti Rust risolti. La firma offline del manifesto copre anche il documento; il job di verifica lo ricalcola da sorgenti e pacchetti e rifiuta discrepanze. Verificare anche la corrispondenza tra le versioni dichiarate e i log della build. Un candidato precedente privo del documento va ricostruito.

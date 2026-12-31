@@ -137,6 +137,25 @@ impl Document {
     }
 }
 
+/// Installa sopra a questa la versione in `apk`, già controllata. Riuscendo, il sistema chiude l'app: se torna,
+/// o si è rinunciato (`Ok`) o qualcosa l'ha impedito. Chiamare solo da un thread suo: aspetta la conferma.
+pub fn install(apk: &std::path::Path) -> Result<(), String> {
+    let why = with_activity(|env, act| {
+        let path = env.new_string(apk.to_string_lossy())?;
+        let why = env.call_method(act, jni_str!("installUpdate"), jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"), &[(&path).into()])?.l()?;
+        if why.is_null() {
+            return Ok(None);
+        }
+        let why = env.cast_local::<JString>(why)?;
+        Ok(Some(why.try_to_string(env)?))
+    });
+    match why {
+        Some(None) => Ok(()),
+        Some(Some(e)) if !e.is_empty() => Err(e),
+        _ => Err(crate::lang::tr("Android non ha installato la versione nuova").into()),
+    }
+}
+
 fn with_manager<R>(f: impl FnOnce(&mut jni::Env, &JObject, &JObject) -> jni::errors::Result<R>) -> Option<R> {
     with_activity(|env, act| {
         let name = env.new_string("clipboard")?;

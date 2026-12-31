@@ -175,6 +175,8 @@ pub fn strips(ui: &mut Ui, p: &Palette, area: Rect, low: bool, all: Vec<Strip>) 
         paint.text(r.left_top() + vec2(16.0, 14.0), Align2::CENTER_CENTER, mark, FontId::proportional(12.0), tone);
         let say = if let Some(b) = bad.first() {
             if bad.len() > 1 { format!("{b} (+{})", bad.len() - 1) } else { b.clone() }
+        } else if s.moves.iter().any(|m| m.1.halting()) {
+            if s.moves.iter().any(|m| m.1.firm()) { tr("Finisco ciò che non si può lasciare a metà…").into() } else { tr("Mi fermo…").into() }
         } else if running {
             let speed: f64 = s.moves.iter().map(|m| if m.1.end().is_none() { m.1.speed() } else { 0.0 }).sum();
             let of = if s.moves.len() > 1 { format!("{}/{} · ", ends.iter().filter(|e| e.is_some()).count(), s.moves.len()) } else { String::new() };

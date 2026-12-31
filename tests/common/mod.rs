@@ -51,7 +51,9 @@ fn require_server(exists: bool, required: bool) {
 #[test]
 fn refusing_unknown_host_ends_handshake() {
     #[cfg(unix)]
-    let Some(srv) = server("refuse", "") else { return };
+    let Some(srv) = server("refuse", "") else {
+        return;
+    };
     #[cfg(unix)]
     let port = srv.port;
     #[cfg(windows)]
@@ -120,7 +122,9 @@ pub fn server(name: &str, extra: &str) -> Option<Server> {
 }
 
 fn greets(port: u16) -> bool {
-    let Ok(mut c) = TcpStream::connect(("127.0.0.1", port)) else { return false };
+    let Ok(mut c) = TcpStream::connect(("127.0.0.1", port)) else {
+        return false;
+    };
     let _ = c.set_read_timeout(Some(Duration::from_secs(2)));
     let mut b = [0; 4];
     c.read_exact(&mut b).is_ok() && &b == b"SSH-"

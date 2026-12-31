@@ -46,8 +46,14 @@ const MANY: usize = 7;
 
 impl Tile<'_> {
     fn show(&self, ui: &mut Ui, p: &Palette, wide: f32) -> egui::Response {
-        let (r, resp) = ui.allocate_exact_size(vec2(wide, 52.0), Sense::click_and_drag());
+        let height = if self.note.contains('\n') { 68.0 } else { 52.0 };
+        let (r, resp) = ui.allocate_exact_size(vec2(wide, height), Sense::click_and_drag());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, self.name));
+        // Chi cerca ha chiesto la prima, e questa è la prima che si disegna.
+        let wanted = ui.data_mut(|d| d.remove_temp::<u64>(first_tile()));
+        if wanted == Some(ui.ctx().cumulative_pass_nr()) {
+            resp.request_focus();
+        }
         let hot = resp.hovered() || resp.has_focus();
         let line = Stroke::new(1.0_f32, if hot || self.first { p.accent } else { p.separator });
         if resp.gained_focus() {
@@ -69,9 +75,16 @@ impl Tile<'_> {
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(text).layout(Layout::top_down(Align::Min)));
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.add(egui::Label::new(RichText::new(self.name).size(13.0)).truncate().selectable(false));
-        ui.add(egui::Label::new(RichText::new(self.note).size(11.0).color(p.label_2)).truncate().selectable(false));
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        for line in self.note.lines().take(2) {
+            ui.add(egui::Label::new(RichText::new(line).size(11.0).color(p.label_2)).truncate().selectable(false));
+        }
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{}\n{}", self.name, self.note))
     }
+}
+
+/// Dove si segna, per questo disegno soltanto, che la prima tessera vuole la tastiera.
+fn first_tile() -> egui::Id {
+    egui::Id::unique("prima tessera")
 }
 
 /// Un clic la apre; presa e portata altrove, si apre dove la si lascia.
@@ -108,7 +121,12 @@ fn side(room: f32) -> f32 {
 fn place(q: &Profile) -> String {
     let tags = q.tags.iter().map(|t| format!(" #{t}")).collect::<String>();
     let security = if matches!(q.kind, Kind::Raw | Kind::Telnet) { format!("⚠ {} · ", tr("Non cifrato")) } else { String::new() };
-    format!("{security}{} · {}{tags}", q.kind.label(), panes::cut(q.place(), 48))
+    let group = if q.group.is_empty() { String::new() } else { format!(" · {}", q.group) };
+    let address = match q.kind {
+        Kind::Local => panes::cut(q.place(), 48),
+        _ => q.endpoint(),
+    };
+    format!("{}\n{security}{}{group}{tags}", address.replace(['\r', '\n'], " "), q.kind.label())
 }
 
 fn inventory_query(needle: &str) -> bool {
@@ -123,6 +141,60 @@ fn near(q: &Profile, needle: &str) -> bool {
 fn known((name, command): &(String, String), needle: &str) -> bool {
     let program = local::split(command).into_iter().next().unwrap_or_default().to_lowercase();
     name.to_lowercase().contains(needle) || program.rsplit(['/', '\\']).next().is_some_and(|p| p.contains(needle))
+}
+
+/// Le cose a cui somiglia ciò che si è scritto.
+fn alike(needle: &str, all: &[Profile], shells: &[(String, String)], first: impl Fn(&(String, String)) -> bool) -> Vec<Goal> {
+    let mut out: Vec<Goal> = all.iter().filter(|q| !q.off && near(q, needle)).map(|q| Goal::Saved(q.name.clone())).collect();
+    let mut groups: Vec<&String> = all.iter().filter(|q| !q.off && q.group.to_lowercase().contains(needle)).map(|q| &q.group).filter(|g| !g.is_empty()).collect();
+    groups.sort();
+    groups.dedup();
+    out.extend(groups.into_iter().map(|g| Goal::Group(g.clone())));
+    if tr("Console locale").to_lowercase().contains(needle) {
+        out.push(Goal::Shell(String::new()));
+    }
+    for s in shells.iter().filter(|s| known(s, needle)) {
+        let g = Goal::Shell(if first(s) { String::new() } else { s.1.clone() });
+        if !out.contains(&g) {
+            out.push(g);
+        }
+    }
+    out
+}
+
+/// Cosa apre Invio: un nome intero, o un indirizzo scritto per intero; altrimenti l'unica cosa che gli
+/// somiglia. Se sono di più si sceglie: aprire la macchina sbagliata è peggio di un tasto in più.
+fn pick(typed: &str, locked: bool, all: &[Profile], shells: &[(String, String)], first: impl Fn(&(String, String)) -> bool) -> Option<Goal> {
+    let needle = typed.trim().to_lowercase();
+    // Un filtro non è un indirizzo.
+    if needle.is_empty() || locked || inventory_query(&needle) {
+        return None;
+    }
+    let same = |s: &str| s.to_lowercase() == needle;
+    let on = || all.iter().filter(|q| !q.off);
+    let saved = |q: &Profile| Goal::Saved(q.name.clone());
+    if let Some(q) = on().find(|q| same(&q.name)) {
+        return Some(saved(q));
+    }
+    if let Some(q) = on().find(|q| !q.group.is_empty() && same(&q.group)) {
+        return Some(Goal::Group(q.group.clone()));
+    }
+    let mut there = on().filter(|q| same(&q.host));
+    if let Some(q) = there.next() {
+        // Due connessioni alla stessa macchina, forse con utenti diversi.
+        return there.next().is_none().then(|| saved(q));
+    }
+    let address = Profile::parse_target(typed).map(|q| Goal::Address(Box::new(q)));
+    if whole(&needle) {
+        return address;
+    }
+    let mut like = alike(&needle, all, shells, first);
+    match like.len() {
+        0 => address,
+        // `web.example.com` non è «web.example.com.backup»: può essere una macchina nuova.
+        1 if !(needle.contains('.') && address.is_some()) => like.pop(),
+        _ => None,
+    }
 }
 
 impl App {
@@ -231,14 +303,29 @@ impl App {
                 if open {
                     self.inventory(ui, &mut batch);
                 }
-                if let Some(Goal::Address(q)) = &goal {
+                let several = self.several();
+                if several {
+                    ui.add_space(8.0);
+                    duck::caption(ui, p, tr("Più risultati: Invio va al primo, le frecce agli altri."));
+                }
+                // Fra più risultati può esserci anche una macchina non ancora salvata.
+                let new = match &goal {
+                    Some(Goal::Address(q)) => Some((**q).clone()),
+                    _ if several => Profile::parse_target(&self.quick),
+                    _ => None,
+                };
+                let address = |ui: &mut Ui, deed: &mut Option<Deed>, drag: &mut Option<Thing>| {
+                    let Some(q) = &new else { return };
                     shelf(ui, p, tr("Nuovo indirizzo"), |ui, wide| {
                         let note = tr("Connessione SSH");
-                        let r = Tile { icon: "", sign: '\u{f0c1}', name: &q.title(), note, first: true }.show(ui, p, wide);
-                        if take(&r, &mut drag, || Thing::New(q.clone())) {
-                            deed = Some(Deed::Open((**q).clone()));
+                        let r = Tile { icon: "", sign: '\u{f0c1}', name: &tf!("Connetti a {}", q.title()), note, first: goal.is_some() }.show(ui, p, wide);
+                        if take(&r, drag, || Thing::New(Box::new(q.clone()))) {
+                            *deed = Some(Deed::Open(q.clone()));
                         }
                     });
+                };
+                if !several {
+                    address(ui, &mut deed, &mut drag);
                 }
                 if !self.locked() && self.quick.trim().is_empty() {
                     self.recent_tiles(ui, p, &mut deed, &mut drag);
@@ -254,6 +341,9 @@ impl App {
                 if !duck::PHONE {
                     self.agent_tiles(ui, p, &mut deed, &mut drag);
                     self.saved_tiles(ui, p, &goal, &mut deed, &mut drag);
+                }
+                if several {
+                    address(ui, &mut deed, &mut drag);
                 }
                 ui.add_space(20.0);
             });
@@ -332,42 +422,23 @@ impl App {
         };
         if deed.is_none() {
             r.request_focus();
+            // Più d'una: la prima si segna, e la apre un altro Invio.
+            if self.several() {
+                let now = ui.ctx().cumulative_pass_nr();
+                ui.data_mut(|d| d.insert_temp(first_tile(), now));
+            }
         }
     }
 
-    /// Un nome intero vince; poi la prima connessione che gli somiglia, il gruppo, la shell. Chi scrive
-    /// un indirizzo vuole quello.
     fn goal(&self) -> Option<Goal> {
+        let first = self.first_shell();
+        pick(&self.quick, self.locked(), &self.profiles(), local::shells(), |s| first == Some(s))
+    }
+
+    /// Ciò che si è scritto somiglia a più cose, o a una sola che però non è detto sia quella.
+    fn several(&self) -> bool {
         let needle = self.quick.trim().to_lowercase();
-        if needle.is_empty() || self.locked() {
-            return None;
-        }
-        let all: Vec<Profile> = self.profiles().into_iter().filter(|q| !q.off).collect();
-        // Un filtro non è un indirizzo e Invio non apre il primo host per errore.
-        if inventory_query(&needle) { return None; }
-        let same = |s: &str| s.to_lowercase() == needle;
-        let saved = |q: &Profile| Goal::Saved(q.name.clone());
-        if let Some(q) = all.iter().find(|q| same(&q.name)) {
-            return Some(saved(q));
-        }
-        let groups = || all.iter().map(|q| &q.group).filter(|g| !g.is_empty());
-        if let Some(g) = groups().find(|g| same(g)) {
-            return Some(Goal::Group(g.clone()));
-        }
-        if let Some(q) = all.iter().find(|q| same(&q.host)) {
-            return Some(saved(q));
-        }
-        let address = || Profile::parse_target(&self.quick).map(|q| Goal::Address(Box::new(q)));
-        if whole(&needle) {
-            return address();
-        }
-        if let Some(q) = all.iter().find(|q| near(q, &needle)) {
-            return Some(saved(q));
-        }
-        if tr("Console locale").to_lowercase().contains(&needle) {
-            return Some(Goal::Shell(String::new()));
-        }
-        local::shells().iter().find(|s| known(s, &needle)).map(|s| Goal::Shell(if self.first_shell() == Some(s) { String::new() } else { s.1.clone() })).or_else(address)
+        !needle.is_empty() && !self.locked() && self.goal().is_none() && !inventory_query(&needle) && !alike(&needle, &self.profiles(), local::shells(), |_| false).is_empty()
     }
 
     fn inventory(&mut self, ui: &mut Ui, batch: &mut Vec<Profile>) {
@@ -377,7 +448,7 @@ impl App {
             if !v.data.filters.is_empty() {
                 ui.horizontal_wrapped(|ui| {
                     for (title, query) in &v.data.filters {
-                        if ui.small_button(title).clicked() { self.quick.clone_from(query); }
+                        if duck::small(ui, title).clicked() { self.quick.clone_from(query); }
                     }
                 });
             }
@@ -388,7 +459,7 @@ impl App {
         let mut change = false;
         let chosen: Vec<_> = v.data.profiles.iter().filter(|q| !q.off && q.matches_inventory(&filter)).collect();
         ui.horizontal_wrapped(|ui| {
-            change = ui.small_button(if saved { tr("Rimuovi filtro") } else { tr("Salva filtro") }).clicked();
+            change = duck::small(ui, if saved { tr("Rimuovi filtro") } else { tr("Salva filtro") }).clicked();
             ui.label(count(chosen.len()));
         });
         if chosen.len() > 1 {
@@ -396,10 +467,10 @@ impl App {
             ui.push_id((&filter, identity), |ui| {
                 ui.collapsing(tr("Anteprima del gruppo temporaneo"), |ui| {
                     for q in &chosen {
-                        ui.label(format!("{} · {} · {}@{}", q.inventory_label(), q.kind.label(), q.user, q.host));
+                        ui.label(format!("{} · {}", q.inventory_label(), place(q).replace('\n', " · ")));
                     }
                     ui.label(tr("L’apertura avvia anche gli script dei profili selezionati."));
-                    if ui.button(tr("Apri gruppo temporaneo")).clicked() {
+                    if duck::soft(ui, tr("Apri gruppo temporaneo")).clicked() {
                         batch.extend(chosen.iter().map(|q| (*q).clone()));
                     }
                 });
@@ -463,7 +534,7 @@ impl App {
                         *deed = Some(Deed::Gather(g));
                     }
                 } else {
-                    let r = Tile { icon: &q.icon, sign: '\u{f0c1}', name: &q.title(), note: &place(&q), first: false }.show(ui, p, wide);
+                    let r = Tile { icon: &q.icon, sign: '\u{f0c1}', name: &if q.name.is_empty() { q.title() } else { q.inventory_label() }, note: &place(&q), first: false }.show(ui, p, wide);
                     if take(&r, drag, || if q.name.is_empty() { Thing::New(Box::new(q.clone())) } else { Thing::Saved(q.name.clone()) }) {
                         *deed = Some(Deed::Open(q));
                     }
@@ -585,6 +656,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn inventory_tile_identifies_endpoint_and_scope() {
+        let q = Profile { name: "Web".into(), group: "Roma".into(), user: "ops".into(), host: "::1".into(), port: 2222, environment: "Prod".into(), ..Profile::default() };
+        assert!(place(&q).contains("ops@[::1]:2222"));
+        assert!(place(&q).contains("Roma"));
+        assert!(q.inventory_label().contains("Prod"));
+    }
+
+    #[test]
     fn inventory_filters_are_exact_and_intersect() {
         let mut p = Profile { name: "Web".into(), group: "Sistemi".into(), tags: vec!["Roma".into(), "edge".into()], environment: "Prod".into(), ..Profile::default() };
         assert!(near(&p, "#roma #edge env:prod web"));
@@ -595,6 +674,79 @@ mod tests {
         assert!(near(&p, "sistemi"));
         p.tags.clear();
         assert!(!near(&p, "#roma"));
+    }
+
+    /// Con molti risultati, in più file, il secondo Invio apre proprio il primo.
+    #[cfg(not(any(handheld, feature = "phone")))]
+    #[test]
+    fn the_second_enter_opens_the_first_result() {
+        use eframe::egui::{Event, Modifiers, Pos2, RawInput};
+        let dir = std::env::temp_dir().join(format!("duck-primo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut wrong = vec![];
+        for (n, salt) in [3usize, 6, 9].into_iter().flat_map(|n| (0..8).map(move |salt| (n, salt))) {
+            let ctx = egui::Context::default();
+            let mut app = crate::app::tests::empty_app(&ctx);
+            let mut v = crate::vault::Vault::create(&dir.join(format!("{n}-{salt}")), "a").unwrap();
+            v.data.profiles = (0..n).map(|i| Profile { name: format!("prod-{i}"), host: format!("10.0.0.{i}"), ..Profile::default() }).collect();
+            app.safe = Safe::Open(Box::new(v));
+            app.push(crate::app::Page::Start);
+            app.quick = "prod".into();
+            let p = duck::palette(true);
+            let mut time = 0.0;
+            let mut seen = None;
+            for step in 0..12 {
+                time += 0.1;
+                let enter = |pressed| Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+                let events = match step {
+                    3 | 6 => vec![enter(true)],
+                    4 | 7 => vec![enter(false)],
+                    _ => vec![],
+                };
+                let input = RawInput { time: Some(time), events, screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0))), ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        let i = app.active;
+                        if matches!(app.tabs[i].page, crate::app::Page::Start) {
+                            // A parità di distanza egui sceglie secondo gli id: se ne provano diversi.
+                            ui.push_id(salt, |ui| app.start_page(ui, &p, i));
+                        }
+                    });
+                });
+                out.textures_delta.clear();
+                seen = app.tabs.iter().find_map(|t| if let crate::app::Page::Term(t) = &t.page { Some(t.s.profile.name.clone()) } else { None });
+                assert!(step > 5 || seen.is_none(), "un Invio solo non apre niente");
+            }
+            if seen.as_deref() != Some("prod-0") {
+                wrong.push((n, salt, seen));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn enter_opens_only_what_is_certain() {
+        let host = |name: &str, host: &str| Profile { name: name.into(), host: host.into(), ..Profile::default() };
+        let mut all = vec![host("prod-db", "10.0.0.1"), host("prod-web", "10.0.0.2"), host("mail", "mail.example.com.backup")];
+        let shells = [("bash".to_string(), "/bin/bash".to_string())];
+        let go = |typed: &str, all: &[Profile]| pick(typed, false, all, &shells, |_| true);
+        let saved = |n: &str| Some(Goal::Saved(n.into()));
+        assert!(go("prod", &all).is_none(), "due che somigliano");
+        assert!(go("prod-w", &all) == saved("prod-web"));
+        assert!(go("10.0.0.1", &all) == saved("prod-db"));
+        // Un indirizzo nuovo non apre quello salvato che gli somiglia.
+        assert!(go("mail.example.com", &all).is_none());
+        assert!(go("mail", &all) == saved("mail"));
+        assert!(matches!(go("nuova.example.com", &all), Some(Goal::Address(q)) if q.host == "nuova.example.com"));
+        assert!(matches!(go("root@prod", &all), Some(Goal::Address(q)) if q.host == "prod" && q.user == "root"));
+        assert!(go("bash", &all) == Some(Goal::Shell(String::new())));
+        // Il nome intero vince anche se altri lo contengono.
+        all.push(host("prod", "10.0.0.3"));
+        assert!(go("prod", &all) == saved("prod"));
+        all.push(host("prod-root", "10.0.0.1"));
+        assert!(go("10.0.0.1", &all).is_none(), "due connessioni alla stessa macchina");
+        assert!(go("#roma", &all).is_none());
     }
 
     #[test]

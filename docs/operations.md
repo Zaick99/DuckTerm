@@ -2,6 +2,10 @@
 
 [English](#english) · [Italiano](#italiano) · [Mobile checks / prove mobili](#mobile)
 
+## Accessibility checks / Verifiche di accessibilità
+
+Desktop builds enable AccessKit. The keyboard regression test covers opening a pane, changing focus, returning to the picker and not acting behind a modal dialog. This does not substitute for checking Orca, NVDA and VoiceOver with real devices. Test the connection picker, private-key editor, dialogs and terminal output independently; never use production secrets in recordings.
+
 ## Coverage / copertura
 
 **T** tested here / provato qui (Linux, local fixture only). **E** experimental or not verified on this platform / sperimentale o non verificato su questo sistema. **—** unavailable in this UI / assente in questa interfaccia. A test of one path says nothing about other paths. Una prova non certifica l’intera funzione.

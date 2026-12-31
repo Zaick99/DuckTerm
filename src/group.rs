@@ -13,6 +13,7 @@ use eframe::egui::{self, Align, CentralPanel, Color32, FontId, Frame, Key, Layou
 use crate::capture::{self, Outcome, Step};
 use crate::compare::{self, Compared};
 use crate::digest::{self, Digest, Ink};
+use crate::app::pics;
 use crate::duck::{self, Palette};
 use crate::history::History;
 use crate::schemes::Scheme;
@@ -298,7 +299,11 @@ impl Machine {
                 } else {
                     ""
                 };
-                let mut note = format!("{source} · {}", tr("Esito non verificato"));
+                let mut note = match (self.completion, outcome) {
+                    (Some(Completion::Osc133D(Some(0))), Outcome::Error) => format!("{source} · {}", tr("con anomalie")),
+                    (Some(Completion::Osc133D(Some(_))), _) => source,
+                    _ => format!("{} · {source}", tr("Esito non verificato")),
+                };
                 if !detail.is_empty() {
                     note += " · ";
                     note += detail;
@@ -324,7 +329,7 @@ impl Machine {
     fn shown(&self, f: Filter) -> (usize, bool) {
         let nothing = matches!(self.state, State::Done(Outcome::Nothing));
         match f {
-            Filter::Useful if nothing => (0, matches!(self.completion, Some(Completion::Osc133D(_)))),
+            Filter::Useful if nothing => (0, true),
             _ if self.brief(f) => (self.rows.len(), self.note().is_some()),
             Filter::All if nothing => (self.starts.len(), true),
             Filter::Errors => (self.errors.len(), matches!(self.state, State::Failed(_) | State::Uncertain)),
@@ -544,8 +549,11 @@ impl Group {
         members.iter().map(|m| {
             let p = &m.s.profile;
             let mut label = if p.host.is_empty() { m.name.clone() } else {
-                format!("{} · {}@{}:{}", m.name, p.user, p.host, p.port)
+                format!("{} · {}", m.name, p.endpoint())
             };
+            if !p.group.is_empty() {
+                label.push_str(&format!(" · {}", p.group));
+            }
             if !p.environment.is_empty() || !p.tags.is_empty() {
                 label.push_str(&format!(" · {} [{}]", p.environment, p.tags.join(", ")));
             }
@@ -673,7 +681,7 @@ impl Group {
         let r = self.runs.last().filter(|_| !self.told)?;
         let took = r.took?;
         self.told = true;
-        Some((r.command.clone(), took, tally(r)[2] > 0))
+        Some((r.command.clone(), took, r.results()[1] > 0))
     }
 
     fn routes(&self) -> Vec<Route> {
@@ -790,6 +798,11 @@ impl Group {
         }
     }
 
+    /// Un dialogo suo sta davanti a tutto.
+    pub fn covered(&self) -> bool {
+        self.workflow.open
+    }
+
     /// `unopened`: i nomi delle connessioni del gruppo che non hanno una scheda.
     pub fn show(&mut self, ui: &mut Ui, k: &Look, id: u64, members: &[Member], unopened: &[String], grab: bool) -> Option<Ask> {
         let mut out = None;
@@ -810,7 +823,7 @@ impl Group {
                     ui.label(RichText::new(if self.name.is_empty() { tr("Tutte") } else { &self.name }).size(12.5).strong());
                 }
                 self.who(ui, p, members);
-                let hit = self.runs.last().map_or(0, |r| tally(r)[0]);
+                let hit = self.runs.last().map_or(0, |r| r.machines.iter().filter(|m| matches!(m.state, State::Done(Outcome::Hit))).count());
                 let bad = self.runs.last().map_or(0, |r| r.machines.iter().filter(|m| !m.errors.is_empty() || matches!(m.state, State::Failed(_) | State::Done(Outcome::Error) | State::Uncertain)).count());
                 let count = |l: &str, n: usize| if n > 0 { format!("{l} {n}") } else { l.into() };
                 let odd = self.runs.last().and_then(|r| r.set.as_ref()).map_or(0, |s| s.0.odd());
@@ -822,13 +835,30 @@ impl Group {
                     (count(tr("Errori"), bad), tr("Solo le righe di errore")),
                     (count(tr("Confronta"), odd), tr("Le risposte uguali una volta sola, e delle altre solo ciò che cambia")),
                 ];
-                duck::segments(ui, p, &items, &mut at);
+                if narrow {
+                    // In un riquadro stretto scorrono, e il menu accanto resta raggiungibile.
+                    let room = (ui.available_width() - 48.0).max(40.0);
+                    ScrollArea::horizontal().id_salt("filtri").max_width(room).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| duck::segments(ui, p, &items, &mut at));
+                } else {
+                    duck::segments(ui, p, &items, &mut at);
+                }
                 self.filter = all[at];
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if narrow {
-                        duck::menu_button(ui, egui::Button::new("⋯"), |ui| self.links(ui, k, members, unopened, true, &mut out));
+                        let mut plans = false;
+                        duck::drop(ui, "⋯", None, false, |ui| {
+                            self.links(ui, k, members, unopened, true, &mut out);
+                            plans = duck::item(ui, '\u{ea85}', tr("Lotti e procedure"), "").clicked();
+                        });
+                        if plans {
+                            self.workflow.toggle();
+                        }
                     } else {
                         self.links(ui, k, members, unopened, false, &mut out);
+                        let r = duck::toggle(ui, tr("Lotti e procedure"), self.workflow.open);
+                        if r.clicked() {
+                            self.workflow.toggle();
+                        }
                     }
                     if self.busy() {
                         if duck::small(ui, tr("Lascia")).on_hover_text(tr("Smette di aspettare senza interrompere il comando")).clicked() {
@@ -842,26 +872,26 @@ impl Group {
             });
             if self.filter == Filter::Compare && let Some(run) = self.runs.last_mut()
                 && let Some((c, _)) = &run.set {
-                let mut mode = c.mode;
+                let modes = [compare::Mode::Table, compare::Mode::Exact, compare::Mode::Fields];
+                let mut at = modes.iter().position(|m| *m == c.mode).unwrap_or(0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(tr("Ultimo confronto"));
-                    for choice in [compare::Mode::Table, compare::Mode::Exact, compare::Mode::Fields] {
-                        ui.selectable_value(&mut mode, choice, mode_name(choice));
-                    }
+                    duck::caption(ui, p, tr("Ultimo confronto"));
+                    ui.push_id("confronto", |ui| duck::segments(ui, p, &modes.map(|m| (mode_name(m).to_string(), "")), &mut at));
                     if c.approximate {
-                        ui.colored_label(p.accent, tr("Allineamento approssimato"));
+                        duck::chip(ui, tr("Allineamento approssimato"), p.accent);
                     }
                 });
+                let mode = modes[at];
                 if mode != c.mode {
                     run.compare(mode);
                 }
             }
-            self.workflow_ui(ui, members);
+            self.workflow_ui(ui, p, members);
             if let Some(run) = self.runs.last() && run.machines.iter().any(|m| matches!(m.state, State::Uncertain)) {
                 let mut resume = None;
                 ui.horizontal(|ui| {
-                    ui.colored_label(p.accent, tr("Tempo scaduto · esito incerto"));
-                    duck::menu_button(ui, egui::Button::new(tr("Continua a osservare")), |ui| {
+                    duck::chip(ui, tr("Tempo scaduto · esito incerto"), p.accent);
+                    duck::drop(ui, tr("Continua a osservare"), None, false, |ui| {
                         for m in run.machines.iter().filter(|m| matches!(m.state, State::Uncertain)) {
                             if duck::item(ui, '\u{ea70}', &m.name, "").clicked() {
                                 resume = Some(m.tab);
@@ -930,7 +960,8 @@ impl Group {
                         .map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ");
                     prompt.on_hover_text(format!("{hint}\n{names}"));
                 }
-                let edit = TextEdit::singleline(&mut self.input).interactive(!busy || !route.targets.is_empty()).hint_text(RichText::new(hint).font(font.clone())).password(secret).desired_width(f32::INFINITY);
+                let covered = self.covered();
+                let edit = TextEdit::singleline(&mut self.input).interactive(!covered && (!busy || !route.targets.is_empty())).hint_text(RichText::new(hint).font(font.clone())).password(secret).desired_width(f32::INFINITY);
                 let o = edit.frame(Frame::NONE).margin(Margin::ZERO).font(font.clone()).text_color(rgb(k.scheme.fg)).show(ui);
                 let r = o.response.response.clone();
                 if secret || self.deaf.is_some() {
@@ -943,7 +974,11 @@ impl Group {
                 if k.suggest && recall {
                     self.suggest(ui, k, &o, &r);
                 }
-                if grab {
+                // Con il dialogo delle procedure davanti la tastiera è sua; chiuso, torna qui.
+                if self.covered() {
+                    r.surrender_focus();
+                } else if grab || self.workflow.back {
+                    self.workflow.back = false;
                     r.request_focus();
                 }
                 if r.has_focus() && recall {
@@ -954,7 +989,7 @@ impl Group {
                 if busy && r.has_focus() && !chosen && ui.input(|i| i.events.iter().any(is_interrupt)) {
                     self.interrupt();
                 }
-                if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                if !self.covered() && r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     r.request_focus();
                     // Una risposta può essere vuota (un Invio); un comando no.
                     if self.stale || detached || self.deaf.is_some() {
@@ -1023,48 +1058,41 @@ impl Group {
         let on = members.iter().filter(|m| !self.excluded(m.tab, m.agent)).count();
         // Il punto dice il peggio: una caduta si vede senza aprire l'elenco.
         let worst = [p.red, p.accent, p.label_3, p.green].into_iter().find(|c| members.iter().any(|m| state(m).0 == *c)).unwrap_or(p.label_3);
-        let label = RichText::new(format!("    {on}/{}     ", members.len())).size(11.5);
-        let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-        let button = egui::Button::new(label).min_size(egui::vec2(0.0, 20.0));
-        let (r, _) = egui::containers::menu::MenuButton::from_button(button).config(config).ui(ui, |ui| {
-            duck::menu_padding(ui);
-            ui.set_width(250.0);
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                // Il nome, come sta, e la spunta di chi riceve.
-                let font = FontId::proportional(11.0);
-                for m in members {
-                    let on = !self.excluded(m.tab, m.agent);
-                    let (tone, tip) = state(m);
-                    let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ui.spacing().interact_size.y), egui::Sense::click());
-                    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, format!("{}, {tip}", m.name)));
-                    ui.painter().rect_filled(r, duck::CONTROL, p.over.gamma_multiply(duck::hover(ui, &resp)));
-                    duck::mark(ui, r.left_center() + egui::vec2(11.0, 0.0), 6.0, tone);
-                    let say = ui.painter().text(r.right_center() - egui::vec2(30.0, 0.0), egui::Align2::RIGHT_CENTER, tip, font.clone(), p.label_2);
-                    let c = if on { p.label } else { p.label_3 };
-                    let g = duck::line(ui, &m.name, 13.0, c, say.left() - r.left() - 30.0);
-                    ui.painter().galley(r.left_center() + egui::vec2(22.0, -g.size().y / 2.0), g, c);
-                    duck::tick(ui, r, on);
-                    if resp.on_hover_text(tr("Riceve i comandi")).clicked() {
-                        self.select_recipient(m, !on);
-                    }
+        let r = duck::drop(ui, &format!("{on}/{}", members.len()), Some(worst), true, |ui| {
+            duck::menu_title(ui, tr("Le macchine che ricevono il comando"));
+            // Il nome, come sta, e la spunta di chi riceve.
+            let font = FontId::proportional(11.0);
+            for m in members {
+                let on = !self.excluded(m.tab, m.agent);
+                let (tone, tip) = state(m);
+                let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ui.spacing().interact_size.y), egui::Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, format!("{}, {tip}", m.name)));
+                ui.painter().rect_filled(r, duck::FIELD, p.over.gamma_multiply(duck::hover(ui, &resp)));
+                duck::mark(ui, r.left_center() + egui::vec2(11.0, 0.0), 6.0, tone);
+                let say = ui.painter().text(r.right_center() - egui::vec2(30.0, 0.0), egui::Align2::RIGHT_CENTER, tip, font.clone(), p.label_2);
+                let c = if on { p.label } else { p.label_3 };
+                let g = duck::line(ui, &m.name, 13.0, c, say.left() - r.left() - 30.0);
+                ui.painter().galley(r.left_center() + egui::vec2(22.0, -g.size().y / 2.0), g, c);
+                duck::tick(ui, r, on);
+                if resp.on_hover_text(tr("Riceve i comandi")).clicked() {
+                    self.select_recipient(m, !on);
                 }
-            });
+            }
         });
-        duck::mark(ui, r.rect.left_center() + egui::vec2(12.0, 0.0), 6.0, worst);
-        duck::arrow(ui, r.rect.right_center() - egui::vec2(12.0, 0.0), 1.0, p.label_2);
         r.on_hover_text(tr("Le macchine che ricevono il comando"));
     }
 
     fn links(&self, ui: &mut Ui, k: &Look, members: &[Member], unopened: &[String], narrow: bool, out: &mut Option<Ask>) {
         let off = members.iter().filter(|m| matches!(m.s.shared.status(), Status::Closed(_))).count();
         let live = members.len() - off;
-        if live > 0 && duck::small(ui, &tf!("Disconnetti {}", live)).on_hover_text(tr("Chiude i collegamenti; il gruppo e le schede restano")).clicked() {
+        // Nel menu di una console stretta sono voci, non tasti.
+        let act = |ui: &mut Ui, icon: char, label: &str| if narrow { duck::item(ui, icon, label, "") } else { duck::small(ui, label) };
+        if live > 0 && act(ui, '\u{eb55}', &tf!("Disconnetti {}", live)).on_hover_text(tr("Chiude i collegamenti; il gruppo e le schede restano")).clicked() {
             *out = Some(Ask::Disconnect);
         }
         if live + off > 1 {
             let (l, tip, a) = if k.grid { (tr("Schede"), tr("Ogni console torna nella sua scheda"), Ask::Apart) } else { (tr("Griglia"), tr("Tutte le console insieme, in questa finestra"), Ask::Grid) };
-            if duck::small(ui, l).on_hover_text(tip).clicked() {
+            if act(ui, '\u{ebd2}', l).on_hover_text(tip).clicked() {
                 *out = Some(a);
             }
         }
@@ -1088,13 +1116,11 @@ impl Group {
             if narrow {
                 duck::fold(ui, '\u{eb37}', &l, list);
             } else {
-                let b = egui::Button::new(RichText::new(format!("{l}     ")).size(11.5));
-                let r = duck::menu_button(ui, b, |ui| list(ui)).on_hover_text(tr("Le connessioni del gruppo senza una scheda"));
-                duck::arrow(ui, r.rect.right_center() - egui::vec2(12.0, 0.0), 1.0, k.p.label_2);
+                duck::drop(ui, &l, None, false, |ui| list(ui)).on_hover_text(tr("Le connessioni del gruppo senza una scheda"));
             }
         }
         if off > 0 {
-            if duck::small(ui, &format!("{} {off}", tr("Ricollega"))).on_hover_text(tr("Collega tutte le macchine del gruppo che non lo sono")).clicked() {
+            if act(ui, '\u{eb37}', &format!("{} {off}", tr("Ricollega"))).on_hover_text(tr("Collega tutte le macchine del gruppo che non lo sono")).clicked() {
                 *out = Some(Ask::Connect);
             }
         }
@@ -1270,18 +1296,32 @@ fn is_interrupt(e: &egui::Event) -> bool {
     }
 }
 
-fn tally(r: &Run) -> [usize; 5] {
-    let mut n = [0; 5];
-    for m in &r.machines {
-        n[match m.state {
-            State::Done(Outcome::Hit) => 0,
-            State::Done(Outcome::Nothing) => 1,
-            State::Done(Outcome::Error) | State::Failed(_) => 2,
-            State::Uncertain => 4,
-            _ => 3,
-        }] += 1;
+impl Run {
+    // Il codice riferito dalla shell non prova che l'operazione sia riuscita.
+    // Un messaggio di errore prevale anche se il processo ha restituito zero.
+    fn results(&self) -> [usize; 5] {
+        let mut counts = [0; 5];
+        for m in &self.machines {
+            counts[match m.state {
+                State::Done(Outcome::Error) | State::Failed(_) => 1,
+                State::Done(_) if m.completion == Some(Completion::Osc133D(Some(0))) => 0,
+                State::Done(_) => 2,
+                State::Running | State::Waiting(_) => 3,
+                State::Uncertain => 4,
+            }] += 1;
+        }
+        counts
     }
-    n
+
+    fn summary_parts(&self) -> impl Iterator<Item = (usize, String)> {
+        let labels = [tr("Codice 0"), tr("con anomalie"), tr("Esito non verificato"), tr("in corso"), tr("Tempo scaduto · esito incerto")];
+        self.results().into_iter().enumerate().filter(|(_, n)| *n > 0)
+            .map(move |(i, n)| (i, format!("{}: {n}", labels[i])))
+    }
+
+    fn summary(&self) -> String {
+        self.summary_parts().map(|(_, label)| label).collect::<Vec<_>>().join(" · ")
+    }
 }
 
 fn rgb(c: Rgb) -> Color32 {
@@ -1330,7 +1370,7 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
     let (mut owner, mut names, mut sign, mut tap, mut back) = (None, None, None, None, Back::Plain);
     let (mut who, mut fade) = (usize::MAX, 1.0);
     if at == 0 {
-        let [_, _, bad, run, uncertain] = tally(r);
+        let [_, bad, _, run, uncertain] = r.results();
         let run = run + uncertain;
         let c = if bad > 0 && run == 0 { red } else { k.p.accent_text };
         if bad > 0 && run == 0 {
@@ -1339,7 +1379,7 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
         put!(if sign.is_some() { "  " } else { "❯ " }, c);
         put!(&r.command, c);
     } else if at == n - 2 && f == Filter::Compare {
-        let (c, bad) = (&r.set.as_ref().expect("lo dice il filtro").0, tally(r)[2]);
+        let c = &r.set.as_ref().expect("lo dice il filtro").0;
         let (all, odd) = (c.blocks.iter().map(|b| b.who.len()).sum::<usize>(), c.odd());
         let first = if all - odd > 1 { tf!("{} uguali", all - odd) } else { tr("tutte diverse").into() };
         put!(mode_name(c.mode), dim);
@@ -1350,32 +1390,18 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
             put!(" · ", dim);
             put!(&if odd == 1 { tr("1 diversa").into() } else { tf!("{} diverse", odd) }, k.p.accent_text);
         }
-        if bad > 0 {
-            put!(" · ", dim);
-            put!(&format!("{bad} {}", tr("con anomalie")), rgb(k.scheme.ansi[1]));
-        }
-        if let Some(t) = r.took {
-            put!(&format!(" · {} · {:.1} s", tr("Esito non verificato"), t.as_secs_f32()), dim);
-        }
+        put!(" · ", dim);
+        put!(&r.summary(), dim);
     } else if at == n - 2 {
-        let [hit, none, bad, run, uncertain] = tally(r);
-        let output = format!("{hit} {}", tr("con output"));
+        let colors = [k.p.accent_text, red, dim, k.p.accent_text, k.p.accent_text];
         let mut sep = "";
-        for (n, l, c, full) in [
-            (hit, output, k.p.accent_text, false),
-            (none, format!("{none} {}", tr("senza riscontro")), dim, false),
-            (bad, format!("{bad} {}", tr("con anomalie")), red, true),
-            (run, format!("{run} {}", tr("in corso")), k.p.accent_text, false),
-            (uncertain, format!("{uncertain} {}", tr("Tempo scaduto · esito incerto")), k.p.accent_text, false),
-        ] {
-            if n > 0 {
-                put!(if full && !sep.is_empty() { " " } else { sep }, dim);
-                if full { chip(&format!(" {l} "), c, bg.lerp_to_gamma(c, 0.16)) } else { put!(&l, c) }
-                sep = " · ";
-            }
+        for (i, label) in r.summary_parts() {
+            put!(sep, dim);
+            put!(&label, colors[i]);
+            sep = " · ";
         }
         if let Some(t) = r.took {
-            put!(&format!("{sep}{} · {:.1} s", tr("Esito non verificato"), t.as_secs_f32()), dim);
+            put!(&format!("{sep}{:.1} s", t.as_secs_f32()), dim);
         }
     } else if at < n - 2 && f == Filter::Compare {
         let (c, done) = r.set.as_ref().expect("lo dice il filtro");
@@ -1522,7 +1548,7 @@ fn row(ui: &mut Ui, k: &Look, font: &FontId, r: &Run, at: usize, n: usize, wide:
                 }
             } else {
                 let c = match m.state {
-                    State::Failed(_) => red,
+                    State::Failed(_) | State::Done(Outcome::Error) => red,
                     State::Running | State::Waiting(_) | State::Uncertain => k.p.accent_text,
                     State::Done(_) => dim,
                 };
@@ -1616,6 +1642,8 @@ pub fn as_text(r: &Run) -> String {
             s += &format!("{} │ {note}\n", m.name);
         }
     }
+    s += &r.summary();
+    s.push('\n');
     s
 }
 
@@ -1641,6 +1669,8 @@ fn set_text(r: &Run) -> String {
     for m in &r.machines {
         s += &format!("{} │ {}\n", m.name, m.note().unwrap_or_default());
     }
+    s += &r.summary();
+    s.push('\n');
     s
 }
 
@@ -1685,6 +1715,33 @@ mod tests {
             frame(&mut group, vec![key(Key::Enter)]);
             assert_eq!(group.stale, !expected.is_empty());
         }
+    }
+
+    #[test]
+    fn group_exit_reports_do_not_rewrite_input_or_count_missing_codes() {
+        use super::*;
+        use crate::model::{Kind, Profile};
+        use crate::term::{self, Cmd};
+        let sessions: Vec<_> = [Kind::Local, Kind::Ssh, Kind::Telnet, Kind::Raw, Kind::Serial].into_iter().map(|kind| {
+            let (screen, shared) = term::new(&egui::Context::default(), 100, crate::schemes::all()[0].clone());
+            shared.set_status(Status::Open);
+            shared.set_writer(|cmd| if let Cmd::Input(bytes) = cmd { assert_eq!(bytes, b"show status\r"); });
+            Session { profile: Profile::of(kind), screen, shared }
+        }).collect();
+        let members: Vec<_> = sessions.iter().enumerate().map(|(i, s)| Member { tab: i as u64, name: format!("lab-{i}"), s, asking: false, agent: false }).collect();
+        let mut g = Group::default();
+        g.run("show status", &members);
+        for (s, code) in sessions.iter().zip([";0", ";17", "", "", ""]) {
+            assert_eq!(s.shared.typed(), 1);
+            s.shared.tap(b"show status\r\n\x1b]13");
+            s.shared.tap(format!("3;D{code}\x07").as_bytes());
+        }
+        g.poll();
+        let r = &g.runs[0];
+        assert_eq!(r.results(), [1, 1, 3, 0, 0]);
+        assert!(as_text(r).contains("OSC 133 D: 17"));
+        assert!(!r.machines[0].note().unwrap().contains(tr("Esito non verificato")));
+        assert!(r.machines[2].note().unwrap().contains(tr("Esito non verificato")));
     }
 
     #[test]

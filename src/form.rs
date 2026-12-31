@@ -479,7 +479,7 @@ fn entry(ui: &mut Ui, f: &mut Form, k: &mut Look, q: &Profile, wide: f32) -> Opt
     let mut at = dim.new_child(egui::UiBuilder::new().max_rect(text).layout(Layout::top_down(Align::Min)));
     at.spacing_mut().item_spacing.y = 3.0;
     at.add(egui::Label::new(RichText::new(q.inventory_label()).size(13.5)).truncate().selectable(false));
-    at.add(egui::Label::new(RichText::new(format!("{} · {}", q.kind.label(), q.place())).size(11.0).color(p.label_2)).truncate().selectable(false));
+    at.add(egui::Label::new(RichText::new(format!("{} · {}", q.kind.label(), &q.endpoint())).size(11.0).color(p.label_2)).truncate().selectable(false));
     if resp.clicked() {
         f.show(q.clone());
     }
@@ -565,11 +565,42 @@ pub fn access(ui: &mut Ui, p: &Palette, q: &mut Profile) -> bool {
     user(ui, q, &mut enter);
     if q.auth == Auth::Key {
         line(ui, p, "Private key", |ui| {
-            ui.add(TextEdit::multiline(&mut q.key).hint_text("~/.ssh/id_ed25519").desired_rows(2).desired_width(f32::INFINITY).margin(Margin::symmetric(10, 8)).font(egui::TextStyle::Monospace));
+            if embedded_key(&q.key) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(tr("Chiave incorporata"));
+                    if duck::soft(ui, tr("Sostituisci")).clicked() {
+                        use zeroize::Zeroize;
+                        q.key.zeroize();
+                        q.key_pass.zeroize();
+                    }
+                });
+                // Non si chiede la passphrase e non si espone mai il testo di una chiave non leggibile.
+                if let Ok(key) = russh::keys::PrivateKey::from_openssh(q.key.trim()) {
+                    let public = key.public_key();
+                    duck::caption(ui, p, &format!("{} · {}", public.algorithm(), public.fingerprint(russh::keys::HashAlg::Sha256)));
+                }
+            } else {
+                let paste = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(s) | egui::Event::Text(s) if embedded_key(s))));
+                let field = TextEdit::multiline(&mut q.key).hint_text("~/.ssh/id_ed25519").desired_rows(2).desired_width(f32::INFINITY).margin(Margin::symmetric(10, 8)).font(egui::TextStyle::Monospace);
+                let response = ui.add(field.password(paste));
+                duck::forget_undo(ui.ctx(), response.id);
+            }
         });
         line(ui, p, "Passphrase", |ui| drop(duck::secret(ui, edit(&mut q.key_pass, tr("chiesta se serve")))));
     }
     enter
+}
+
+fn embedded_key(s: &str) -> bool {
+    s.contains(['\n', '\r']) || s.contains("-----BEGIN") || s.trim_start().starts_with("PuTTY-User-Key-File")
+}
+
+#[test]
+fn embedded_keys_never_use_the_path_editor() {
+    for key in ["-----BEGIN OPENSSH PRIVATE KEY-----", "PuTTY-User-Key-File-3: ssh-ed25519", "first\nsecond"] {
+        assert!(embedded_key(key));
+    }
+    assert!(!embedded_key("~/.ssh/id_ed25519"));
 }
 
 /// Il tipo di una connessione che c'è già: gli stessi disegni della creazione, in una fila sola.
@@ -813,19 +844,7 @@ fn kinds(ui: &mut Ui, f: &mut Form, p: &Palette) {
         for (n, &kind) in Kind::ALL.iter().enumerate() {
             // L'ultima, se è da sola nella riga, la prende tutta.
             let wide = if n == last && n % 2 == 0 && ui.max_rect().width() > wide { 2.0 * wide + duck::GAP } else { wide };
-            let from = motion::mark(ui);
-            let (r, resp, k) = duck::card(ui, p, vec2(wide, 96.0), kind == f.p.kind, kind.label(), Sense::click());
-            let art = egui::Rect::from_center_size(r.left_center() + vec2(48.0, 0.0), egui::Vec2::splat(64.0 + 5.0 * k));
-            pics::art(ui, p, pics::kind(kind), art);
-            let room = r.right() - art.right() - 38.0;
-            ui.painter().text(egui::pos2(r.left() + 96.0, r.center().y - 13.0), egui::Align2::LEFT_CENTER, kind.label(), duck::display(15.0), p.label);
-            let mut job = egui::text::LayoutJob::simple(about(kind).into(), egui::FontId::proportional(11.5), p.label_2, room);
-            job.wrap.max_rows = 2;
-            let g = ui.painter().layout_job(job);
-            ui.painter().galley(egui::pos2(r.left() + 96.0, r.center().y + 1.0), g, p.label_2);
-            let c = r.right_center() - vec2(18.0 - 4.0 * k, 0.0);
-            ui.painter().line(vec![c + vec2(-2.5, -5.0), c + vec2(2.5, 0.0), c + vec2(-2.5, 5.0)], egui::Stroke::new(1.8_f32, p.label_3.lerp_to_gamma(p.accent, k)));
-            motion::enter(ui, egui::Id::unique(("tipo", n)), 0, from, vec2(0.0, 18.0), 0.05 * n as f64);
+            let resp = pics::entry(ui, p, pics::kind(kind), kind.label(), about(kind), vec2(wide, 96.0), kind == f.p.kind, n);
             if resp.clicked() {
                 pick = Some(kind);
             }

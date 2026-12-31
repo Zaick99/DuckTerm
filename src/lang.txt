@@ -1804,20 +1804,6 @@ Copier les réponses
 Antworten kopieren
 Copiar as respostas
 
-con output
-with output
-con salida
-avec sortie
-mit Ausgabe
-com saída
-
-senza riscontro
-without matches
-sin coincidencias
-sans correspondance
-ohne Treffer
-sem resultados
-
 con anomalie
 with warnings or failures
 con anomalías
@@ -5914,11 +5900,11 @@ Alterações não enviadas
 “{}” mudou, mas a sessão está fechada. As alterações estão em:\n{}
 
 Invio
-Enter
-Intro
-Entrée
-Eingabe
-Enter
+Send
+Envío
+Envoi
+Senden
+Envio
 
 1 eliminato
 1 deleted
@@ -6066,13 +6052,6 @@ Acepta huellas SSH desconocidas solo si confías en la fuente
 N’accepter les empreintes SSH inconnues que si la source est fiable
 Unbekannte SSH-Fingerabdrücke nur bei vertrauenswürdiger Quelle akzeptieren
 Aceitar impressões digitais SSH desconhecidas apenas se confiar na fonte
-
-\nImpronte SSH non importate: {}
-\nSSH fingerprints not imported: {}
-\nHuellas SSH no importadas: {}
-\nEmpreintes SSH non importées : {}
-\nSSH-Fingerabdrücke nicht importiert: {}
-\nImpressões digitais SSH não importadas: {}
 
 Chiavi dei profili e dei gruppi: {}
 Profile and group keys: {}
@@ -6264,11 +6243,11 @@ Womit möchtest du dich verbinden?
 A que você quer se conectar?
 
 Collegamento
-Connection
-Conexión
-Connexion
-Verbindung
-Conexão
+Link
+Vinculación
+Association
+Verknüpfung
+Vinculação
 
 Come si chiama
 What it is called
@@ -7166,13 +7145,6 @@ Une seule connexion pour plusieurs onglets : le deuxième s'ouvre aussitôt, san
 Eine Verbindung für mehrere Tabs: Der zweite öffnet sofort, ohne neue Anmeldung
 Uma só conexão para várias abas: a segunda abre logo, sem outro acesso
 
-Vale anche per le connessioni che aggiungi al gruppo dopo.
-It also covers connections you add to the group later.
-Vale también para las conexiones que añadas al grupo después.
-Cela vaut aussi pour les connexions ajoutées au groupe plus tard.
-Das gilt auch für Verbindungen, die du später zur Gruppe hinzufügst.
-Vale também para as conexões que você adicionar ao grupo depois.
-
 Vale dalla prossima apertura.
 Applies from the next time it opens.
 Vale desde la próxima apertura.
@@ -7578,3 +7550,626 @@ Arrástralo a un grupo: podrá usar esas conexiones mientras siga allí.
 Glissez-le dans un groupe : il pourra utiliser ces connexions tant qu'il y reste.
 Zieh ihn in eine Gruppe: Er kann diese Verbindungen nutzen, solange er dort bleibt.
 Arraste-o para um grupo: poderá usar essas conexões enquanto ficar lá.
+
+Android non ha installato la versione nuova
+Android did not install the new version
+Android no ha instalado la versión nueva
+Android n'a pas installé la nouvelle version
+Android hat die neue Version nicht installiert
+O Android não instalou a versão nova
+
+Installo la {}…
+Installing {}…
+Instalando la {}…
+Installation de la {}…
+{} wird installiert…
+Instalando a {}…
+
+C'è la {}
+{} is available
+Está disponible la {}
+La {} est disponible
+{} ist verfügbar
+A {} está disponível
+
+C'è DuckTerm {}
+DuckTerm {} is available
+Está disponible DuckTerm {}
+DuckTerm {} est disponible
+DuckTerm {} ist verfügbar
+DuckTerm {} está disponível
+
+La scarica e la installa sopra a questa: i dati restano
+Downloads it and installs it over this one: your data stays
+La descarga y la instala sobre esta: los datos se conservan
+La télécharge et l'installe par-dessus celle-ci : les données restent
+Lädt sie und installiert sie über diese: Die Daten bleiben
+Baixa e instala por cima desta: os dados ficam
+
+Cerca ogni giorno
+Check every day
+Buscar cada día
+Vérifier chaque jour
+Täglich suchen
+Procurar todos os dias
+
+Avvisa quando c'è una versione nuova
+Tells you when there is a new version
+Avisa cuando hay una versión nueva
+Prévient quand il y a une nouvelle version
+Meldet, wenn es eine neue Version gibt
+Avisa quando há uma versão nova
+
+Installa quando premi Aggiorna
+Installs when you press Update
+Instala cuando pulsas Actualizar
+Installe quand vous appuyez sur Mettre à jour
+Installiert, wenn du auf Aktualisieren drückst
+Instala quando você aperta Atualizar
+
+Installandola si chiudono le sessioni aperte ({}), con ciò che sta girando.
+Installing it closes the open sessions ({}), with whatever is running.
+Al instalarla se cierran las sesiones abiertas ({}), con lo que esté en marcha.
+L'installer ferme les sessions ouvertes ({}), avec ce qui tourne.
+Beim Installieren werden die offenen Sitzungen ({}) samt laufender Programme geschlossen.
+Ao instalá-la fecham-se as sessões abertas ({}), com o que estiver rodando.
+
+La scarica, ne controlla la firma e la installa sopra a questa: connessioni e cassaforte restano. Alla fine DuckTerm si chiude, e lo riapri tu. Android può chiederti una conferma.
+It is downloaded, its signature checked, and installed over this one: connections and vault stay. DuckTerm closes at the end, and you open it again. Android may ask you to confirm.
+Se descarga, se comprueba la firma y se instala sobre esta: las conexiones y la caja fuerte se conservan. Al final DuckTerm se cierra y lo vuelves a abrir tú. Android puede pedirte confirmación.
+Elle est téléchargée, sa signature vérifiée, puis installée par-dessus celle-ci : connexions et coffre restent. DuckTerm se ferme à la fin, et vous le rouvrez. Android peut demander une confirmation.
+Sie wird geladen, die Signatur geprüft und über diese installiert: Verbindungen und Tresor bleiben. Am Ende schließt sich DuckTerm, und du öffnest es wieder. Android fragt eventuell nach einer Bestätigung.
+Ela é baixada, a assinatura é verificada e é instalada por cima desta: conexões e cofre ficam. No fim o DuckTerm se fecha e você o reabre. O Android pode pedir uma confirmação.
+
+La porta non accetta dati: il controllo di flusso li tiene fermi
+The port is not taking data: flow control is holding it
+El puerto no acepta datos: el control de flujo los retiene
+Le port n'accepte pas de données : le contrôle de flux les retient
+Der Port nimmt keine Daten an: Die Flusskontrolle hält sie zurück
+A porta não aceita dados: o controle de fluxo os segura
+
+Scrittura sulla porta non riuscita: {}
+Could not write to the port: {}
+No se pudo escribir en el puerto: {}
+Écriture sur le port impossible : {}
+Schreiben auf den Port fehlgeschlagen: {}
+Não foi possível escrever na porta: {}
+
+Le schede dell'ultima volta
+The tabs from last time
+Las pestañas de la última vez
+Les onglets de la dernière fois
+Die Tabs vom letzten Mal
+As abas da última vez
+
+L'ultimo salvataggio era rovinato: ho riaperto quello precedente. Il file rovinato resta nella cartella dei dati, col nome che finisce in «damaged».
+The last save was damaged, so the one before it was reopened. The damaged file stays in the data folder, with a name ending in “damaged”.
+El último guardado estaba dañado: se ha abierto el anterior. El archivo dañado queda en la carpeta de datos, con un nombre que termina en «damaged».
+La dernière sauvegarde était endommagée : la précédente a été rouverte. Le fichier endommagé reste dans le dossier des données, avec un nom finissant par « damaged ».
+Die letzte Speicherung war beschädigt, daher wurde die vorherige geöffnet. Die beschädigte Datei bleibt im Datenordner, ihr Name endet auf „damaged“.
+O último salvamento estava danificado: foi reaberto o anterior. O arquivo danificado fica na pasta de dados, com o nome terminado em “damaged”.
+
+Il salvataggio era rovinato e non ce n'è uno precedente. Connessioni e gruppi salvati non c'entrano: ci sono tutti. Il file rovinato resta nella cartella dei dati, col nome che finisce in «damaged».
+The save was damaged and there is no earlier one. Saved connections and groups are not affected. The damaged file stays in the data folder, with a name ending in “damaged”.
+El guardado estaba dañado y no hay uno anterior. Las conexiones y los grupos guardados no se ven afectados. El archivo dañado queda en la carpeta de datos, con un nombre que termina en «damaged».
+La sauvegarde était endommagée et il n'y en a pas d'antérieure. Les connexions et groupes enregistrés ne sont pas touchés. Le fichier endommagé reste dans le dossier des données, avec un nom finissant par « damaged ».
+Die Speicherung war beschädigt und es gibt keine frühere. Gespeicherte Verbindungen und Gruppen sind nicht betroffen. Die beschädigte Datei bleibt im Datenordner, ihr Name endet auf „damaged“.
+O salvamento estava danificado e não há um anterior. As conexões e os grupos salvos não foram afetados. O arquivo danificado fica na pasta de dados, com o nome terminado em “damaged”.
+
+Ci sono ma non riesco a leggerle: {}. Per non perderle, finché non riapri DuckTerm non salvo quelle nuove.
+They are there but cannot be read: {}. To avoid losing them, new ones are not saved until you reopen DuckTerm.
+Están ahí, pero no se pueden leer: {}. Para no perderlas, las nuevas no se guardan hasta que vuelvas a abrir DuckTerm.
+Ils sont là mais illisibles : {}. Pour ne pas les perdre, les nouveaux ne sont pas enregistrés tant que vous ne rouvrez pas DuckTerm.
+Sie sind da, lassen sich aber nicht lesen: {}. Damit sie nicht verloren gehen, werden neue erst nach einem Neustart von DuckTerm gespeichert.
+Elas existem, mas não podem ser lidas: {}. Para não perdê-las, as novas não são salvas até você reabrir o DuckTerm.
+
+Schede e testi non salvati
+Tabs and text not saved
+Pestañas y textos sin guardar
+Onglets et textes non enregistrés
+Tabs und Texte nicht gespeichert
+Abas e textos não salvos
+
+{}. Continuo a riprovare: se chiudi adesso, la prossima volta ritrovi l'ultimo salvataggio riuscito.
+{}. DuckTerm keeps trying: if you close it now, next time you get the last successful save.
+{}. DuckTerm sigue intentándolo: si cierras ahora, la próxima vez tendrás el último guardado correcto.
+{}. DuckTerm continue d'essayer : si vous fermez maintenant, vous retrouverez la dernière sauvegarde réussie.
+{}. DuckTerm versucht es weiter: Wenn du jetzt schließt, erhältst du beim nächsten Mal die letzte erfolgreiche Speicherung.
+{}. O DuckTerm continua tentando: se fechar agora, na próxima vez você terá o último salvamento bem-sucedido.
+
+Cambio password da completare
+Password change to be completed
+Cambio de contraseña por completar
+Changement de mot de passe à terminer
+Passwortänderung noch nicht abgeschlossen
+Troca de senha a concluir
+
+La password nuova vale già. Alcuni testi delle console, o la cronologia, sono però ancora chiusi con la chiave di prima, perché non sono riuscito a riscriverli. Restano leggibili, e DuckTerm riprova ogni volta che apri la cassaforte: controlla lo spazio su disco e i permessi della cartella dei dati.
+The new password already works. Some console text, or the history, is still sealed with the previous key because it could not be rewritten. It stays readable, and DuckTerm tries again every time you open the vault: check the disk space and the permissions of the data folder.
+La contraseña nueva ya funciona. Algunos textos de las consolas, o el historial, siguen cerrados con la clave anterior porque no se pudieron reescribir. Siguen siendo legibles y DuckTerm lo reintenta cada vez que abres la caja fuerte: comprueba el espacio en disco y los permisos de la carpeta de datos.
+Le nouveau mot de passe est déjà valable. Certains textes des consoles, ou l'historique, restent scellés avec l'ancienne clé car ils n'ont pas pu être réécrits. Ils restent lisibles, et DuckTerm réessaie à chaque ouverture du coffre : vérifiez l'espace disque et les droits du dossier des données.
+Das neue Passwort gilt bereits. Einige Konsolentexte oder der Verlauf sind noch mit dem vorherigen Schlüssel verschlossen, weil sie nicht neu geschrieben werden konnten. Sie bleiben lesbar, und DuckTerm versucht es bei jedem Öffnen des Tresors erneut: Prüfe den Speicherplatz und die Rechte des Datenordners.
+A senha nova já vale. Alguns textos dos consoles, ou o histórico, ainda estão fechados com a chave anterior porque não puderam ser reescritos. Continuam legíveis, e o DuckTerm tenta de novo sempre que você abre o cofre: verifique o espaço em disco e as permissões da pasta de dados.
+
+Aggiornamento non riuscito
+Update failed
+Actualización fallida
+Échec de la mise à jour
+Aktualisierung fehlgeschlagen
+Falha na atualização
+
+la versione nuova non è partita ({}), e ho rimesso quella di prima
+the new version did not start ({}), and the previous one was put back
+la versión nueva no arrancó ({}) y se ha restaurado la anterior
+la nouvelle version n'a pas démarré ({}) et la précédente a été remise
+die neue Version startete nicht ({}), die vorherige wurde wiederhergestellt
+a versão nova não iniciou ({}) e a anterior foi restaurada
+
+si è aperta ancora la versione di prima
+the previous version opened again
+se ha vuelto a abrir la versión anterior
+la version précédente s'est rouverte
+es wurde wieder die vorherige Version geöffnet
+a versão anterior abriu de novo
+
+DuckTerm {} non è installato: {}. Stai usando la {}; le connessioni e la cassaforte sono come prima. Puoi riprovare da Impostazioni › Aggiornamenti.
+DuckTerm {} is not installed: {}. You are using {}; connections and vault are as before. You can try again from Settings › Updates.
+DuckTerm {} no está instalado: {}. Estás usando la {}; las conexiones y la caja fuerte están como antes. Puedes reintentarlo desde Ajustes › Actualizaciones.
+DuckTerm {} n'est pas installé : {}. Vous utilisez la {} ; les connexions et le coffre sont inchangés. Vous pouvez réessayer depuis Paramètres › Mises à jour.
+DuckTerm {} ist nicht installiert: {}. Du verwendest {}; Verbindungen und Tresor sind unverändert. Unter Einstellungen › Aktualisierungen kannst du es erneut versuchen.
+O DuckTerm {} não está instalado: {}. Você está usando a {}; as conexões e o cofre estão como antes. Você pode tentar de novo em Configurações › Atualizações.
+
+Fermata. File già copiati: {}
+Stopped. Files already copied: {}
+Detenida. Archivos ya copiados: {}
+Arrêtée. Fichiers déjà copiés : {}
+Angehalten. Bereits kopierte Dateien: {}
+Parada. Arquivos já copiados: {}
+
+Fermata: copiato, e gli originali sono rimasti
+Stopped: copied, and the originals are still there
+Detenida: copiado, y los originales siguen ahí
+Arrêtée : copié, et les originaux sont toujours là
+Angehalten: kopiert, die Originale sind noch da
+Parada: copiado, e os originais continuam lá
+
+Finisco ciò che non si può lasciare a metà…
+Finishing what cannot be left halfway…
+Terminando lo que no se puede dejar a medias…
+Je termine ce qui ne peut pas rester à moitié fait…
+Beende, was nicht halb fertig bleiben darf…
+Terminando o que não pode ficar pela metade…
+
+Mi fermo…
+Stopping…
+Deteniendo…
+Arrêt en cours…
+Wird angehalten…
+Parando…
+
+Anche per le connessioni che aggiungi al gruppo dopo
+Also for connections you add to the group later
+También para las conexiones que añadas al grupo después
+Aussi pour les connexions que vous ajouterez au groupe ensuite
+Auch für Verbindungen, die du später zur Gruppe hinzufügst
+Também para as conexões que você adicionar ao grupo depois
+
+solo le {} di quando hai detto sì
+only the {} from when you agreed
+solo las {} de cuando aceptaste
+seulement les {} présentes lors de votre accord
+nur die {} vom Zeitpunkt deiner Zustimmung
+só as {} de quando você aceitou
+
+Più risultati: Invio va al primo, le frecce agli altri.
+Several results: Enter goes to the first, the arrows to the others.
+Varios resultados: Intro va al primero, las flechas a los demás.
+Plusieurs résultats : Entrée va au premier, les flèches aux autres.
+Mehrere Treffer: Enter geht zum ersten, die Pfeiltasten zu den anderen.
+Vários resultados: Enter vai ao primeiro, as setas aos outros.
+
+Connetti a {}
+Connect to {}
+Conectar a {}
+Se connecter à {}
+Verbinden mit {}
+Conectar a {}
+
+Importata solo in parte
+Only partly imported
+Importada solo en parte
+Importée en partie seulement
+Nur teilweise importiert
+Importada só em parte
+
+Impronte SSH
+SSH fingerprints
+Huellas SSH
+Empreintes SSH
+SSH-Fingerabdrücke
+Impressões digitais SSH
+
+Le preferenze valgono adesso, ma riaprendo DuckTerm tornerebbero quelle di prima.
+The preferences apply now, but reopening DuckTerm would bring back the previous ones.
+Las preferencias valen ahora, pero al volver a abrir DuckTerm regresarían las anteriores.
+Les préférences s'appliquent maintenant, mais en rouvrant DuckTerm les précédentes reviendraient.
+Die Einstellungen gelten jetzt, nach einem Neustart von DuckTerm kämen aber die vorherigen zurück.
+As preferências valem agora, mas ao reabrir o DuckTerm voltariam as anteriores.
+
+Riprova ciò che manca
+Retry what is missing
+Reintentar lo que falta
+Réessayer ce qui manque
+Fehlendes erneut versuchen
+Tentar de novo o que falta
+
+agente: può usare anche questa console
+agent: can use this console too
+agente: también puede usar esta consola
+agent : peut aussi utiliser cette console
+Agent: kann auch diese Konsole verwenden
+agente: também pode usar este console
+
+Preferenze
+Preferences
+Preferencias
+Préférences
+Einstellungen
+Preferências
+
+La {} è pronta: riavvia per provarla
+{} is ready: restart to try it
+La {} está lista: reinicia para probarla
+La {} est prête : redémarrez pour l'essayer
+{} ist bereit: Starte neu, um sie auszuprobieren
+A {} está pronta: reinicie para experimentá-la
+
+La {} è installata: si usa riaprendo DuckTerm
+{} is installed: reopen DuckTerm to use it
+La {} está instalada: vuelve a abrir DuckTerm para usarla
+La {} est installée : rouvrez DuckTerm pour l'utiliser
+{} ist installiert: Öffne DuckTerm neu, um sie zu verwenden
+A {} está instalada: reabra o DuckTerm para usá-la
+
+{}: non esiste
+{}: does not exist
+{}: no existe
+{} : n'existe pas
+{}: existiert nicht
+{}: não existe
+
+Nel frattempo hai aperto altre sessioni.
+You opened other sessions in the meantime.
+Mientras tanto has abierto otras sesiones.
+Entre-temps, vous avez ouvert d'autres sessions.
+Du hast inzwischen weitere Sitzungen geöffnet.
+Enquanto isso, você abriu outras sessões.
+
+Le copie in corso finiscono, poi parte l'installazione.
+The copies in progress finish first, then the installation starts.
+Primero terminan las copias en curso y luego empieza la instalación.
+Les copies en cours se terminent, puis l'installation démarre.
+Laufende Kopien werden erst beendet, dann beginnt die Installation.
+As cópias em andamento terminam primeiro, depois a instalação começa.
+
+Questa versione l'altra volta non è partita. Se succede ancora, torna quella di prima.
+This version did not start last time. If it happens again, the previous one comes back.
+Esta versión no arrancó la última vez. Si vuelve a ocurrir, regresa la anterior.
+Cette version n'a pas démarré la dernière fois. Si cela se reproduit, la précédente revient.
+Diese Version ist letztes Mal nicht gestartet. Passiert das erneut, kommt die vorherige zurück.
+Esta versão não iniciou da última vez. Se acontecer de novo, a anterior volta.
+
+DuckTerm si è chiuso prima di riuscire a salvare tutto: schede e testi delle console sono quelli dell'ultimo salvataggio riuscito.
+DuckTerm closed before it could save everything: tabs and console text are from the last successful save.
+DuckTerm se cerró antes de poder guardarlo todo: las pestañas y los textos de las consolas son los del último guardado correcto.
+DuckTerm s'est fermé avant d'avoir tout enregistré : les onglets et les textes des consoles sont ceux de la dernière sauvegarde réussie.
+DuckTerm wurde geschlossen, bevor alles gespeichert war: Tabs und Konsolentexte stammen von der letzten erfolgreichen Speicherung.
+O DuckTerm foi fechado antes de salvar tudo: abas e textos dos consoles são os do último salvamento bem-sucedido.
+
+Benvenuto in DuckTerm
+Welcome to DuckTerm
+Te damos la bienvenida a DuckTerm
+Bienvenue dans DuckTerm
+Willkommen bei DuckTerm
+Boas-vindas ao DuckTerm
+
+Prova in sessione privata
+Try a private session
+Probar en sesión privada
+Essayer en session privée
+Private Sitzung ausprobieren
+Testar em sessão privada
+
+Continua senza cassaforte
+Continue without a vault
+Continuar sin caja fuerte
+Continuer sans coffre
+Ohne Tresor fortfahren
+Continuar sem cofre
+
+Voce non valida
+Invalid entry
+Entrada no válida
+Entrée non valide
+Ungültiger Eintrag
+Entrada inválida
+
+Chiave SSH revocata in known_hosts
+SSH key revoked in known_hosts
+Clave SSH revocada en known_hosts
+Clé SSH révoquée dans known_hosts
+SSH-Schlüssel in known_hosts widerrufen
+Chave SSH revogada em known_hosts
+
+Certificato host SSH non valido o non attendibile
+Invalid or untrusted SSH host certificate
+Certificado de host SSH no válido o no confiable
+Certificat d’hôte SSH non valide ou non fiable
+Ungültiges oder nicht vertrauenswürdiges SSH-Hostzertifikat
+Certificado de host SSH inválido ou não confiável
+
+Codice 0
+Exit code 0
+Código 0
+Code de sortie 0
+Exit-Code 0
+Código 0
+
+Registro degli agenti
+Agent activity log
+Registro de agentes
+Journal des agents
+Agentenprotokoll
+Registro de agentes
+
+Apri registro
+Open log
+Abrir registro
+Ouvrir le journal
+Protokoll öffnen
+Abrir registro
+
+Chiudi registro
+Close log
+Cerrar registro
+Fermer le journal
+Protokoll schließen
+Fechar registro
+
+Esporta JSON
+Export JSON
+Exportar JSON
+Exporter en JSON
+JSON exportieren
+Exportar JSON
+
+Nessuna attività registrata.
+No activity recorded.
+No hay actividad registrada.
+Aucune activité enregistrée.
+Keine Aktivität aufgezeichnet.
+Nenhuma atividade registrada.
+
+Errore di lettura o scrittura del registro.
+Could not read or write the log.
+Error al leer o escribir el registro.
+Erreur de lecture ou d’écriture du journal.
+Fehler beim Lesen oder Schreiben des Protokolls.
+Erro ao ler ou gravar o registro.
+
+Ora · Agente → Destinazione · Operazione · Esito
+Time · Agent → Destination · Operation · Result
+Hora · Agente → Destino · Operación · Resultado
+Heure · Agent → Destination · Opération · Résultat
+Zeit · Agent → Ziel · Vorgang · Ergebnis
+Hora · Agente → Destino · Operação · Resultado
+
+Esecuzione
+Run
+Ejecución
+Exécution
+Ausführung
+Execução
+
+Lettura
+Read
+Lectura
+Lecture
+Lesen
+Leitura
+
+Messaggio
+Message
+Mensaje
+Message
+Nachricht
+Mensagem
+
+Proposta
+Proposal
+Propuesta
+Proposition
+Vorschlag
+Proposta
+
+Completata
+Completed
+Completada
+Terminée
+Abgeschlossen
+Concluída
+
+Inviato
+Sent
+Enviado
+Envoyé
+Gesendet
+Enviado
+
+Occupato
+Busy
+Ocupado
+Occupé
+Belegt
+Ocupado
+
+Negato
+Denied
+Denegado
+Refusé
+Abgelehnt
+Negado
+
+Errore
+Error
+Error
+Erreur
+Fehler
+Erro
+
+In attesa
+Pending
+Pendiente
+En attente
+Ausstehend
+Pendente
+
+Scartata
+Discarded
+Descartada
+Rejetée
+Verworfen
+Descartada
+
+Rivista
+Reviewed
+Revisada
+Examinée
+Geprüft
+Revisada
+
+Modificata
+Edited
+Modificada
+Modifiée
+Bearbeitet
+Editada
+
+Non trovata
+Not found
+No encontrada
+Introuvable
+Nicht gefunden
+Não encontrada
+
+Saltata
+Skipped
+Omitida
+Ignorée
+Übersprungen
+Ignorada
+
+Interrotta
+Interrupted
+Interrumpida
+Interrompue
+Unterbrochen
+Interrompida
+
+Ultimi 1000 eventi: chi, dove, cosa e com'è andata. Mai i comandi né le risposte.
+Last 1000 events: who, where, what and how it went. Never the commands or the answers.
+Últimos 1000 eventos: quién, dónde, qué y cómo fue. Nunca los comandos ni las respuestas.
+Les 1000 derniers événements : qui, où, quoi et le résultat. Jamais les commandes ni les réponses.
+Letzte 1000 Ereignisse: wer, wo, was und wie es ausging. Niemals Befehle oder Antworten.
+Últimos 1000 eventos: quem, onde, o quê e como terminou. Nunca os comandos nem as respostas.
+
+Pagina delle connessioni
+Connections page
+Página de conexiones
+Page des connexions
+Verbindungsseite
+Página de conexões
+
+Dividi il riquadro
+Split the pane
+Dividir el panel
+Diviser le volet
+Bereich teilen
+Dividir o painel
+
+Riquadro successivo
+Next pane
+Panel siguiente
+Volet suivant
+Nächster Bereich
+Próximo painel
+
+Agente
+Agent
+Agente
+Agent
+Agent
+Agente
+
+Da dove vuoi cominciare?
+Where do you want to start?
+¿Por dónde quieres empezar?
+Par où voulez-vous commencer ?
+Womit möchtest du beginnen?
+Por onde você quer começar?
+
+Connessioni e password in un file cifrato, che si apre solo con la tua password.
+Connections and passwords in an encrypted file that only your password opens.
+Conexiones y contraseñas en un archivo cifrado que solo abre tu contraseña.
+Connexions et mots de passe dans un fichier chiffré, ouvert seulement par votre mot de passe.
+Verbindungen und Passwörter in einer verschlüsselten Datei, die nur dein Passwort öffnet.
+Conexões e senhas em um arquivo cifrado que só a sua senha abre.
+
+OpenSSH, PuTTY e Tabby. Prima si crea la cassaforte in cui metterle.
+OpenSSH, PuTTY and Tabby. First you create the vault that will hold them.
+OpenSSH, PuTTY y Tabby. Primero se crea la caja fuerte donde guardarlas.
+OpenSSH, PuTTY et Tabby. On crée d'abord le coffre qui les contiendra.
+OpenSSH, PuTTY und Tabby. Zuerst wird der Tresor dafür erstellt.
+OpenSSH, PuTTY e Tabby. Primeiro se cria o cofre onde guardá-las.
+
+Testo e cronologia delle console non si salvano.
+Console text and history are not saved.
+El texto y el historial de las consolas no se guardan.
+Le texte et l'historique des consoles ne sont pas enregistrés.
+Konsolentext und Verlauf werden nicht gespeichert.
+O texto e o histórico dos consoles não são salvos.
+
+Senza cassaforte il testo delle console si salva in chiaro su questo computer.
+Without a vault, console text is saved unencrypted on this computer.
+Sin caja fuerte, el texto de las consolas se guarda sin cifrar en este equipo.
+Sans coffre, le texte des consoles est enregistré en clair sur cet ordinateur.
+Ohne Tresor wird der Konsolentext unverschlüsselt auf diesem Computer gespeichert.
+Sem cofre, o texto dos consoles é salvo sem criptografia neste computador.
+
+Ripeti l'ultimo comando
+Repeat the last command
+Repetir el último comando
+Répéter la dernière commande
+Letzten Befehl wiederholen
+Repetir o último comando
+
+Primo avvio
+First start
+Primer inicio
+Premier démarrage
+Erster Start
+Primeiro início
+
+Un comando alla volta, prima su una macchina e poi a gruppi: ogni passo lo confermi tu.
+One command at a time, first on one machine and then in batches: you confirm every step.
+Un comando a la vez, primero en una máquina y luego por lotes: tú confirmas cada paso.
+Une commande à la fois, d'abord sur une machine puis par lots : vous confirmez chaque étape.
+Ein Befehl nach dem anderen, erst auf einer Maschine, dann in Gruppen: Du bestätigst jeden Schritt.
+Um comando de cada vez, primeiro em uma máquina e depois em lotes: você confirma cada passo.
+
+Nuova procedura
+New procedure
+Nuevo procedimiento
+Nouvelle procédure
+Neuer Ablauf
+Novo procedimento

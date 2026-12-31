@@ -5,13 +5,16 @@ on:
   push:
     branches: [main]
     paths: ['packaging/**', 'src/setup.rs', 'src/ios.rs', 'scripts/quality*.py', '.github/workflows/preview.yml']
+  # What the phones share with the desktop: only the simulator runs.
+  pull_request:
+    paths: ['packaging/ios/**', 'src/ios.rs', 'src/handset.rs', 'src/app.rs', 'src/app/**', 'src/duck.rs', 'src/layout.rs', 'src/view.rs', '.github/workflows/preview.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: preview
+  group: preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -19,6 +22,7 @@ env:
 
 jobs:
   windows:
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     env:
       RUSTFLAGS: -C target-feature=+crt-static
@@ -53,6 +57,7 @@ jobs:
           if ($bad) { exit 1 }
 
   macos:
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     env:
       MACOSX_DEPLOYMENT_TARGET: '11.0'

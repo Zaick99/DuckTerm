@@ -50,9 +50,14 @@ enum PromptKind {
     Choice(Vec<(String, String)>),
 }
 
+/// Nella risposta a una scelta: solo per ciò che c'è adesso.
+pub const ONLY: &str = "only";
+
 pub struct Ask {
     /// Valore e testo delle alternative, al posto dei campi liberi.
     pub choices: Vec<(String, String)>,
+    /// Dando accesso a un gruppo: se vale anche per ciò che ci si aggiunge dopo.
+    pub wide: Option<bool>,
     pub literal: bool,
     pub title: String,
     pub text: String,
@@ -429,8 +434,10 @@ impl Shared {
         self.pose(title.into(), text.into(), fields, ok, danger, PromptKind::Normal).await
     }
 
-    pub(crate) async fn choose(&self, title: String, text: String, choices: Vec<(String, String)>, ok: &'static str) -> Option<String> {
-        self.pose(title, text, vec![], ok, false, PromptKind::Choice(choices)).await?.into_iter().next()
+    pub(crate) async fn choose(&self, title: String, text: String, choices: Vec<(String, String)>, ok: &'static str) -> Option<(String, bool)> {
+        let said = self.pose(title, text, vec![], ok, false, PromptKind::Choice(choices)).await?;
+        let wide = !said.iter().skip(1).any(|x| x == ONLY);
+        Some((said.into_iter().next()?, wide))
     }
 
     /// Una domanda senza rischi: basta Invio.
@@ -450,10 +457,11 @@ impl Shared {
         let easy = matches!(kind, PromptKind::Easy);
         let literal = matches!(kind, PromptKind::Command | PromptKind::Risky);
         let mute = matches!(kind, PromptKind::Risky).then_some(false);
+        let wide = matches!(kind, PromptKind::Choice(_)).then_some(true);
         let choices = if let PromptKind::Choice(items) = kind { items } else { vec![] };
         let (reply, answer) = oneshot::channel();
         let wrong = lock(&self.wrong).take();
-        lock(&self.asks).push_back(Ask { choices, title, text, literal, danger, easy, fields, ok, mute, wrong, reply });
+        lock(&self.asks).push_back(Ask { choices, wide, title, text, literal, danger, easy, fields, ok, mute, wrong, reply });
         self.notify();
         struct Out<'a>(&'a AtomicUsize);
         impl Drop for Out<'_> {

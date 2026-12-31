@@ -1149,6 +1149,12 @@ pub struct Move {
     place: Mutex<String>,
     end: Mutex<Option<(End, Instant)>>,
     stop: Notify,
+    /// Si è chiesto di fermarsi.
+    asked: AtomicBool,
+    /// Sta mettendo al suo posto un file, o togliendo gli originali: a metà non ci si ferma.
+    firm: AtomicBool,
+    /// I file già copiati per intero.
+    whole: AtomicU64,
     /// Cosa dire a cose fatte, al posto della cartella d'arrivo.
     pub note: Mutex<String>,
     /// Il file a metà, da togliere se ci si ferma.
@@ -1160,7 +1166,40 @@ impl Move {
         lock(&self.end).clone()
     }
     pub fn stop(&self) {
+        self.asked.store(true, Ordering::Release);
         self.stop.notify_one();
+    }
+    /// Si è chiesto di fermarla, e non è ancora ferma.
+    pub fn halting(&self) -> bool {
+        self.asked.load(Ordering::Acquire) && self.end().is_none()
+    }
+    /// In un punto in cui non si può interrompere.
+    pub fn firm(&self) -> bool {
+        self.firm.load(Ordering::Acquire)
+    }
+    /// Ciò che, cominciato, va portato in fondo anche se intanto si chiede di fermarsi.
+    async fn through<T>(&self, work: impl Future<Output = T>) -> T {
+        self.firm.store(true, Ordering::Release);
+        let r = work.await;
+        self.firm.store(false, Ordering::Release);
+        r
+    }
+    /// Lavora finché non si chiede di fermarsi; ciò che si dice alla fine è ciò che è successo.
+    async fn guide(&self, work: impl Future<Output = Res<End>>) -> End {
+        tokio::pin!(work);
+        let end = loop {
+            tokio::select! {
+                r = &mut work => break r.unwrap_or_else(End::Failed),
+                // Altrimenti se ne accorge `run`, appena ha finito ciò che non si può lasciare a metà.
+                _ = self.stop.notified() => if !self.firm() { break End::Stopped },
+            }
+        };
+        let n = self.whole.load(Ordering::Relaxed);
+        let mut note = lock(&self.note);
+        if end == End::Stopped && n > 0 && note.is_empty() {
+            *note = tf!("Fermata. File già copiati: {}", n);
+        }
+        end
     }
     pub fn bytes(&self) -> (u64, u64) {
         (self.done.load(Ordering::Relaxed), self.total.load(Ordering::Relaxed))
@@ -1387,16 +1426,16 @@ fn start(shared: &Arc<Shared>, batch: u64, from: Vec<Spot>, to: Dest, answer: An
         place: Mutex::default(),
         end: Mutex::new(None),
         stop: Notify::new(),
+        asked: AtomicBool::new(false),
+        firm: AtomicBool::new(false),
+        whole: AtomicU64::new(0),
         note: Mutex::default(),
         half: Mutex::new(None),
     });
     shared.moving(m.clone());
     let (m2, shared) = (m.clone(), shared.clone());
     runtime().spawn(async move {
-        let end = tokio::select! {
-            r = run(&m2, &shared, from, to, answer, shift) => r.unwrap_or_else(End::Failed),
-            _ = m2.stop.notified() => End::Stopped,
-        };
+        let end = m2.guide(run(&m2, &shared, from, to, answer, shift)).await;
         tidy(&m2).await;
         *lock(&m2.end) = Some((end, Instant::now()));
         changed();
@@ -1487,6 +1526,9 @@ async fn run(m: &Move, shared: &Shared, from: Vec<Spot>, to: Dest, answer: Answe
     let (mut good, mut row) = (0, 0);
     let mut written = HashSet::new();
     for i in &mut items {
+        if m.halting() {
+            return Ok(End::Stopped);
+        }
         let r = async {
             if i.dir {
                 return folder(&at(&to, &i.rel)?).await;
@@ -1500,7 +1542,10 @@ async fn run(m: &Move, shared: &Shared, from: Vec<Spot>, to: Dest, answer: Answe
         }
         .await;
         match r {
-            Ok(()) => (good, row) = (good + 1, 0),
+            Ok(()) => {
+                (good, row) = (good + 1, 0);
+                m.whole.fetch_add(u64::from(!i.dir), Ordering::Relaxed);
+            }
             Err(e) => {
                 tidy(m).await;
                 bad.push(e);
@@ -1513,8 +1558,12 @@ async fn run(m: &Move, shared: &Shared, from: Vec<Spot>, to: Dest, answer: Answe
         }
     }
     if take && bad.is_empty() {
+        if m.halting() {
+            *lock(&m.note) = tr("Fermata: copiato, e gli originali sono rimasti").into();
+            return Ok(End::Stopped);
+        }
         // Non ci si ferma a metà: un originale potrebbe avere, per un attimo, un altro nome.
-        return Ok(match tokio::spawn(async move { drop_originals(&items, &to).await }).await.map_err(|e| e.to_string())? {
+        return Ok(match m.through(tokio::spawn(async move { drop_originals(&items, &to).await })).await.map_err(|e| e.to_string())? {
             Ok(()) => End::Done,
             Err(e) => End::Failed(tf!("Copiato, ma l'originale è rimasto: {}", e)),
         });
@@ -1806,7 +1855,7 @@ async fn one(m: &Move, i: &Item, to: Spot, expected: Option<Expected>) -> Res<()
                 let f = f.into_std().await;
                 let _ = tokio::task::spawn_blocking(move || f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(t.into()))).await;
             }
-            tokio::fs::rename(&part, to).await.map_err(bad)?;
+            m.through(tokio::fs::rename(&part, to)).await.map_err(bad)?;
             *lock(&m.half) = None;
         }
         Spot::There(r, to) => {
@@ -1887,7 +1936,7 @@ async fn one(m: &Move, i: &Item, to: Spot, expected: Option<Expected>) -> Res<()
             // Da qui non ci si ferma a metà: il file di prima potrebbe essere già da parte.
             *lock(&m.half) = None;
             let key = r.key.clone();
-            tokio::spawn(async move {
+            m.through(tokio::spawn(async move {
                 let r = swap(&s, &part, &to, old.is_some()).await;
                 let gone = r.is_ok() || s.raw.remove(part.clone()).await.is_ok();
                 if noted || !gone {
@@ -1895,7 +1944,7 @@ async fn one(m: &Move, i: &Item, to: Spot, expected: Option<Expected>) -> Res<()
                 }
                 lock(&LIVE).remove(&part);
                 r
-            })
+            }))
             .await
             .map_err(|e| e.to_string())??;
         }
@@ -2136,6 +2185,49 @@ pub fn size(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ciò che si legge alla fine è ciò che è successo, in qualunque momento si sia premuto «Ferma».
+    #[test]
+    fn a_stopped_move_says_what_really_happened() {
+        const N: usize = 30;
+        let (_, shared) = crate::term::new(&eframe::egui::Context::default(), 50, crate::schemes::pick("", true));
+        let count = |d: &Path| std::fs::read_dir(d).unwrap().flatten().filter(|e| !e.file_name().to_string_lossy().starts_with(PIECE)).count();
+        let (mut done, mut stopped) = (0, 0);
+        for round in 0..60u64 {
+            let root = std::env::temp_dir().join(format!("duck-ferma-{}-{round}", std::process::id()));
+            let (a, b) = (root.join("a"), root.join("b"));
+            std::fs::create_dir_all(&a).unwrap();
+            std::fs::create_dir_all(&b).unwrap();
+            let from: Vec<Spot> = (0..N).map(|i| a.join(format!("{i}.txt"))).inspect(|p| std::fs::write(p, "contenuto").unwrap()).map(Spot::Here).collect();
+            let m = shift(&shared, 1, from, Dest::Here(b.clone()));
+            std::thread::sleep(Duration::from_micros(round * 400));
+            m.stop();
+            let since = Instant::now();
+            while m.end().is_none() {
+                assert!(since.elapsed() < Duration::from_secs(20), "non finisce");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let seen = (count(&a), count(&b));
+            std::thread::sleep(Duration::from_millis(15));
+            assert_eq!((count(&a), count(&b)), seen, "detta finita, e invece va avanti: giro {round}");
+            match m.end().unwrap().0 {
+                End::Done => {
+                    assert_eq!(seen, (0, N));
+                    done += 1;
+                }
+                End::Stopped => {
+                    assert_eq!(seen.0, N, "fermata: gli originali ci sono tutti");
+                    assert_eq!(seen.1 as u64, m.whole.load(Ordering::Relaxed));
+                    assert!(seen.1 == 0 || !lock(&m.note).is_empty());
+                    stopped += 1;
+                }
+                End::Failed(e) => panic!("{e}"),
+            }
+            std::fs::remove_dir_all(root).unwrap();
+        }
+        assert!(stopped > 0, "{done} finite, {stopped} fermate");
+        println!("{done} finite, {stopped} fermate");
+    }
 
     #[test]
     fn undo_deadline_is_shared_by_the_whole_selection() {

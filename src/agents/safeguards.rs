@@ -1,4 +1,5 @@
 use super::*;
+use std::path::Path;
 use std::sync::Weak;
 
 /// La risposta di chi usa l'app, per tutto un gruppo.
@@ -8,6 +9,10 @@ pub(super) struct Consent {
     /// Senza, finché la scheda resta nel gruppo.
     pub(super) until: Option<Instant>,
     pub(super) proposals_only: bool,
+    /// Solo queste console; senza, tutto il gruppo e ciò che ci arriva dopo.
+    pub(super) only: Option<Vec<Weak<Shared>>>,
+    /// Le console che chi ha detto sì ha visto, o in cui gli si è detto che valeva anche lì.
+    pub(super) told: Vec<Weak<Shared>>,
     limit: Option<u64>,
 }
 
@@ -22,7 +27,11 @@ impl Consent {
                 Some(Instant::now() + Duration::from_secs(seconds))
             }
         };
-        Self { group: group.into(), grant: if choice.is_some() { Grant::Yes } else { Grant::No }, until, limit, proposals_only: policy.proposals_only }
+        Self { group: group.into(), grant: if choice.is_some() { Grant::Yes } else { Grant::No }, until, limit, only: None, told: vec![], proposals_only: policy.proposals_only }
+    }
+    /// La stessa scheda ricollegata è la stessa console; una nuova con lo stesso nome no.
+    pub(super) fn covers(&self, peer: &Peer) -> bool {
+        self.only.as_ref().is_none_or(|all| all.iter().any(|s| std::ptr::eq(s.as_ptr(), Arc::as_ptr(&peer.shared))))
     }
     pub(super) fn live(&self) -> bool {
         self.until.is_none_or(|end| Instant::now() < end)
@@ -92,7 +101,11 @@ impl Policy {
     }
 
     pub(super) fn load() -> Result<Self, String> {
-        let mut policy: Self = match std::fs::read(crate::store::dir().join("agents/policy.json")) {
+        Self::load_from(&crate::store::dir().join("agents"))
+    }
+
+    fn load_from(dir: &Path) -> Result<Self, String> {
+        let mut policy: Self = match std::fs::read(dir.join("policy.json")) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "Invalid agent policy")?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
             Err(_) => return Err("Cannot read agent policy".into()),
@@ -180,11 +193,15 @@ pub(super) fn now() -> u128 {
 
 /// Session identity without exposing the token, pointer or terminal contents.
 pub(super) fn console(peer: &Peer) -> u64 {
+    tab_id(&peer.shared)
+}
+
+fn tab_id(shared: &Arc<Shared>) -> u64 {
     static IDS: OnceLock<Mutex<Vec<(Weak<Shared>, u64)>>> = OnceLock::new();
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let mut ids = lock(IDS.get_or_init(Default::default));
     ids.retain(|(s, _)| s.strong_count() > 0);
-    let weak = Arc::downgrade(&peer.shared);
+    let weak = Arc::downgrade(shared);
     if let Some((_, id)) = ids.iter().find(|(s, _)| s.ptr_eq(&weak)) {
         return *id;
     }
@@ -194,7 +211,9 @@ pub(super) fn console(peer: &Peer) -> u64 {
 }
 
 pub(super) fn audit_event(row: &Value, who: &str, op: &str, consent: &str) -> Value {
-    json!({"time_ms":now(),"id":row["id"],"agent_claim":who,"host":row["name"],"console":row["console"],"action":op,"consent":consent,"status":row["status"],"exit_code":row["exit_code"]})
+    // Il vecchio audit opzionale ammette solo identificatori brevi, mai righe di shell.
+    let who = if who.len() <= 16 && who.bytes().all(|c| c.is_ascii_alphabetic()) { who } else { "agent" };
+    json!({"time_ms":now(),"id":row["id"],"agent_claim":who,"host":row["console"],"console":row["console"],"action":op,"consent":consent,"status":row["status"],"exit_code":row["exit_code"]})
 }
 
 #[cfg(test)]
@@ -216,10 +235,10 @@ fn private_audit_rotates() {
     std::fs::remove_file(path).unwrap();
 }
 
-pub(super) fn audit(events: Vec<Value>) -> Result<(), String> {
+fn audit(dir: &Path, events: Vec<Value>) -> Result<(), String> {
     static WRITE: Mutex<()> = Mutex::new(());
     let _guard = lock(&WRITE);
-    append_audit(&crate::store::dir().join("agents/audit.json"), events)
+    append_audit(&dir.join("audit.json"), events)
 }
 
 fn append_audit(path: &std::path::Path, events: Vec<Value>) -> Result<(), String> {
@@ -300,21 +319,53 @@ pub(super) async fn propose(q: &Request, s: &Seat, epoch: u64) -> Result<Value, 
 }
 
 pub(super) async fn act(q: Request) -> Result<Value, String> {
-    if q.op == "link" {
-        return Ok(json!(tied(&q).await));
-    }
-    if !matches!(q.op.as_str(), "list" | "read" | "send" | "run" | "propose" | "ask")
+    act_in(q, &crate::store::dir().join("agents")).await
+}
+
+pub(super) async fn act_in(q: Request, dir: &Path) -> Result<Value, String> {
+    if !matches!(q.op.as_str(), "list" | "read" | "send" | "run" | "propose" | "ask" | "link")
         || !matches!(q.filter.as_str(), "" | "all" | "errors" | "differences")
     {
         return Err("Unknown operation or filter".into());
     }
+    if q.op == "link" {
+        let linked = tied(&q).await;
+        let tab = lock(board()).seats.get(&q.token).map(|s| tab_id(&s.me));
+        if let Some(tab) = tab {
+            let status = if linked { "done" } else { "denied" };
+            journal::record(dir, vec![journal::Event::new(&q.text, tab, "link", None, &json!({"status":status}))]);
+        }
+        return Ok(json!(linked));
+    }
+    let (tab, targets) = {
+        let b = lock(board());
+        let seat = b.seats.get(&q.token).ok_or("This terminal tab is no longer open in DuckTerm.")?;
+        let targets: Vec<String> = seat.peers.iter().filter(|p| q.on.contains(&p.name)).map(|p| p.name.clone()).collect();
+        (tab_id(&seat.me), targets)
+    };
+    let mut events = Vec::new();
+    let result = dispatch(&q, tab, &mut events, dir).await;
+    if events.is_empty() {
+        let row = json!({"status": if result.is_ok() { "done" } else { "denied" }});
+        let policy = Policy::load_from(dir).unwrap_or_default();
+        let mut to: Vec<_> = targets.iter().map(|n| Some(policy.redact(n))).collect();
+        if to.is_empty() {
+            to.push(None);
+        }
+        events.extend(to.into_iter().map(|to| journal::Event::new(&q.who, tab, &q.op, to, &row)));
+    }
+    journal::record(dir, events);
+    result
+}
+
+async fn dispatch(q: &Request, tab: u64, events: &mut Vec<journal::Event>, dir: &Path) -> Result<Value, String> {
     // Dopo un blocco globale non ripristinare i consensi al primo sblocco.
-    let policy = Policy::load().inspect_err(|_| revoke_group(""))?;
+    let policy = Policy::load_from(dir).inspect_err(|_| revoke_group(""))?;
     if q.on.len() > 128 {
         return Err("Too many targets".into());
     }
     let start = now();
-    let (s, permit) = admit(&q, &policy).await?;
+    let (s, permit) = admit(q, &policy).await?;
     let epoch = permit.epoch;
     let consent = if s.reach == Reach::Ask {
         "operator"
@@ -330,7 +381,7 @@ pub(super) async fn act(q: Request) -> Result<Value, String> {
     );
     static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let id = format!("{start}-{}", SERIAL.fetch_add(1, Ordering::Relaxed));
-    let mut result = perform(&q, &s, permit, &policy).await?;
+    let mut result = perform(q, &s, permit, &policy).await?;
     if current(&lock(board()), &q.token, epoch).is_err() {
         return Err("access ended; do not retry an action automatically".into());
     }
@@ -347,16 +398,10 @@ pub(super) async fn act(q: Request) -> Result<Value, String> {
             row["console"] = json!(console(peer));
         }
     }
+    // Prima dei filtri: l'operazione è già avvenuta anche se l'output non viene mostrato.
+    events.extend(rows.iter().map(|row| journal::Event::new(&who, tab, &q.op, row["name"].as_str().map(|n| policy.redact(n)), row)));
     if policy.audit {
-        audit(
-            rows.iter()
-                .map(|row| {
-                    let mut event = audit_event(row, &who, &q.op, consent);
-                    event["host"] = json!(policy.redact(row["name"].as_str().unwrap_or_default()));
-                    event
-                })
-                .collect(),
-        )?;
+        audit(dir, rows.iter().map(|row| audit_event(row, &who, &q.op, consent)).collect())?;
     }
     match q.filter.as_str() {
         "errors" => rows.retain(|v| {

@@ -14,6 +14,8 @@ use sha2::{Digest, Sha256};
 
 pub const PAGE: &str = "https://github.com/Zaick99/DuckTerm/releases/latest";
 const EVERY: Duration = Duration::from_secs(24 * 3600);
+/// Senza rete, come aprendo l'app in galleria, si riprova prima di domani.
+const AGAIN: Duration = Duration::from_secs(15 * 60);
 /// Nessun pacchetto ci si avvicina: oltre, non è uno dei nostri.
 const LIMIT: u64 = 200 * 1024 * 1024;
 /// Le chiavi pubbliche di chi firma le release, una per riga. Un file vuoto blocca gli aggiornamenti.
@@ -48,6 +50,9 @@ pub enum How {
     /// Il pacchetto Debian: lo cambia dpkg, con la password di amministratore.
     /// Con l\'impronta che deve avere il pacchetto.
     Deb(String),
+    /// L'APK di Android, che installa il sistema. Vero se lo si è chiesto: prima si dice solo che c'è,
+    /// perché sul telefono lo scaricamento può costare.
+    Phone(bool),
     /// Non si può da qui, e perché.
     ByHand(&'static str),
 }
@@ -58,7 +63,14 @@ pub enum State {
     Idle,
     Checking,
     Latest,
+    /// C'è, e si scarica quando lo si chiede.
+    Offer(Version),
     Downloading(Version),
+    /// La sta mettendo il sistema, che può chiedere conferma.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    Installing(Version),
+    /// Il pacchetto di sistema è già al suo posto: lo usa chi riapre.
+    Installed(Version),
     /// Pronto: il file da mettere al posto di quello in uso.
     Ready(Version, How, PathBuf),
     ByHand(Version, &'static str),
@@ -71,19 +83,22 @@ struct Source {
     files: String,
     https: bool,
     signers: String,
+    /// Una versione che qui non è partita: non si riprende da sola.
+    skip: Option<Version>,
 }
 
 fn source() -> Source {
     // Solo nelle build di prova: in quelle pubblicate l'indirizzo non si cambia.
     #[cfg(debug_assertions)]
     if let Ok(u) = std::env::var("DUCKTERM_UPDATE_URL") {
-        return Source { latest: format!("{u}/latest"), files: u, https: false, signers: std::env::var("DUCKTERM_UPDATE_KEY").unwrap_or(SIGNERS.into()) };
+        return Source { latest: format!("{u}/latest"), files: u, https: false, signers: std::env::var("DUCKTERM_UPDATE_KEY").unwrap_or(SIGNERS.into()), skip: None };
     }
     Source {
         latest: "https://api.github.com/repos/Zaick99/DuckTerm/releases/latest".into(),
         files: "https://github.com/Zaick99/DuckTerm/releases/download".into(),
         https: true,
         signers: SIGNERS.into(),
+        skip: None,
     }
 }
 
@@ -101,6 +116,9 @@ fn writable(dir: &Path) -> bool {
 }
 
 fn how() -> How {
+    if cfg!(target_os = "android") {
+        return How::Phone(false);
+    }
     if cfg!(handheld) {
         return How::ByHand(tr("Sul telefono si installa dalla pagina di download"));
     }
@@ -133,6 +151,7 @@ fn asset(v: Version, how: &How) -> Option<String> {
         How::Deb(_) => format!("DuckTerm-{v}-linux-{}.deb", if arch == "aarch64" { "arm64" } else { "amd64" }),
         How::File(_) if cfg!(windows) => if arch == "aarch64" { "DuckTerm-arm64.exe" } else { "DuckTerm.exe" }.into(),
         How::File(_) => format!("DuckTerm-{v}-linux-{arch}.tar.gz"),
+        How::Phone(_) => format!("DuckTerm-{v}-android.apk"),
         How::ByHand(_) => return None,
     })
 }
@@ -272,14 +291,15 @@ fn prepare(v: Version, how: &How, got: &Path) -> Result<PathBuf, String> {
             let _ = std::fs::remove_file(got);
             Ok(next)
         }
-        How::Deb(_) | How::ByHand(_) => Ok(got.into()),
+        How::Deb(_) | How::Phone(_) | How::ByHand(_) => Ok(got.into()),
     }
 }
 
 const INSTALL: &str = r#"set -e; umask 077; d=$(mktemp -d); trap 'rm -rf "$d"' EXIT; cp -- "$1" "$d/p.deb"; echo "$2  $d/p.deb" | sha256sum -c --quiet - >&2; dpkg -i "$d/p.deb""#;
 
-/// Mette la versione nuova al posto di questa. Se qualcosa va storto torna quella di prima.
-pub fn apply(how: &How, next: &Path) -> Result<(), String> {
+/// Mette la versione nuova al posto di questa. Se qualcosa va storto torna quella di prima; se riesce dà
+/// dove la si è messa da parte, finché la nuova non ha dimostrato di partire.
+pub fn apply(how: &How, next: &Path) -> Result<Option<PathBuf>, String> {
     let swap = |target: &Path, old: &Path| -> Result<(), String> {
         std::fs::rename(target, old).map_err(|e| e.to_string())?;
         std::fs::rename(next, target).map_err(|e| {
@@ -289,29 +309,149 @@ pub fn apply(how: &How, next: &Path) -> Result<(), String> {
     };
     match how {
         // Windows non sovrascrive un programma aperto, ma lo lascia rinominare.
-        How::File(exe) if cfg!(windows) => swap(exe, &exe.with_file_name(format!("DuckTerm.old-{}.exe", std::process::id()))),
-        How::File(exe) => std::fs::rename(next, exe).map_err(|e| e.to_string()),
+        How::File(exe) if cfg!(windows) => {
+            let old = exe.with_file_name(format!("DuckTerm.old-{}.exe", std::process::id()));
+            swap(exe, &old).map(|()| Some(old))
+        }
+        How::File(exe) => {
+            if !next.exists() {
+                return Err(tf!("{}: non esiste", next.display()));
+            }
+            let old = exe.with_file_name(".DuckTerm.before");
+            let _ = std::fs::remove_file(&old);
+            // Un secondo nome per lo stesso file: il programma al suo posto non manca nemmeno per un istante.
+            std::fs::hard_link(exe, &old).or_else(|_| std::fs::copy(exe, &old).map(drop)).map_err(|e| e.to_string())?;
+            std::fs::rename(next, exe).map_err(|e| {
+                let _ = std::fs::remove_file(&old);
+                e.to_string()
+            })?;
+            Ok(Some(old))
+        }
         How::Bundle(app) => {
             let old = app.with_file_name(format!(".DuckTerm-vecchio-{}.app", std::process::id()));
-            swap(app, &old)?;
-            let _ = std::fs::remove_dir_all(old);
-            Ok(())
+            swap(app, &old).map(|()| Some(old))
         }
         // Il pacchetto sta in una cartella dell'utente, e chiunque giri come lui può scambiarlo: chi
         // installa ne fa una copia sua e controlla quella.
-        How::Deb(sum) => run("pkexec", &["/bin/sh".as_ref(), "-c".as_ref(), INSTALL.as_ref(), "duckterm".as_ref(), next.as_os_str(), sum.as_ref()]).map(drop),
+        How::Deb(sum) => run("pkexec", &["/bin/sh".as_ref(), "-c".as_ref(), INSTALL.as_ref(), "duckterm".as_ref(), next.as_os_str(), sum.as_ref()]).map(|_| None),
+        // Lo fa il sistema, da `Updater::install`: uscendo non c'è niente da sostituire.
+        How::Phone(_) => Err(String::new()),
         How::ByHand(why) => Err((*why).into()),
     }
 }
 
-pub fn restart(how: &How) {
-    let _ = match how {
-        How::Bundle(app) => std::process::Command::new("open").arg("-n").arg(app).spawn(),
-        _ => match exe() {
-            Some(e) => std::process::Command::new(e).spawn(),
-            None => return,
-        },
+/// Rimette la versione messa da parte da `apply`.
+fn undo(how: &How, old: &Path) -> Result<(), String> {
+    let (How::File(target) | How::Bundle(target)) = how else { return Err(String::new()) };
+    // Windows e le cartelle non si sovrascrivono: quella che non parte si toglie di mezzo.
+    let bad = target.with_file_name(format!(".DuckTerm-non-parte-{}", std::process::id()));
+    std::fs::rename(target, &bad).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::rename(old, target) {
+        let _ = std::fs::rename(&bad, target);
+        return Err(e.to_string());
+    }
+    let _ = if bad.is_dir() { std::fs::remove_dir_all(bad) } else { std::fs::remove_file(bad) };
+    Ok(())
+}
+
+/// Apre il programma. Se finisce subito con un errore non è partito.
+fn launch(how: &How) -> Result<(), String> {
+    const TRIAL: Duration = Duration::from_secs(3);
+    let program = match how {
+        // Si guarda com'è finito `open`: dice lui se l'app si è aperta.
+        How::Bundle(app) => return run("open", &["-n".as_ref(), app.as_os_str()]).map(drop),
+        How::File(e) => e.as_path(),
+        _ => exe().ok_or("?")?,
     };
+    let mut child = std::process::Command::new(program).spawn().map_err(|e| e.to_string())?;
+    let since = Instant::now();
+    while since.elapsed() < TRIAL {
+        match child.try_wait() {
+            Ok(Some(end)) if !end.success() => return Err(end.to_string()),
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            _ => break,
+        }
+    }
+    Ok(())
+}
+
+pub fn restart(how: &How) {
+    let _ = launch(how);
+}
+
+const LAST: &str = "update.json";
+
+/// Com'è andato l'ultimo aggiornamento, per chi si apre dopo.
+fn write_last(dir: &Path, to: Version, error: Option<&str>, old: Option<&Path>) {
+    let v = serde_json::json!({ "to": to.to_string(), "error": error, "old": old });
+    let _ = crate::vault::write_atomic(&dir.join(LAST), v.to_string().as_bytes());
+}
+
+const HELD: &str = "update.held";
+
+/// La versione che su questo computer non è partita.
+fn held(dir: &Path) -> Option<Version> {
+    Version::parse(std::fs::read_to_string(dir.join(HELD)).ok()?.trim())
+}
+
+/// Un'altra finestra l'ha già messa al suo posto.
+fn already(dir: &Path, v: Version) -> bool {
+    let raw = std::fs::read(dir.join(LAST)).unwrap_or_default();
+    let last: serde_json::Value = serde_json::from_slice(&raw).unwrap_or_default();
+    last["error"].is_null() && last["to"].as_str().and_then(Version::parse) == Some(v)
+}
+
+/// Uscendo: installa, e con `again` riapre. Se la nuova finisce subito con un errore torna quella di prima,
+/// che lo dirà e non la riprenderà da sola.
+pub fn finish(dir: &Path, v: Version, how: &How, next: &Path, again: bool) {
+    let done = {
+        // Due finestre che si chiudono insieme: la seconda non deve coprire la copia di prima.
+        let turn = std::fs::File::create(dir.join("update.lock")).ok();
+        let _turn = turn.as_ref().map(std::fs::File::lock);
+        if already(dir, v) {
+            Ok(None)
+        } else {
+            let done = apply(how, next);
+            write_last(dir, v, done.as_ref().err().map(String::as_str), done.as_ref().ok().and_then(Option::as_deref));
+            done
+        }
+    };
+    if !again {
+        return;
+    }
+    let Err(e) = launch(how) else { return };
+    if let Ok(Some(old)) = done
+        && undo(how, &old).is_ok()
+    {
+        let _ = crate::vault::write_atomic(&dir.join(HELD), v.to_string().as_bytes());
+        write_last(dir, v, Some(&tf!("la versione nuova non è partita ({}), e ho rimesso quella di prima", e)), None);
+        restart(how);
+    }
+}
+
+/// Ciò che resta dell'ultimo aggiornamento.
+#[derive(Debug, PartialEq)]
+enum Last {
+    Nothing,
+    /// Questa è la nuova; la vecchia sta lì.
+    New(Option<PathBuf>),
+    Failed(String),
+}
+
+fn read_last(dir: &Path, mine: Version) -> Last {
+    let Ok(raw) = std::fs::read(dir.join(LAST)) else { return Last::Nothing };
+    let v: serde_json::Value = serde_json::from_slice(&raw).unwrap_or_default();
+    let Some(to) = v["to"].as_str().and_then(Version::parse) else { return Last::Nothing };
+    if to == mine {
+        return Last::New(v["old"].as_str().map(PathBuf::from));
+    }
+    let _ = std::fs::remove_file(dir.join(LAST));
+    // Intanto se n'è messa una ancora più nuova: di quella non importa più.
+    if mine > to {
+        return Last::Nothing;
+    }
+    let why = v["error"].as_str().filter(|e| !e.is_empty()).unwrap_or(tr("si è aperta ancora la versione di prima"));
+    Last::Failed(tf!("DuckTerm {} non è installato: {}. Stai usando la {}; le connessioni e la cassaforte sono come prima. Puoi riprovare da Impostazioni › Aggiornamenti.", to, why, mine))
 }
 
 fn look(from: &Source, how: How, mine: Version, dir: &Path, tell: &dyn Fn(State)) -> Result<State, String> {
@@ -321,7 +461,11 @@ fn look(from: &Source, how: How, mine: Version, dir: &Path, tell: &dyn Fn(State)
     if v <= mine {
         return Ok(State::Latest);
     }
+    if from.skip == Some(v) {
+        return Ok(State::Offer(v));
+    }
     let name = match (&how, asset(v, &how)) {
+        (How::Phone(false), _) => return Ok(State::Offer(v)),
         (How::ByHand(why), _) => return Ok(State::ByHand(v, why)),
         (_, Some(n)) => n,
         _ => return Ok(State::Latest),
@@ -348,54 +492,145 @@ fn look(from: &Source, how: How, mine: Version, dir: &Path, tell: &dyn Fn(State)
 pub struct Updater {
     state: Arc<Mutex<State>>,
     last: Option<Instant>,
+    /// Chiesto a mano: se non riesce va detto, invece di riprovare domani.
+    asked: bool,
+    /// Perché l'ultimo aggiornamento non c'è.
+    report: Option<String>,
+    /// La versione di prima, da togliere quando questa ha dimostrato di funzionare.
+    before: Option<(Instant, Option<PathBuf>)>,
+    held: Option<Version>,
 }
 
 impl Updater {
     pub fn new() -> Self {
+        // Riuscendo, l'installazione chiude l'app prima che possa togliere il file: lo si fa riaprendo.
+        #[cfg(target_os = "android")]
+        let _ = std::fs::remove_dir_all(crate::store::dir().join("update"));
+        let mut new = Self::default();
+        match Version::parse(env!("CARGO_PKG_VERSION")).map_or(Last::Nothing, |v| read_last(crate::store::dir(), v)) {
+            Last::Nothing => {}
+            Last::New(old) => new.before = Some((Instant::now(), old)),
+            Last::Failed(e) => new.report = Some(e),
+        }
+        new.held = held(crate::store::dir());
+        let kept = new.before.as_ref().and_then(|b| b.1.clone());
         // Si legge adesso, finché il file è quello da cui si è partiti.
         if let Some(dir) = exe().and_then(|e| e.parent()).filter(|_| cfg!(windows)) {
             for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-                if f.file_name().to_string_lossy().starts_with("DuckTerm.old-") {
+                if f.file_name().to_string_lossy().starts_with("DuckTerm.old-") && Some(f.path()) != kept {
                     let _ = std::fs::remove_file(f.path());
                 }
             }
         }
-        Self::default()
+        new
+    }
+
+    /// L'altra volta non è partita: si installa solo chiedendolo, e provandola.
+    pub fn on_trial(&self, v: Version) -> bool {
+        self.held == Some(v)
+    }
+
+    /// Una volta sola.
+    pub fn report(&mut self) -> Option<String> {
+        self.report.take()
+    }
+
+    /// Aperta da un po' senza guai: la versione di prima non serve più.
+    pub fn trust(&mut self, ctx: &egui::Context) {
+        const WELL: Duration = Duration::from_secs(20);
+        let Some((since, _)) = &self.before else { return };
+        if let Some(left) = WELL.checked_sub(since.elapsed()).filter(|l| !l.is_zero()) {
+            return ctx.request_repaint_after(left);
+        }
+        if let Some((_, Some(old))) = self.before.take() {
+            let _ = if old.is_dir() { std::fs::remove_dir_all(old) } else { std::fs::remove_file(old) };
+        }
+        for n in [LAST, HELD] {
+            let _ = std::fs::remove_file(crate::store::dir().join(n));
+        }
+        self.held = None;
     }
 
     pub fn state(&self) -> State {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Un controllo al giorno, il primo all'avvio.
+    /// Un controllo al giorno, il primo all'avvio; se non riesce si riprova dopo un po'.
     pub fn tick(&mut self, ctx: &egui::Context) {
-        if self.last.is_none_or(|t| t.elapsed() >= EVERY) {
+        let every = if matches!(self.state(), State::Failed(_)) { AGAIN } else { EVERY };
+        let left = self.last.map_or(Duration::ZERO, |t| every.saturating_sub(t.elapsed()));
+        if left.is_zero() {
             self.check(ctx);
-            ctx.request_repaint_after(EVERY);
         }
+        ctx.request_repaint_after(if left.is_zero() { every } else { left });
     }
 
     pub fn check(&mut self, ctx: &egui::Context) {
-        if matches!(self.state(), State::Checking | State::Downloading(_) | State::Ready(..)) {
+        self.start(ctx, how);
+    }
+
+    /// Scarica adesso la versione che c'è.
+    pub fn fetch(&mut self, ctx: &egui::Context) {
+        self.asked = true;
+        self.start(ctx, if cfg!(target_os = "android") { || How::Phone(true) } else { how });
+    }
+
+    fn teller(&self, ctx: &egui::Context) -> impl Fn(State) + Send + 'static {
+        let (state, ctx) = (self.state.clone(), ctx.clone());
+        move |s: State| {
+            *state.lock().unwrap_or_else(|e| e.into_inner()) = s;
+            ctx.request_repaint();
+        }
+    }
+
+    /// Consegna al sistema l'APK pronto.
+    #[cfg(target_os = "android")]
+    pub fn install(&mut self, ctx: &egui::Context) {
+        let State::Ready(v, How::Phone(_), next) = self.state() else { return };
+        let tell = self.teller(ctx);
+        tell(State::Installing(v));
+        let work = move || {
+            let end = crate::handset::install(&next);
+            // Qui si arriva solo se è rimasta questa versione.
+            let _ = std::fs::remove_file(&next);
+            tell(match end {
+                Ok(()) => State::Offer(v),
+                Err(e) => State::Failed(e),
+            });
+        };
+        let _ = std::thread::Builder::new().name("installazione".into()).spawn(work);
+    }
+
+    /// Perché non è riuscito ciò che si era chiesto a mano; una volta sola.
+    pub fn refused(&mut self) -> Option<String> {
+        match self.state() {
+            State::Failed(e) if std::mem::take(&mut self.asked) => Some(e),
+            State::Offer(_) | State::Latest => {
+                self.asked = false;
+                None
+            }
+            _ => None,
+        }
+    }
+
+    fn start(&mut self, ctx: &egui::Context, how: fn() -> How) {
+        if matches!(self.state(), State::Checking | State::Downloading(_) | State::Installing(_) | State::Installed(_) | State::Ready(..)) {
             return;
         }
         self.last = Some(Instant::now());
-        let (state, ctx) = (self.state.clone(), ctx.clone());
-        let tell = move |s: State| {
-            *state.lock().unwrap_or_else(|e| e.into_inner()) = s;
-            ctx.request_repaint();
-        };
+        let tell = self.teller(ctx);
         tell(State::Checking);
+        let skip = self.held.filter(|_| !self.asked);
         let work = move || {
             let mine = Version::parse(env!("CARGO_PKG_VERSION")).expect("versione del pacchetto");
             let dir = crate::store::dir().join("update");
-            tell(look(&source(), how(), mine, &dir, &tell).unwrap_or_else(State::Failed));
+            tell(look(&Source { skip, ..source() }, how(), mine, &dir, &tell).unwrap_or_else(State::Failed));
         };
         let _ = std::thread::Builder::new().name("aggiornamenti".into()).spawn(work);
     }
 
-    pub fn failed(&self, why: String) {
-        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = State::Failed(why);
+    pub fn installed(&self, v: Version) {
+        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = State::Installed(v);
     }
 }
 
@@ -460,6 +695,102 @@ mod tests {
         assert!(signed(&bare, &sign(&bare), &mine, v).is_err());
     }
 
+    /// Sul telefono prima si dice che c'è; si scarica solo chiedendolo, e con gli stessi controlli.
+    #[test]
+    fn a_phone_downloads_only_when_asked() {
+        let dir = std::env::temp_dir().join(format!("duck-phone-{}", std::process::id()));
+        let (key, sign) = signer(9);
+        let name = "DuckTerm-9.0.0-android.apk";
+        let serve = |sums: String, sig: String| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let at = format!("http://{}", l.local_addr().unwrap());
+            let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+            let log = seen.clone();
+            std::thread::spawn(move || {
+                for mut c in l.incoming().flatten() {
+                    let mut buf = [0u8; 4096];
+                    let n = c.read(&mut buf).unwrap_or(0);
+                    let path = String::from_utf8_lossy(&buf[..n]).split(' ').nth(1).unwrap_or_default().to_string();
+                    let out = match path.rsplit('/').next().unwrap() {
+                        "latest" => r#"{"tag_name":"v9.0.0"}"#.into(),
+                        "SHA256SUMS.txt" => sums.clone(),
+                        "SHA256SUMS.txt.sig" => sig.clone(),
+                        _ => "apk".to_string(),
+                    };
+                    log.lock().unwrap().push(path);
+                    let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}", out.len());
+                }
+            });
+            (Source { latest: format!("{at}/latest"), files: at, https: false, signers: key.clone(), skip: None }, seen)
+        };
+        let hash: String = Sha256::digest(b"apk").iter().map(|b| format!("{b:02x}")).collect();
+        let old = Version(0, 1, 0);
+        let good = format!("{hash}  {name}\n");
+        let (from, seen) = serve(good.clone(), sign(&good));
+        assert_eq!(look(&from, How::Phone(false), old, &dir, &|_| {}), Ok(State::Offer(Version(9, 0, 0))));
+        assert_eq!(*seen.lock().unwrap(), ["/latest"], "non si scarica niente da soli");
+        let Ok(State::Ready(_, How::Phone(true), apk)) = look(&from, How::Phone(true), old, &dir, &|_| {}) else { panic!("non pronto") };
+        assert_eq!(std::fs::read(&apk).unwrap(), b"apk");
+        // Quella che non è partita si propone soltanto, su ogni sistema.
+        let shy = Source { skip: Some(Version(9, 0, 0)), latest: from.latest.clone(), files: from.files.clone(), https: false, signers: key.clone() };
+        let file = How::File("/x/DuckTerm".into());
+        assert_eq!(look(&shy, file, old, &dir, &|_| {}), Ok(State::Offer(Version(9, 0, 0))));
+        assert!(apply(&How::Phone(true), &apk).is_err(), "uscendo non si tocca");
+        std::fs::remove_file(&apk).unwrap();
+        // Firmato bene ma con un altro contenuto, e giusto ma firmato da un altro: niente resta sul telefono.
+        let other = format!("{}  {name}\n", "0".repeat(64));
+        for (sums, sig) in [(other.clone(), sign(&other)), (good.clone(), signer(8).1(&good))] {
+            assert!(look(&serve(sums, sig).0, How::Phone(true), old, &dir, &|_| {}).is_err());
+            assert!(!apk.exists());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_version_that_does_not_start_gives_way_to_the_one_before() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("duck-finish-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (exe, next, ran) = (d.join("DuckTerm"), d.join(".DuckTerm.new"), d.join("ran"));
+        let script = |to: &Path, body: &str| {
+            std::fs::write(to, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(to, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let old = format!("echo old >> '{}'", ran.display());
+        let (mine, v, how) = (Version(1, 0, 0), Version(2, 0, 0), How::File(exe.clone()));
+        let says = |what: &str| matches!(read_last(&d, mine), Last::Failed(e) if e.contains("2.0.0") && e.contains(what));
+        script(&exe, &old);
+        // Non parte: torna quella di prima, che si riapre e lo sa.
+        script(&next, "exit 3");
+        finish(&d, v, &how, &next, true);
+        assert!(std::fs::read_to_string(&exe).unwrap().contains(&old) && ran.exists());
+        assert!(says("3"));
+        assert_eq!(read_last(&d, mine), Last::Nothing, "si dice una volta sola");
+        assert_eq!(held(&d), Some(v), "e non si riprende da sola");
+        // Chi intanto ne ha messa una più nuova a mano non ne sente parlare.
+        write_last(&d, v, Some("x"), None);
+        assert_eq!(read_last(&d, Version(3, 0, 0)), Last::Nothing);
+        // Non si riesce a metterla al suo posto: resta quella di prima, e si riapre lo stesso.
+        std::fs::remove_file(&ran).unwrap();
+        finish(&d, v, &how, &d.join("non c'è"), true);
+        assert!(std::fs::read_to_string(&exe).unwrap().contains(&old) && ran.exists() && says(""));
+        assert!(!d.join(".DuckTerm.before").exists());
+        // Riuscita, senza riaprire: la vecchia aspetta che la nuova si apra.
+        script(&next, "exit 0");
+        finish(&d, v, &how, &next, false);
+        let Last::New(Some(kept)) = read_last(&d, v) else { panic!("non segnata") };
+        assert!(std::fs::read_to_string(kept).unwrap().contains(&old));
+        assert!(!std::fs::read_to_string(&exe).unwrap().contains(&old));
+        // Una seconda finestra che si chiude dopo non copre la copia di prima, nemmeno col file riscaricato.
+        script(&next, "exit 0");
+        finish(&d, v, &how, &next, false);
+        let Last::New(Some(kept)) = read_last(&d, v) else { panic!("persa") };
+        assert!(std::fs::read_to_string(kept).unwrap().contains(&old));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     /// Lo stesso comando che gira da amministratore, con un `dpkg` finto.
     #[cfg(target_os = "linux")]
     #[test]
@@ -522,7 +853,7 @@ mod tests {
                     let _ = c.write_all(&out);
                 }
             });
-            Source { latest: format!("{at}/latest"), files: at, https: false, signers: key }
+            Source { latest: format!("{at}/latest"), files: at, https: false, signers: key, skip: None }
         };
         let ok = |hash: &str| Some(sign(&format!("{hash}  {name}\n")));
         let exe = dir.join("DuckTerm");

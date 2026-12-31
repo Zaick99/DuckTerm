@@ -447,6 +447,27 @@ impl Profile {
         format!("{}@{}:{}", self.user, self.host.trim().to_lowercase(), self.port)
     }
 
+    /// Indirizzo da mostrare, senza credenziali né opzioni di connessione.
+    pub(crate) fn endpoint(&self) -> String {
+        if matches!(self.kind, Kind::Serial | Kind::Local) {
+            return self.place().to_owned();
+        }
+        let mut address = String::new();
+        if !self.user.is_empty() {
+            address.push_str(&self.user);
+            address.push('@');
+        }
+        if self.host.contains(':') && !self.host.starts_with('[') {
+            address.push_str(&format!("[{}]", self.host));
+        } else {
+            address.push_str(&self.host);
+        }
+        if self.port != 0 {
+            address.push_str(&format!(":{}", self.port));
+        }
+        address
+    }
+
     /// Dove porta, in una riga.
     pub fn place(&self) -> &str {
         match self.kind {

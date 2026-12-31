@@ -2,6 +2,50 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.22] - 2026-12-31
+
+### Added
+
+- **Android: Update installs the new version.** It downloads the APK, checks its signature and SHA-256, and installs it over the app, keeping connections and vault. The first time Android asks to allow it. Until now the button opened the download page.
+
+### Changed
+
+- **Commands to confirm are shown as code**, in a box of their own with light colours, in groups, agent requests and pastes.
+- **The common shell has the same buttons and menus as the rest.** Batches and procedures open in a dialog; the step to confirm stays above the answers.
+- **The first start is a choice**: create a vault, import from PuTTY, OpenSSH and other programs, import a backup, or try a private session.
+- **More from the keyboard**: connections page, split, next pane, files and settings each have a shortcut, listed in Settings under keyboard and clipboard.
+- **Group results count the exit codes** that shells report; what is not reported stays *not verified*. The guide has the line to add on your servers.
+- **Agent activity log** in Settings › Permissions: who, where, what and how it went. Never the commands or the answers.
+- Connections show user, port, group and environment everywhere, so that similar machines are not confused.
+- `~/.ssh/known_hosts` is read: known servers are not asked again, revoked keys are refused, host certificates are checked.
+- Desktop builds expose the interface and the visible text of the active console to screen readers. Not yet tried with real ones.
+- **Enter in the search opens only what is certain**: a full name, a full address or the only match. With more results it moves to the first one, and a second Enter opens it. A host that is not saved can always be reached with **Connect to…**.
+- **An agent can be given only the consoles of now.** The question has a switch for connections added later, on as before. When one joins a group an agent already uses, its console says so.
+- An import that succeeds only in part says which part failed and can retry just that.
+- **Panes on a phone follow the screen**: one below the other upright, side by side when turned. When they do not fit, as with the keyboard open, the one in use takes the whole screen and a row of names switches between them; closing the keyboard brings them all back. Tablets keep the grid of the computer.
+- On a phone the extra keys appear once, for the active console, instead of in every pane. Pane headers have a button to enlarge, and the lines between panes a handle.
+- On a phone groups open in one tab, if **Open groups as a grid** is on.
+
+### Fixed
+
+- **Risky commands are recognised inside others**: `bash -c "rm …"`, `find … -delete`, `xargs rm`, `systemctl stop` and many more, also on network devices.
+- **A private key kept in a connection is never shown**: only its type and fingerprint.
+- Find starts from the latest match, with no limit at 9999, and treats composed and decomposed accents alike.
+- Combining accents are drawn: `città` written by macOS is no longer `citta`.
+- SSH with **Auto**: a default key with a passphrase asks for it instead of being skipped in silence.
+- Long titles in Settings no longer leave the menu, in French in particular.
+- **Changing the vault password never drops the previous key while a file still needs it.** If the folder of the console text could not be read at that moment, that text could no longer be opened.
+- **Stop on a transfer says what really happened.** A file being put in place, or originals being removed, are carried to the end and shown as such; before, it said Stopped while they went on.
+- **Tabs that cannot be saved or read are told**, and the previous good save is reopened instead of starting empty.
+- **An update that fails says so.** On Windows and with the Linux archive, if the new version ends with an error right after **Restart now**, the previous one comes back and does not install that version again by itself.
+- Serial: a port held by flow control can always be closed, and a failed write shows its cause.
+- On a phone, dialogs taller than the screen scroll to their buttons, and the name of the active console stays visible with little room.
+- On Android, if you open something while an update downloads, DuckTerm asks again before installing.
+- On a phone, in a narrow pane of the common shell, the menu at the end of its bar was cut off.
+- When a check for updates fails, for instance with no network, it is tried again after 15 minutes instead of the next day.
+
+[Download DuckTerm 0.3.22](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.22).
+
 ## [0.3.21] - 2026-12-30
 
 ### Added

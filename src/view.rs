@@ -7,10 +7,10 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::{EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::{Column, Direction, Line, Point, Side};
+use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::Flags;
-use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
+use alacritty_terminal::term::search::Match;
 use alacritty_terminal::term::{Term, TermMode, viewport_to_point};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 use eframe::egui::text::{LayoutJob, TextFormat};
@@ -28,6 +28,10 @@ use crate::session::Session;
 use crate::term::{Size, Status};
 use crate::tint;
 
+mod text;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod reader;
+
 const PAD: f32 = 6.0;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -40,13 +44,20 @@ struct Look {
     italic: bool,
 }
 
-#[derive(Clone, Copy)]
 struct Cell {
     c: char,
+    rest: Option<Box<str>>,
+    spacer: bool,
     wide: bool,
     /// Il programma non le ha dato un colore: si può colorare per significato.
     plain: bool,
     look: Look,
+}
+
+impl Cell {
+    fn chars(&self) -> impl Iterator<Item = char> + '_ {
+        std::iter::once(self.c).chain(self.rest.as_deref().unwrap_or_default().chars())
+    }
 }
 
 /// Larghezza e altezza di una cella per un certo font, misurate una volta.
@@ -94,6 +105,8 @@ pub struct View {
     pub sticky_ctrl: bool,
     /// Le righe che continuano in quella dopo.
     wraps: Vec<bool>,
+    continued: bool,
+    input_row: Option<usize>,
     spans: Vec<(std::ops::Range<usize>, tint::Tone)>,
     typing: Option<Typing>,
     /// Comando inviato prima che la sua eco arrivasse: prompt, ultime lettere, scadenza.
@@ -132,8 +145,6 @@ pub struct Find {
 }
 
 impl Find {
-    /// Oltre non si conta: nessuno le guarda una per una.
-    const MOST: usize = 9999;
     /// Mentre scorre altro testo non si ricerca a ogni riga.
     const REST: Duration = Duration::from_millis(250);
 
@@ -143,23 +154,17 @@ impl Find {
         (!self.text.is_empty()).then_some((if n == 0 { 0 } else { self.at + 1 }, n))
     }
 
-    /// Senza maiuscole non le distingue; ogni altro carattere vale per sé.
-    fn pattern(&self) -> String {
-        let mut out = String::from(if self.text.chars().any(char::is_uppercase) { "" } else { "(?i)" });
-        for c in self.text.chars() {
-            if !c.is_alphanumeric() && c.is_ascii() && c != ' ' {
-                out.push('\\');
-            }
-            out.push(c);
-        }
-        out
-    }
-
     /// Ricerca se il testo o lo schermo sono cambiati. Torna quanto aspettare, se è presto.
     fn refresh<T: EventListener>(&mut self, t: &mut Term<T>) -> Option<Duration> {
         let mut h = std::hash::DefaultHasher::new();
+        t.columns().hash(&mut h);
+        t.history_size().hash(&mut h);
         for l in 0..t.screen_lines() as i32 {
-            t.grid()[Line(l)][..].iter().for_each(|c| c.c.hash(&mut h));
+            for c in &t.grid()[Line(l)][..] {
+                c.c.hash(&mut h);
+                c.zerowidth().hash(&mut h);
+                c.flags.bits().hash(&mut h);
+            }
         }
         let key = h.finish();
         let typed = self.was.as_ref().is_none_or(|w| w.0 != self.text);
@@ -180,11 +185,8 @@ impl Find {
             }
         }
         self.all.clear();
-        if !self.text.is_empty()
-            && let Ok(mut re) = RegexSearch::new(&self.pattern())
-        {
-            let (from, to) = (Point::new(t.topmost_line(), Column(0)), Point::new(t.bottommost_line(), t.last_column()));
-            self.all.extend(RegexIter::new(from, to, Direction::Right, t, &mut re).take(Self::MOST));
+        if !self.text.is_empty() {
+            text::find(t, &self.text, &mut self.all);
         }
         self.was = Some((self.text.clone(), key, t.history_size(), Instant::now()));
         if typed {
@@ -510,6 +512,8 @@ impl View {
         }
         let accent = duck::window_palette(ui.visuals().dark_mode).accent;
         let cursor = self.snapshot(s, scheme);
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        self.reader(&resp, &s.profile, focused);
         if set.tint && !s.screen.lock().mode().contains(TermMode::ALT_SCREEN) {
             self.colour(scheme);
         }
@@ -700,6 +704,9 @@ impl View {
         let t = s.screen.lock();
         let content = t.renderable_content();
         let (colors, mode, off, sel) = (content.colors, content.mode, content.display_offset, content.selection);
+        let top = Line(-(off as i32));
+        self.continued = top > t.topmost_line() && t.grid()[top - 1_i32][t.last_column()].flags.contains(Flags::WRAPLINE);
+        self.input_row = (self.typing.is_some() || self.late.is_some()).then_some((t.grid().cursor.point.line.0 + off as i32) as usize);
         let (selected, over) = (color(scheme.cursor), color(schemes::on(scheme.cursor)));
         for ind in content.display_iter {
             let c = ind.cell;
@@ -743,8 +750,11 @@ impl View {
             }
             let plain = c.fg == Color::Named(NamedColor::Foreground) && !c.flags.intersects(Flags::INVERSE | Flags::HIDDEN | Flags::DIM) && !sel.is_some_and(|r| r.contains(ind.point));
             let hole = c.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER);
+            let (base, rest) = if fg == bg { (' ', None) } else { text::glyph(c) };
             self.cells.push(Cell {
-                c: if hole || c.c.is_control() { ' ' } else { c.c },
+                c: base,
+                rest,
+                spacer: hole,
                 wide: c.flags.contains(Flags::WIDE_CHAR),
                 plain,
                 look,
@@ -796,7 +806,7 @@ impl View {
             strikethrough: if l.strike { Stroke::new(1.0_f32, l.fg) } else { Stroke::NONE },
             ..Default::default()
         };
-        let blank = |c: &Cell| c.c == ' ' && !c.look.underline && !c.look.strike;
+        let blank = |c: &Cell| c.c == ' ' && c.rest.is_none() && !c.look.underline && !c.look.strike;
         // Il percorso sopra il prompt, anche quando è andato a capo.
         let rows: Vec<&[Cell]> = self.cells.chunks(cols).collect();
         let mut above = vec![false; rows.len()];
@@ -809,7 +819,7 @@ impl View {
             && let Some(y) = rows.iter().rposition(|r| r.first().is_some_and(|c| c.c == '❯'))
         {
             let from = above[..y].iter().rposition(|a| !a).map_or(0, |i| i + 1);
-            let text: String = rows[from..y].iter().flat_map(|r| r.iter().map(|c| c.c)).collect();
+            let text: String = rows[from..y].iter().flat_map(|r| r.iter().filter(|c| !c.spacer).flat_map(Cell::chars)).collect();
             if !text.trim().is_empty() {
                 s.shared.say_folder(text.trim());
             }
@@ -818,7 +828,7 @@ impl View {
             let pos = |x: usize| area.min + vec2(x as f32 * cell.x, y as f32 * cell.y);
             if above[y] {
                 // In piccolo, appoggiato in basso.
-                let text: String = row.iter().map(|c| c.c).collect();
+                let text: String = row.iter().filter(|c| !c.spacer).flat_map(Cell::chars).collect();
                 let g = p.layout_no_wrap(text.trim_end().into(), FontId::monospace(font.size * 0.8), path);
                 p.galley(pos(0) + vec2(0.0, cell.y - g.size().y), g, path);
                 continue;
@@ -829,23 +839,23 @@ impl View {
                     x += 1;
                     continue;
                 }
-                let c = row[x];
+                let c = &row[x];
                 if let Some(shapes) = blocks(c.c, Rect::from_min_size(pos(x), cell), c.look.fg, ui.ctx().pixels_per_point()) {
                     p.extend(shapes);
                     x += 1;
                     continue;
                 }
-                if c.wide || !regular(c.c) {
+                if c.wide || c.rest.is_some() || !regular(c.c) {
                     // Glifo di un altro font: sta nella sua cella, senza spostare la riga.
                     let mut look = format(c.look);
-                    let mut g = p.layout_job(LayoutJob::single_section(c.c.to_string(), look.clone()));
+                    let mut g = p.layout_job(LayoutJob::single_section(c.chars().collect(), look.clone()));
                     // Un'icona è più larga di una lettera: se dopo c'è uno spazio usa anche quello.
                     let icon = ('\u{e000}'..='\u{f8ff}').contains(&c.c) || c.c >= '\u{f0000}';
                     let two = c.wide || (icon && row.get(x + 1).is_some_and(blank));
                     let room = cell.x * if two { 2.0 } else { 1.0 };
                     if icon && g.size().x > room * 0.88 {
                         look.font_id.size *= room * 0.88 / g.size().x;
-                        g = p.layout_job(LayoutJob::single_section(c.c.to_string(), look));
+                        g = p.layout_job(LayoutJob::single_section(c.chars().collect(), look));
                     }
                     let at = pos(x) + vec2(((room - g.size().x) / 2.0).max(0.0), (cell.y - g.size().y) / 2.0);
                     p.galley(at, g, c.look.fg);
@@ -855,11 +865,12 @@ impl View {
                 let start = x;
                 let mut job = LayoutJob::default();
                 job.wrap.max_width = f32::INFINITY;
-                while x < row.len() && !row[x].wide && regular(row[x].c) && !drawn(row[x].c) {
+                while x < row.len() && !row[x].wide && row[x].rest.is_none() && regular(row[x].c) && !drawn(row[x].c) {
                     let look = row[x].look;
                     let mut text = String::new();
                     while x < row.len()
                         && !row[x].wide
+                        && row[x].rest.is_none()
                         && regular(row[x].c)
                         && !drawn(row[x].c)
                         && (Look { bg: look.bg, ..row[x].look }) == look
@@ -894,7 +905,7 @@ impl View {
                 p.rect_filled(r, 0, c);
                 if let Some(cell) = self.cells.get(at.line * self.size.0 + at.column.0).filter(|c| c.c != ' ') {
                     let fg = color(scheme.bg);
-                    let g = p.layout_no_wrap(cell.c.to_string(), font.clone(), fg);
+                    let g = p.layout_no_wrap(cell.chars().collect(), font.clone(), fg);
                     p.galley(r.min + vec2(0.0, (r.height() - g.size().y) / 2.0), g, fg);
                 }
             }
@@ -1677,6 +1688,33 @@ mod tests {
         roll(&mut t);
         assert_eq!((t.grid().history_size(), t.grid().cursor.point.line), (3, Line(1)));
         assert_eq!((t.grid()[Line(0)][Column(0)].c, t.grid()[Line(-3)][Column(0)].c), ('~', 'u'));
+    }
+
+    #[test]
+    fn find_starts_at_the_bottom_after_ten_thousand_hits() {
+        let mut t = Term::new(crate::term::config(15_000), &Size { cols: 16, rows: 4 }, alacritty_terminal::event::VoidListener);
+        let mut feed = alacritty_terminal::vte::ansi::Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new();
+        feed.advance(&mut t, &b"errore\r\n".repeat(14_000));
+        feed.advance(&mut t, b"errore ULTIMO");
+        let mut f = Find { text: "errore".into(), ..Default::default() };
+        f.refresh(&mut t);
+        assert_eq!(f.all[f.at].start().line, t.bottommost_line());
+        assert_eq!(f.count(), Some((14_001, 14_001)));
+        assert_eq!(t.grid().display_offset(), 0);
+    }
+
+    #[test]
+    fn find_normalizes_visible_cells_and_keeps_columns() {
+        let mut t = Term::new(crate::term::config(10), &Size { cols: 6, rows: 4 }, alacritty_terminal::event::VoidListener);
+        let mut feed = alacritty_terminal::vte::ansi::Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new();
+        feed.advance(&mut t, "界 CAFE\u{301}!\r\ncafé!\r\n\x1b[8mcafé!".as_bytes());
+        for query in ["café!", "cafe\u{301}!"] {
+            let mut f = Find { text: query.into(), ..Default::default() };
+            f.refresh(&mut t);
+            assert_eq!(f.count(), Some((2, 2)));
+            assert_eq!(f.all[0], Point::new(Line(0), Column(3))..=Point::new(Line(1), Column(1)));
+            assert_eq!(f.all[1], Point::new(Line(2), Column(0))..=Point::new(Line(2), Column(4)));
+        }
     }
 
     #[test]

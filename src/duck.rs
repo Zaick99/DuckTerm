@@ -476,6 +476,100 @@ pub fn icon_button(ui: &mut Ui, p: &Palette, icon: char, name: &str, bad: bool) 
     resp.on_hover_text(name).on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// Un comando, com'è: nel suo riquadro, col carattere del terminale e le parti distinte dal colore. Senza
+/// `shell` è testo qualunque, e non si colora.
+pub fn code(ui: &mut Ui, p: &Palette, text: &str, shell: bool, most: f32) {
+    let frame = egui::Frame::new().fill(p.bg_field_alt).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(PANEL).inner_margin(Margin::symmetric(12, 10));
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        egui::ScrollArea::vertical().id_salt("codice").max_height(most).auto_shrink([false, true]).show(ui, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if shell {
+                    ui.add(egui::Label::new(RichText::new("❯").monospace().size(13.0).color(p.accent)).selectable(false));
+                }
+                let job = if shell { shell_job(text, p) } else { egui::text::LayoutJob::simple(text.into(), FontId::monospace(12.5), p.label, 0.0) };
+                ui.add(egui::Label::new(job).wrap().selectable(true));
+            });
+        });
+    });
+}
+
+/// I colori di un comando. Il testo resta identico: chi conferma deve leggere ciò che parte davvero.
+fn shell_job(text: &str, p: &Palette) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    let mut put = |s: &str, c: Color32| job.append(s, 0.0, egui::TextFormat::simple(FontId::monospace(13.0), c));
+    let mut first = true;
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let len = |f: &dyn Fn(char) -> bool| rest.find(|c| !f(c)).unwrap_or(rest.len());
+        let (n, tone) = if c.is_whitespace() {
+            (len(&char::is_whitespace), p.label)
+        } else if "|;&()".contains(c) {
+            first = true;
+            (len(&|c| "|;&()".contains(c)), p.label_3)
+        } else if "<>".contains(c) {
+            (len(&|c| "<>".contains(c)), p.label_3)
+        } else if c == '"' || c == '\'' {
+            first = false;
+            (rest[1..].find(c).map_or(rest.len(), |i| i + 2), p.green)
+        } else {
+            let n = len(&|c| !c.is_whitespace() && !"|;&()<>\"'".contains(c));
+            let word = &rest[..n];
+            let tone = if c == '-' {
+                p.label_2
+            } else if c == '$' {
+                p.accent_text
+            } else if first && !word.contains('=') {
+                first = false;
+                p.accent_text
+            } else {
+                p.label
+            };
+            (n, tone)
+        };
+        put(&rest[..n], tone);
+        rest = &rest[n..];
+    }
+    job
+}
+
+/// Un tasto basso che resta premuto finché ciò che mostra è aperto.
+pub fn toggle(ui: &mut Ui, text: &str, on: bool) -> Response {
+    let p = palette(ui.visuals().dark_mode);
+    let look = Look { size: 11.5, pad: 9.0, tall: if PHONE { 28.0 } else { 21.0 }, least: 0.0, fill: if on { p.accent_soft } else { p.bg_field_alt }, down: p.over, line: if on { p.accent } else { p.border }, fg: if on { p.accent_text } else { p.label } };
+    let r = push(ui, None, text, look);
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, text));
+    r
+}
+
+/// Un tasto basso che apre un menu, con la freccia in fondo; `dot` è lo stato di ciò che contiene. Con
+/// `stay` il menu resta aperto scegliendo, per chi ne cambia più d'una.
+pub fn drop(ui: &mut Ui, text: &str, dot: Option<Color32>, stay: bool, add: impl FnOnce(&mut Ui)) -> Response {
+    let p = palette(ui.visuals().dark_mode);
+    let g = ui.painter().layout_no_wrap(text.into(), FontId::proportional(11.5), p.label);
+    let lead = if dot.is_some() { 13.0 } else { 0.0 };
+    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + lead + 33.0, if PHONE { 28.0 } else { 21.0 }), Sense::click());
+    let popup = egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let open = popup.is_open();
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, text));
+    let k = hover(ui, &resp).max(f32::from(u8::from(open)));
+    ui.painter().rect(r, FIELD, p.bg_field_alt.lerp_to_gamma(p.over, k), Stroke::new(1.0_f32, if open || resp.has_focus() { p.accent } else { p.border }), egui::StrokeKind::Inside);
+    if let Some(c) = dot {
+        mark(ui, r.left_center() + vec2(12.0, 0.0), 6.0, c);
+    }
+    ui.painter().galley(egui::pos2(r.left() + 9.0 + lead, r.center().y - g.size().y / 2.0), g, p.label);
+    arrow(ui, r.right_center() - vec2(12.0, 0.0), 1.0, p.label_2.lerp_to_gamma(p.accent, k));
+    popup.show(|ui| {
+        if stay {
+            // `menu` si chiude a ogni scelta, tranne quando si apre una sua sezione.
+            ui.data_mut(|d| d.insert_temp(folded(), true));
+        }
+        menu(ui, add);
+    });
+    resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
 /// I tasti di una risposta, da destra: per primo quello pieno, poi le alternative.
 pub fn answers<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.allocate_ui_with_layout(vec2(ui.available_width(), HEIGHT), egui::Layout::right_to_left(egui::Align::Center), add).inner
@@ -879,11 +973,6 @@ pub fn menu_at(ctx: &egui::Context, id: egui::Id, layer: egui::LayerId, at: egui
     open
 }
 
-pub fn menu_button(ui: &mut Ui, b: egui::Button<'_>, add: impl FnOnce(&mut Ui)) -> Response {
-    let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-    egui::containers::menu::MenuButton::from_button(b).config(config).ui(ui, |ui| menu(ui, add)).0
-}
-
 /// Una voce che ne contiene altre: si aprono sotto, nello stesso pannello, e chiudono la sorella.
 pub fn fold(ui: &mut Ui, icon: char, label: &str, add: impl FnOnce(&mut Ui)) {
     let p = palette(ui.visuals().dark_mode);
@@ -1111,5 +1200,20 @@ pub fn ask_text(ui: &mut Ui, text: &str) {
         if ui.add(l).on_hover_text(crate::lang::tr("Clic per copiarla")).on_hover_cursor(CursorIcon::PointingHand).clicked() {
             ui.ctx().copy_text(print.into());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn colours_never_change_the_command() {
+        let p = super::palette(true);
+        for c in ["find /tmp -name '*.log' -delete", "bash -c \"rm -f /x\" ⏎", "a|b&&c;d>e 2>&1", "\"aperta", "'", "", "  X=1 pkill città", "é'è'$HOME $(rm x)"] {
+            let job = super::shell_job(c, &p);
+            assert_eq!(job.text, c);
+            assert_eq!(job.sections.iter().map(|s| s.byte_range.end.0 - s.byte_range.start.0).sum::<usize>(), c.len());
+        }
+        let job = super::shell_job("sudo rm -f 'x'", &p);
+        assert!(job.sections[0].format.color == p.accent_text && job.sections.last().unwrap().format.color == p.green);
     }
 }

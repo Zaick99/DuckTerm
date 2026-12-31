@@ -108,6 +108,36 @@ impl Node {
         }
     }
 
+    /// Gli stessi riquadri in una fila sola, uno sotto l'altro se `stacked`; ognuno tiene la sua parte.
+    /// Niente se è già così.
+    pub fn line(&self, stacked: bool) -> Option<Node> {
+        fn walk(n: &Node, part: f32, out: &mut Vec<(Node, f32)>) {
+            match n {
+                Node::Pane(p) => out.push((Node::Pane(*p), part)),
+                Node::Split { kids, .. } => {
+                    let sum: f32 = kids.iter().map(|k| k.1).sum();
+                    kids.iter().for_each(|(k, w)| walk(k, part * w / sum, out));
+                }
+            }
+        }
+        let Node::Split { stacked: now, kids } = self else { return None };
+        if *now == stacked && kids.iter().all(|k| matches!(k.0, Node::Pane(_))) {
+            return None;
+        }
+        let mut out = vec![];
+        walk(self, 1.0, &mut out);
+        Some(Node::Split { stacked, kids: out })
+    }
+
+    /// Su uno schermo piccolo quella fila non si legge: meglio un riquadro per volta.
+    pub fn cramped(panes: &[(u64, Rect)], stacked: bool) -> bool {
+        let long = |r: &Rect| if stacked { r.height() } else { r.width() };
+        let sum: f32 = panes.iter().map(|x| long(&x.1)).sum();
+        let least = if stacked { 120.0 } else { 220.0 };
+        // Uno stretto a mano va bene, finché è quanto lo si può stringere.
+        sum < least * panes.len() as f32 || panes.iter().any(|x| long(&x.1) < LEAST - 2.0 || x.1.height() < LEAST - 2.0)
+    }
+
     /// Il primo riquadro, in alto a sinistra.
     pub fn first(&self) -> u64 {
         match self {
@@ -362,6 +392,30 @@ mod tests {
         let (mut p, mut d) = (vec![], vec![]);
         n.place(Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0 + GAP, 600.0 + GAP)), &mut p, &mut d);
         (p, d)
+    }
+
+    #[test]
+    fn a_phone_lines_the_panes_up_along_its_long_side() {
+        let two = |stacked, a: Node, b: Node| Node::Split { stacked, kids: vec![(a, 0.66), (b, 0.34)] };
+        // Due console affiancate con la shell comune sotto, come le mette il computer.
+        let grid = two(true, Node::grid(&[1, 2], Vec2::new(800.0, 300.0)), Node::Pane(3));
+        let tall = grid.line(true).unwrap();
+        assert_eq!(tall.panes(), [1, 2, 3]);
+        assert!(tall.line(true).is_none(), "già in fila");
+        // Girando il telefono e tornando indietro ognuna ha ancora la sua parte.
+        assert_eq!(tall.line(false).unwrap().line(true).unwrap(), tall);
+        let place = |n: &Node, w, h| {
+            let mut out = vec![];
+            n.place(Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(w, h)), &mut out, &mut vec![]);
+            out
+        };
+        let rects = place(&tall, 360.0, 560.0);
+        assert!(rects.iter().all(|x| x.1.width() == 360.0) && !Node::cramped(&rects, true));
+        // Con la tastiera aperta non ci stanno più.
+        assert!(Node::cramped(&place(&tall, 360.0, 260.0), true));
+        assert!(Node::cramped(&place(&tall.line(false).unwrap(), 740.0, 70.0), false));
+        assert!(!Node::cramped(&place(&tall.line(false).unwrap(), 740.0, 230.0), false));
+        assert!(Node::Pane(1).line(true).is_none());
     }
 
     #[test]

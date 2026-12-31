@@ -66,6 +66,13 @@ struct Batch {
 #[derive(Default)]
 pub(super) struct Workflow {
     pub(super) confirm_selection: bool,
+    pub(super) open: bool,
+    /// Il dialogo si è appena chiuso: la tastiera torna alla riga dei comandi.
+    pub(super) back: bool,
+    /// Appena aperto: si comincia dall'azione.
+    fresh: bool,
+    /// Il rapporto che si sta leggendo.
+    reading: Option<usize>,
     draft: Procedure,
     queue: VecDeque<Batch>,
     snapshot: Vec<Target>,
@@ -81,6 +88,10 @@ pub(super) struct Workflow {
     recorded: HashSet<u64>,
 }
 impl Workflow {
+    pub(super) fn toggle(&mut self) {
+        self.open = !self.open;
+        self.fresh = self.open;
+    }
     pub(super) fn reset_run(&mut self) {
         self.stop();
         self.confirm_selection = false;
@@ -326,154 +337,206 @@ impl Group {
     }
 }
 
+#[cfg(test)]
 impl Group {
-    pub(super) fn workflow_ui(&mut self, ui: &mut Ui, members: &[Member]) {
+    pub(crate) fn typed(&self) -> &str {
+        &self.input
+    }
+    pub(crate) fn action(&self) -> &str {
+        &self.workflow.draft.action
+    }
+    pub(crate) fn open_procedures(&mut self) {
+        self.workflow.toggle();
+    }
+}
+
+impl Group {
+    pub(super) fn workflow_ui(&mut self, ui: &mut Ui, p: &Palette, members: &[Member]) {
         let routes = self.routes();
         if !routes.is_empty() {
-            ScrollArea::vertical()
-                .id_salt("questions")
-                .max_height(90.)
-                .show(ui, |ui| {
-                    for r in &routes {
-                        let selected = routes.len() == 1 || self.choice.as_ref() == Some(r);
-                        if ui
-                            .selectable_label(selected, self.question_label(r))
-                            .on_hover_text(&r.context)
-                            .clicked()
-                        {
-                            self.choice = Some(r.clone());
-                        }
+            ScrollArea::vertical().id_salt("questions").max_height(90.).show(ui, |ui| {
+                ui.spacing_mut().interact_size.y = 26.0;
+                for r in &routes {
+                    let selected = routes.len() == 1 || self.choice.as_ref() == Some(r);
+                    if duck::option(ui, selected, &self.question_label(r)).on_hover_text(&r.context).clicked() {
+                        self.choice = Some(r.clone());
                     }
-                });
+                }
+            });
         }
         if self.workflow.stopped {
-            ui.label(tr("Procedura interrotta"));
+            duck::chip(ui, tr("Procedura interrotta"), p.red);
         }
-        ui.collapsing(tr("Lotti e procedure"), |ui| {
-            ScrollArea::vertical()
-                .id_salt("procedures")
-                .max_height(220.)
-                .show(ui, |ui| {
+        if !self.busy() && !self.workflow.queue.is_empty() {
+            self.step(ui, p, members);
+        }
+        if self.workflow.open {
+            self.procedures(ui, p, members);
+        }
+    }
+
+    /// Un dialogo come gli altri: nella console coprirebbe le risposte.
+    fn procedures(&mut self, ui: &Ui, p: &Palette, members: &[Member]) {
+        let ctx = ui.ctx().clone();
+        let mut open = true;
+        let r = duck::modal("procedure").frame(pics::dialog_frame(&ctx.global_style())).show(&ctx, |ui| {
+            let room = ctx.content_rect().size();
+            ui.set_width((room.x - 60.0).clamp(240.0, 620.0));
+            ui.spacing_mut().item_spacing.y = 10.0;
+            pics::hero(ui, p, pics::Art::Many, tr("Lotti e procedure"), tr("Un comando alla volta, prima su una macchina e poi a gruppi: ogni passo lo confermi tu."));
+            ScrollArea::vertical().id_salt("procedures").max_height((room.y - 250.0).max(140.0)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(duck::GAP, duck::GAP);
+                ui.spacing_mut().interact_size.y = duck::HEIGHT;
+                if self.busy() {
+                    duck::chip(ui, tr("in corso"), p.accent);
+                } else {
                     if !self.runs.is_empty() {
-                        ui.horizontal_wrapped(|ui| {
-                            for (label, kind) in [
-                                (tr("Solo falliti"), Selection::Failed),
-                                (tr("Solo non raggiunti"), Selection::Unreached),
-                                (tr("Solo diverse"), Selection::Different),
-                            ] {
-                                if ui.button(label).clicked() {
-                                    self.prepare_selection(kind, members);
-                                }
-                            }
-                        });
-                        if self.workflow.confirm_selection {
-                            let names = members
-                                .iter()
-                                .filter(|m| !self.excluded(m.tab, m.agent))
-                                .map(|m| m.name.as_str())
-                                .collect::<Vec<_>>();
-                            ui.label(format!("{} · {}", names.len(), names.join(", ")));
-                            if !self.busy() && ui.button(tr("Prepara comando")).clicked() {
-                                self.input = self.runs.last().unwrap().command.clone();
-                            }
-                        }
+                        open &= !self.again(ui, p, members);
                     }
-                    let w = &self.workflow;
-                    if !w.untouched.is_empty() {
-                        let names = w
-                            .snapshot
-                            .iter()
-                            .filter(|t| w.untouched.contains(&t.tab))
-                            .map(|t| t.label.as_str())
-                            .collect::<Vec<_>>();
-                        ui.label(format!(
-                            "{} ({}): {}",
-                            tr("Non toccate"),
-                            names.len(),
-                            names.join(", ")
-                        ));
+                    open &= !self.plan(ui, p, members);
+                }
+                let w = &mut self.workflow;
+                for (i, report) in w.reports.iter().enumerate().rev().filter(|(_, r)| !r.is_empty()) {
+                    let mut shown = w.reading == Some(i);
+                    let was = shown;
+                    let title = format!("{} #{}", tr("Rapporto"), i + 1);
+                    duck::fold_section(ui, p, '\u{ea85}', &title, report.lines().last().unwrap_or_default(), &mut shown, |ui| duck::code(ui, p, report.trim_end(), false, 160.0));
+                    if shown != was {
+                        w.reading = shown.then_some(i);
                     }
-                    if !self.busy()
-                        && let Some(next) = w.queue.front()
-                    {
-                        let names = w
-                            .snapshot
-                            .iter()
-                            .filter(|t| next.tabs.contains(&t.tab))
-                            .map(|t| t.label.as_str())
-                            .collect::<Vec<_>>();
-                        ui.strong(format!(
-                            "{} ({}): {}",
-                            tr(next.phase),
-                            names.len(),
-                            names.join(", ")
-                        ));
-                        ui.monospace(&next.command);
-                        ui.horizontal(|ui| {
-                            if ui.button(tr("Conferma passo")).clicked() {
-                                self.advance(members);
-                            }
-                            if ui.button(tr("Annulla")).clicked() {
-                                self.workflow.stop();
-                            }
-                        });
-                    } else if !self.busy() {
-                        if !self.workflow.recovery.is_empty()
-                            && !self.workflow.acted.is_empty()
-                            && ui.button(tr("Prepara recupero")).clicked()
-                        {
-                            self.input = self.workflow.recovery.clone();
-                            self.off = members
-                                .iter()
-                                .filter(|m| !self.workflow.acted.contains(&m.tab))
-                                .map(|m| m.tab)
-                                .collect();
-                            self.workflow.confirm_selection = true;
-                        }
-                        let p = &mut self.workflow.draft;
-                        ui.label(tr("Campione: 1 · poi lotti, ultimo ripetuto"));
-                        ui.horizontal_wrapped(|ui| {
-                            ui.add(TextEdit::singleline(&mut p.sizes).desired_width(90.));
-                            ui.label(tr("Limite per jump host"));
-                            ui.add(egui::DragValue::new(&mut p.per_jump).range(1..=999));
-                            ui.label("{word} [a-zA-Z0-9_]");
-                            ui.add(TextEdit::singleline(&mut p.word).desired_width(85.));
-                            ui.label("{n}");
-                            ui.add(egui::DragValue::new(&mut p.number));
-                        });
-                        for (label, value) in [
-                            (tr("Prerequisiti"), &mut p.pre),
-                            (tr("Azione"), &mut p.action),
-                            (tr("Verifica finale"), &mut p.verify),
-                            (tr("Recupero"), &mut p.recovery),
-                        ] {
-                            ui.horizontal(|ui| {
-                                ui.label(label);
-                                ui.text_edit_singleline(value);
-                            });
-                        }
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(tr("Riga attesa nei controlli"));
-                            ui.text_edit_singleline(&mut p.expected);
-                            ui.label(tr("Occorrenze minime"));
-                            ui.add(egui::DragValue::new(&mut p.minimum).range(1..=999));
-                        });
-                        if ui.button(tr("Prepara lotti")).clicked() {
-                            let plan = p.clone();
-                            self.workflow.notice = !self.prepare_plan(&plan, members);
-                        }
-                        if self.workflow.notice {
-                            ui.label(tr(
-                                "Controlla parametri, destinatari e coppia prerequisiti/verifica",
-                            ));
-                        }
+                }
+            });
+            duck::answers(ui, |ui| open &= !duck::soft(ui, tr("Chiudi")).clicked());
+        });
+        self.workflow.open = open && !r.should_close();
+        self.workflow.back = !self.workflow.open;
+        self.workflow.fresh = !self.workflow.open;
+    }
+
+    /// Ripetere l'ultimo comando solo su alcune.
+    fn again(&mut self, ui: &mut Ui, p: &Palette, members: &[Member]) -> bool {
+        let mut done = false;
+        duck::section(ui, p, '\u{eb37}', tr("Ripeti l'ultimo comando"), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (label, kind) in [(tr("Solo falliti"), Selection::Failed), (tr("Solo non raggiunti"), Selection::Unreached), (tr("Solo diverse"), Selection::Different)] {
+                    if duck::soft(ui, label).clicked() {
+                        self.prepare_selection(kind, members);
                     }
-                    for (i, report) in self.workflow.reports.iter().enumerate().rev() {
-                        ui.collapsing(format!("{} #{}", tr("Rapporto"), i + 1), |ui| {
-                            ui.monospace(report);
+                }
+            });
+            if self.workflow.confirm_selection {
+                let names = members.iter().filter(|m| !self.excluded(m.tab, m.agent)).map(|m| m.name.as_str()).collect::<Vec<_>>();
+                duck::caption(ui, p, &format!("{} · {}", names.len(), names.join(", ")));
+                if !self.busy() && !names.is_empty() {
+                    duck::answers(ui, |ui| {
+                        if duck::primary(ui, p, tr("Prepara comando")).clicked() {
+                            self.input = self.runs.last().map(|r| r.command.clone()).unwrap_or_default();
+                            done = true;
+                        }
+                    });
+                }
+            }
+        });
+        done
+    }
+
+    /// Il prossimo passo: cosa parte, dove, e un clic per ognuno.
+    fn step(&mut self, ui: &mut Ui, p: &Palette, members: &[Member]) {
+        let w = &self.workflow;
+        let Some(next) = w.queue.front() else { return };
+        let names = |tabs: &[u64]| {
+            let l = w.snapshot.iter().filter(|t| tabs.contains(&t.tab)).map(|t| t.label.as_str()).collect::<Vec<_>>();
+            (l.len(), l.join(", "))
+        };
+        let ((n, to), (left, rest)) = (names(&next.tabs), names(&w.untouched));
+        let (mut go, mut stop) = (false, false);
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            duck::chip(ui, &format!("{} ({n})", tr(next.phase)), p.accent).on_hover_text(&to);
+            if left > 0 {
+                duck::caption(ui, p, &format!("{}: {left}", tr("Non toccate"))).on_hover_text(rest);
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                go = duck::small_primary(ui, p, tr("Conferma passo")).clicked();
+                stop = duck::small(ui, tr("Annulla")).clicked();
+                ui.add(egui::Label::new(RichText::new(&to).size(11.5).color(p.label_2)).truncate());
+            });
+        });
+        duck::code(ui, p, &next.command, true, 56.0);
+        ui.add_space(4.0);
+        if go {
+            self.advance(members);
+        } else if stop {
+            self.workflow.stop();
+        }
+    }
+
+    /// Vero se c'è qualcosa di pronto, da confermare nella console.
+    fn plan(&mut self, ui: &mut Ui, p: &Palette, members: &[Member]) -> bool {
+        let w = &mut self.workflow;
+        let (mut recover, mut prepare) = (false, false);
+        duck::section(ui, p, '\u{ea85}', tr("Nuova procedura"), |ui| {
+            let line = |ui: &mut Ui, wide: f32, label: &str, add: &mut dyn FnMut(&mut Ui)| {
+                ui.allocate_ui(egui::vec2(wide, 0.0), |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(wide);
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        duck::caption(ui, p, label);
+                        add(ui);
+                    });
+                });
+            };
+            let text = |ui: &mut Ui, s: &mut String| ui.add(duck::field(s).font(egui::TextStyle::Monospace).desired_width(f32::INFINITY));
+            let fresh = &mut w.fresh;
+            let d = &mut w.draft;
+            let mut fields = [
+                (tr("Prerequisiti"), &mut d.pre),
+                (tr("Azione"), &mut d.action),
+                (tr("Verifica finale"), &mut d.verify),
+                (tr("Recupero"), &mut d.recovery),
+                (tr("Riga attesa nei controlli"), &mut d.expected),
+                (tr("Campione: 1 · poi lotti, ultimo ripetuto"), &mut d.sizes),
+            ];
+            let each = if ui.available_width() < 430.0 { 1 } else { 2 };
+            for pair in fields.chunks_mut(each) {
+                ui.columns(each, |c| {
+                    for (ui, (label, value)) in c.iter_mut().zip(pair) {
+                        line(ui, ui.available_width(), label, &mut |ui| {
+                            let r = text(ui, value);
+                            if label == &tr("Azione") && std::mem::take(fresh) {
+                                r.request_focus();
+                            }
                         });
                     }
                 });
+            }
+            let number = |ui: &mut Ui, v: egui::DragValue| drop(ui.add_sized([84.0, duck::HEIGHT], v));
+            ui.add_space(4.0);
+            ui.with_layout(Layout::left_to_right(Align::Min).with_main_wrap(true), |ui| {
+                line(ui, 130.0, tr("Occorrenze minime"), &mut |ui| number(ui, egui::DragValue::new(&mut d.minimum).range(1..=999)));
+                line(ui, 150.0, tr("Limite per jump host"), &mut |ui| number(ui, egui::DragValue::new(&mut d.per_jump).range(1..=999)));
+                line(ui, 150.0, "{word} [a-zA-Z0-9_]", &mut |ui| drop(text(ui, &mut d.word)));
+                line(ui, 90.0, "{n}", &mut |ui| number(ui, egui::DragValue::new(&mut d.number)));
+            });
+            if w.notice {
+                duck::warning(ui, p, tr("Controlla parametri, destinatari e coppia prerequisiti/verifica"));
+            }
+            duck::answers(ui, |ui| {
+                prepare = duck::primary(ui, p, tr("Prepara lotti")).clicked();
+                if !w.recovery.is_empty() && !w.acted.is_empty() {
+                    recover = duck::soft(ui, tr("Prepara recupero")).clicked();
+                }
+            });
         });
+        if recover {
+            self.input = self.workflow.recovery.clone();
+            self.off = members.iter().filter(|m| !self.workflow.acted.contains(&m.tab)).map(|m| m.tab).collect();
+            self.workflow.confirm_selection = true;
+        }
+        if prepare {
+            let plan = self.workflow.draft.clone();
+            self.workflow.notice = !self.prepare_plan(&plan, members);
+        }
+        recover || prepare && !self.workflow.notice
     }
 }

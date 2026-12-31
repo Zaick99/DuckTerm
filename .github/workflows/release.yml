@@ -124,25 +124,14 @@ jobs:
           }
           if ((Get-FileHash $exe).Hash -ne (Get-FileHash dist\DuckTerm.exe).Hash) { throw 'the new version did not take the place of the previous one' }
           if ((Get-Content "$data\upgrade-test") -ne 'kept') { throw 'the data did not survive' }
-          # Hosted VMs lack modern OpenGL. Keep Mesa next to the test install only, never in dist.
-          Invoke-WebRequest 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z' -OutFile mesa.7z
-          if ((Get-FileHash mesa.7z).Hash -ne '13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c') { throw 'Mesa checksum mismatch' }
-          $dir = Split-Path $exe
-          tar -xf mesa.7z -C $dir --strip-components 1 x64/opengl32.dll x64/libgallium_wgl.dll
-          if ($LASTEXITCODE) { throw 'Mesa extraction failed' }
-          $env:GLUTIN_WGL_OPENGL_DLL = Join-Path $dir 'opengl32.dll'
-          if ((Get-FileHash $env:GLUTIN_WGL_OPENGL_DLL).Hash -ne '096d79fd497f064d8b8876a2d836365f42f31755e08b0e80e2a86d71748fcd5f') { throw 'wrong OpenGL DLL' }
-          if ((Get-FileHash "$dir\libgallium_wgl.dll").Hash -ne '05e99522986d33fa8189978e508adb65c6cf4b37178373f6bc74950e81ebb560') { throw 'wrong Gallium DLL' }
-          $env:GALLIUM_DRIVER = 'llvmpipe'
-          $env:LIBGL_ALWAYS_SOFTWARE = '1'
+          # Use the same DirectX backend as the shipped application, with the system adapter.
           $p = Start-Process $exe -PassThru -RedirectStandardError startup.log
           Start-Sleep 10
           $p.Refresh()
           if ($p.HasExited) { Get-Content startup.log; throw "the installed version exits $($p.ExitCode)" }
           if ($p.MainWindowHandle -eq [IntPtr]::Zero) { Stop-Process $p; throw 'no DuckTerm window' }
-          $gl = $p.Modules | Where-Object ModuleName -eq 'opengl32.dll'
-          Write-Host "OpenGL: $($gl.FileName)"
-          if ($env:GLUTIN_WGL_OPENGL_DLL -notin $gl.FileName) { throw 'Mesa not loaded' }
+          if ('d3d12.dll' -notin $p.Modules.ModuleName) { throw 'DirectX 12 not loaded' }
+          if (!$p.Responding) { throw 'DuckTerm window is unresponsive' }
           Stop-Process $p
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: windows, path: dist, if-no-files-found: error }

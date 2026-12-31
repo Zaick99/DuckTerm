@@ -346,7 +346,7 @@ pub fn options() -> eframe::NativeOptions {
         // fino a un fotogramma di ritardo fra il tasto e la lettera.
         #[cfg(target_os = "ios")]
         wgpu_options: crate::handset::graphics(),
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(not(any(windows, target_os = "ios")))]
         glow_options: eframe::egui_glow::GlowConfiguration { vsync: false, ..Default::default() },
         clipboard_shortcuts: false,
         ..Default::default()
@@ -2831,7 +2831,7 @@ impl eframe::App for App {
         false
     }
 
-    fn on_exit(&mut self, #[cfg(not(target_os = "ios"))] _: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self, #[cfg(not(any(windows, target_os = "ios")))] _: Option<&eframe::glow::Context>) {
         self.wind_down();
     }
 

@@ -89,6 +89,13 @@ fn seal_memory() {
 fn seal_memory() {}
 
 fn main() -> eframe::Result {
+    // Estende la protezione del linker anche alle DLL caricate a runtime dal renderer.
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
+        // SAFETY: costante valida, nessun puntatore; prima di inizializzare il renderer.
+        unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) }.expect("System32 DLL search");
+    }
     #[cfg(target_os = "ios")]
     duckterm::ready();
     let args: Vec<String> = std::env::args().skip(1).collect();

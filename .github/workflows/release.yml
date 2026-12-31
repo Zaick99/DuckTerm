@@ -124,9 +124,17 @@ jobs:
           }
           if ((Get-FileHash $exe).Hash -ne (Get-FileHash dist\DuckTerm.exe).Hash) { throw 'the new version did not take the place of the previous one' }
           if ((Get-Content "$data\upgrade-test") -ne 'kept') { throw 'the data did not survive' }
-          $p = Start-Process $exe -PassThru; Start-Sleep 10
-          if ($p.HasExited -and $p.ExitCode) { throw "the installed version exits $($p.ExitCode)" }
-          if (-not $p.HasExited) { Stop-Process $p }
+          # Hosted VMs lack modern OpenGL. Keep Mesa next to the test install only, never in dist.
+          Invoke-WebRequest 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z' -OutFile mesa.7z
+          if ((Get-FileHash mesa.7z).Hash -ne '13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c') { throw 'Mesa checksum mismatch' }
+          7z e mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll "-o$(Split-Path $exe)" -y
+          if ($LASTEXITCODE) { throw 'Mesa extraction failed' }
+          $p = Start-Process $exe -PassThru -RedirectStandardError startup.log
+          Start-Sleep 10
+          $p.Refresh()
+          if ($p.HasExited) { Get-Content startup.log; throw "the installed version exits $($p.ExitCode)" }
+          if (!$p.MainWindowHandle) { Stop-Process $p; throw 'no DuckTerm window' }
+          Stop-Process $p
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: windows, path: dist, if-no-files-found: error }
 
@@ -252,7 +260,11 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"; image='system-images;android-34;aosp_atd;x86_64'
           "$sdk/sdkmanager" emulator platform-tools "$image" > /dev/null
-          echo no | "$sdk/avdmanager" create avd -f -n upgrade -k "$image"
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$sdk/avdmanager" create avd -f -n upgrade -k "$image" <<< no
+          test -s "$ANDROID_AVD_HOME/upgrade.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx upgrade
           nohup "$ANDROID_HOME/emulator/emulator" -avd upgrade -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emulator.log; exit 1; }

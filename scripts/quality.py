@@ -14,7 +14,7 @@ def require(ok, message):
 
 
 def keyboard(data, resumed):
-    expected = b'asd\x7f\r' + (b'a' if resumed else b'')
+    expected = b'asd\x7f\r\n' + (b'a' if resumed else b'')
     require(data == expected, f'iOS expected {expected.hex()}, received {data.hex()}')
 
 

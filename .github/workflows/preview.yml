@@ -106,7 +106,7 @@ jobs:
       - name: Pictures from the simulator
         run: |
           mkdir -p shots; xcodebuild -version
-          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone')))")
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'] in ('iPhone 16 Pro', 'iPhone 17 Pro')))")
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b > /dev/null
           xcrun simctl install "$id" target/ios/Payload/DuckTerm.app
           export SIMCTL_CHILD_RUST_BACKTRACE=1
@@ -130,9 +130,21 @@ jobs:
           go tcp://127.0.0.1:2399 > console-launch.txt
           console_pid=$(sed 's/.*: //' console-launch.txt)
           sleep 6; xcrun simctl io "$id" screenshot shots/console.png
-          ./tap .5 .4; sleep 3; xcrun simctl io "$id" screenshot shots/keyboard.png
+          keyboard() {
+            for i in {1..20}; do
+              sleep 2
+              xcrun simctl io "$id" screenshot shots/keyboard.png
+              case $(./tap shots/keyboard.png) in
+                ready) return 0 ;;
+                tutorial) ./tap .5 .956 ;;
+                waiting) if [ "$i" = 1 ]; then ./tap .5 .4; fi ;;
+              esac
+            done
+            echo '::error::Keyboard not ready'; return 1
+          }
+          keyboard
           # a, s, d, delete, return on an English keyboard.
-          ./tap .1 .77 .2 .77 .3 .77 .93 .83 .88 .895; sleep 2; xcrun simctl io "$id" screenshot shots/typed.png
+          ./tap .1 .76 .2 .76 .3 .76 .93 .82 .88 .885; sleep 2; xcrun simctl io "$id" screenshot shots/typed.png
           ./tap .5 .3; sleep 2; xcrun simctl io "$id" screenshot shots/hidden.png
           screencapture -x shots/desktop.png
           python3 scripts/quality.py keyboard
@@ -142,7 +154,7 @@ jobs:
           xcrun simctl launch "$id" net.zaick.duckterm > resume-launch.txt
           test "$(sed 's/.*: //' resume-launch.txt)" = "$console_pid"
           sleep 6
-          ./tap .5 .4; sleep 3; ./tap .1 .77; sleep 2
+          keyboard; ./tap .1 .76; sleep 2
           xcrun simctl io "$id" screenshot shots/resumed.png
           python3 scripts/quality.py resume
           echo 'Simulator: virtual keyboard and foreground input passed. Physical keyboard, rotation and real devices NOT tested.' >> "$GITHUB_STEP_SUMMARY"

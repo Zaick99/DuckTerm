@@ -110,11 +110,21 @@ fn tunnels_come_and_go_while_the_session_is_open() {
         }
         x.state()
     };
-    let (a, b, d) = (free_port(), free_port(), free_port());
+    // Stay below the macOS ephemeral range: outgoing SSH connections must not take these ports.
+    // Hold each reservation until its tunnel is ready to bind, and wait before starting the next.
+    let mut ports = (20000..30000).filter_map(|port| TcpListener::bind(("127.0.0.1", port)).ok());
     let f = |kind, port, target_port| Forward { kind, port, target: "127.0.0.1".into(), target_port, ..Forward::default() };
-    let local = t.open(f(ForwardKind::Local, a, echo), |_| ());
-    let remote = t.open(f(ForwardKind::Remote, b, echo), |_| ());
-    let dynamic = t.open(f(ForwardKind::Dynamic, d, 0), |_| ());
+    let mut start = |kind, target| {
+        let reservation = ports.next().expect("no free tunnel test port");
+        let port = reservation.local_addr().unwrap().port();
+        drop(reservation);
+        let tunnel = t.open(f(kind, port, target), |_| ());
+        assert_eq!(wait(&tunnel), State::Up);
+        (port, tunnel)
+    };
+    let (a, local) = start(ForwardKind::Local, echo);
+    let (b, remote) = start(ForwardKind::Remote, echo);
+    let (d, dynamic) = start(ForwardKind::Dynamic, 0);
     assert_eq!([wait(&local), wait(&remote), wait(&dynamic)], [State::Up, State::Up, State::Up]);
     let same = t.open(f(ForwardKind::Remote, b, echo), |_| ());
     let busy = t.open(f(ForwardKind::Local, a, echo), |_| ());

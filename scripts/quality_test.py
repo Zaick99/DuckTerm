@@ -8,13 +8,13 @@ import quality
 
 class Quality(unittest.TestCase):
     def test_keyboard(self):
-        quality.keyboard(b'asd\x7f\r', False)
-        quality.keyboard(b'asd\x7f\ra', True)
-        for data in (b'', b'asd\x08\r', b'asd\x7f\n', b'asd\x7f\rX'):
+        quality.keyboard(b'asd\x7f\r\n', False)
+        quality.keyboard(b'asd\x7f\r\na', True)
+        for data in (b'', b'sd\x7f\r\n', b'asd\x08\r\n', b'asd\x7f\n', b'asd\x7f\r', b'asd\x7f\r\nX'):
             with self.assertRaises(ValueError):
                 quality.keyboard(data, False)
         with self.assertRaises(ValueError):
-            quality.keyboard(b'asd\x7f\r', True)
+            quality.keyboard(b'asd\x7f\r\n', True)
 
     def test_release(self):
         version, icons = quality.check()

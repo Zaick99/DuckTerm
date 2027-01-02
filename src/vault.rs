@@ -69,7 +69,7 @@ const KDF: (u32, u32, u32) = if cfg!(handheld) { (64 * 1024, 3, 1) } else { (256
 const KDF: (u32, u32, u32) = (64, 1, 1);
 
 /// Di che tipo è un preferito della pagina iniziale.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Fav {
     Saved,
     Group,
@@ -111,9 +111,27 @@ pub struct Contents {
 impl Contents {
     /// Mette fra i preferiti, o toglie.
     pub fn star(&mut self, it: Star) {
-        match self.favorites.iter().position(|f| *f == it) {
-            Some(i) => drop(self.favorites.remove(i)),
-            None => self.favorites.push(it),
+        if self.favorites.contains(&it) {
+            self.favorites.retain(|f| *f != it);
+        } else {
+            self.favorites.push(it);
+        }
+    }
+
+    /// Lo mette fra i preferiti prima di `before`, o in fondo; se c'era già cambia posto.
+    pub fn star_at(&mut self, it: Star, before: Option<&Star>) {
+        if before == Some(&it) {
+            return;
+        }
+        self.favorites.retain(|f| *f != it);
+        let at = before.and_then(|b| self.favorites.iter().position(|f| f == b)).unwrap_or(self.favorites.len());
+        self.favorites.insert(at, it);
+    }
+
+    /// Chiude un gruppo nell'elenco, o lo riapre.
+    pub fn fold(&mut self, group: String) {
+        if !self.folded.remove(&group) {
+            self.folded.insert(group);
         }
     }
 
@@ -300,12 +318,7 @@ fn merge(base: &Contents, mine: &Contents, other: Contents) -> Contents {
     blend(&base.folders, &mine.folders, &mut out.folders);
     blend(&base.places, &mine.places, &mut out.places);
     blend(&base.keys, &mine.keys, &mut out.keys);
-    out.favorites.retain(|f| !base.favorites.contains(f) || mine.favorites.contains(f));
-    for f in &mine.favorites {
-        if !base.favorites.contains(f) && !out.favorites.contains(f) {
-            out.favorites.push(f.clone());
-        }
-    }
+    out.favorites = blend_favorites(&base.favorites, &mine.favorites, &out.favorites);
     out.folded.clone_from(&mine.folded);
     if mine.eased != base.eased {
         out.eased.clone_from(&mine.eased);
@@ -766,6 +779,15 @@ fn decrypt_as(sort: &Sort, lax: bool, me: &Identity, raw: &[u8]) -> Result<Zeroi
 
 const _: () = assert!(EK_LEN == CT_LEN);
 
+/// Ciò che si è tolto in una finestra non torna dall'altra, e ciò che si è aggiunto resta. L'ordine è di
+/// chi l'ha cambiato; se entrambe, di questa.
+fn blend_favorites(base: &[Star], mine: &[Star], other: &[Star]) -> Vec<Star> {
+    let (lead, rest) = if mine == base { (other, mine) } else { (mine, other) };
+    let kept = lead.iter().filter(|f| !base.contains(f) || rest.contains(f));
+    let new = rest.iter().filter(|f| !base.contains(f) && !lead.contains(f));
+    kept.chain(new).cloned().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -813,7 +835,17 @@ mod tests {
         mine.star(of(Fav::Saved, "nas"));
         other.star(of(Fav::Saved, "db"));
         other.star(of(Fav::Saved, "proxy"));
-        assert_eq!(merge(&base, &mine, other).favorites, [of(Fav::Group, "web"), of(Fav::Local, ""), of(Fav::Saved, "proxy"), of(Fav::Saved, "nas")]);
+        assert_eq!(merge(&base, &mine, other).favorites, [of(Fav::Group, "web"), of(Fav::Local, ""), of(Fav::Saved, "nas"), of(Fav::Saved, "proxy")]);
+        // Cambiare posto: prima di un altro, in fondo, e anche da nuovo. L'ordine nuovo vale da qualunque finestra venga.
+        let mut moved = base.clone();
+        moved.star_at(of(Fav::Saved, "db"), Some(&of(Fav::Group, "web")));
+        moved.star_at(of(Fav::Saved, "web"), None);
+        moved.star_at(of(Fav::Saved, "nas"), Some(&of(Fav::Local, "")));
+        moved.star_at(of(Fav::Local, ""), Some(&of(Fav::Local, "")));
+        let order = [of(Fav::Saved, "db"), of(Fav::Group, "web"), of(Fav::Saved, "nas"), of(Fav::Local, ""), of(Fav::Saved, "web")];
+        assert_eq!(moved.favorites, order);
+        assert_eq!(merge(&base, &moved, base.clone()).favorites, order);
+        assert_eq!(merge(&base, &base, moved).favorites, order);
         // Un tipo che questa versione non conosce non rende illeggibile la cassaforte.
         let new: Contents = serde_json::from_str(r#"{"favorites":[["Saved","web"],["Scena","x"]]}"#).unwrap();
         assert_eq!(new.favorites, [of(Fav::Saved, "web"), of(Fav::Unknown, "x")]);

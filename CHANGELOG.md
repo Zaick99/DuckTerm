@@ -2,6 +2,22 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.27] - 2027-01-02
+
+### Added
+
+- Reorder favourites by dragging them or using their context menu. Click a group heading to collapse or expand its connections.
+
+### Changed
+
+- Thin dividers separate sections on the start page, including groups with an **Open all** button. Settings navigation labels now use 17-point text without widening the sidebar.
+
+### Fixed
+
+- Search recognises usernames, ports, protocols and installed agent names. Off-screen connection tiles are no longer painted.
+
+[Download DuckTerm 0.3.27](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.27).
+
 ## [0.3.26] - 2027-01-02
 
 ### Added

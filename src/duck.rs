@@ -821,6 +821,9 @@ fn row(ui: &mut Ui, icon: char, label: &str, keys: &str, bad: bool) -> Response 
     let enabled = ui.is_enabled();
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ui.spacing().interact_size.y), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+    if ui.data_mut(|d| d.remove_temp::<bool>(wanted())).is_some() {
+        resp.request_focus();
+    }
     let from = motion::mark(ui);
     let (k, low) = (hover(ui, &resp), pressed(ui, &resp));
     let (fill, hot) = if bad { (alpha(p.red, 0x26), p.red) } else { (p.over, p.accent) };
@@ -972,7 +975,27 @@ pub fn back(ui: &mut Ui, p: &Palette) -> bool {
 }
 
 pub fn context(resp: &Response, add: impl FnOnce(&mut Ui)) {
-    egui::Popup::context_menu(resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| menu(ui, add));
+    let ctx = &resp.ctx;
+    // Il tasto Menu, o Maiusc+F10, su ciò che è a fuoco: si apre lì, non dove sta il mouse.
+    let keys = resp.has_focus() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Menu) || i.consume_key(egui::Modifiers::SHIFT, egui::Key::F10));
+    let typed = resp.id.with("menu da tastiera");
+    if keys || resp.secondary_clicked() {
+        ctx.data_mut(|d| d.insert_temp(typed, keys));
+    }
+    let mut popup = egui::Popup::context_menu(resp);
+    if ctx.data(|d| d.get_temp(typed)) == Some(true) {
+        popup = popup.at_position(resp.rect.left_bottom() + vec2(16.0, -8.0));
+    }
+    if keys {
+        popup = popup.open_memory(Some(egui::SetOpenCommand::Bool(true)));
+        ctx.data_mut(|d| d.insert_temp(wanted(), true));
+    }
+    popup.close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| menu(ui, add));
+}
+
+/// Il menu aperto da tastiera aspetta che la prima voce prenda il fuoco.
+fn wanted() -> egui::Id {
+    egui::Id::unique("prima voce del menu")
 }
 
 /// Lo stesso menu, in un punto qualsiasi. Falso quando lo si è chiuso.
@@ -1047,6 +1070,55 @@ pub fn line(ui: &Ui, text: &str, size: f32, c: Color32, room: f32) -> std::sync:
     let mut job = egui::text::LayoutJob::simple_singleline(text.into(), FontId::proportional(size), c);
     job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
     ui.painter().layout_job(job)
+}
+
+/// Come `line`, con le parole cercate accese dove compaiono. `words` è già in minuscolo.
+pub fn found(ui: &Ui, text: &str, words: &[String], size: f32, c: Color32, hot: Color32, room: f32) -> std::sync::Arc<egui::Galley> {
+    let spots = spots(text, words);
+    if spots.is_empty() {
+        return line(ui, text, size, c, room);
+    }
+    let mut job = egui::text::LayoutJob::default();
+    let mut at = 0;
+    for r in spots.into_iter().chain([text.len()..text.len()]) {
+        for (part, tone) in [(&text[at..r.start], c), (&text[r.clone()], hot)] {
+            if !part.is_empty() {
+                job.append(part, 0.0, egui::TextFormat::simple(FontId::proportional(size), tone));
+            }
+        }
+        at = r.end;
+    }
+    job.break_on_newline = false;
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
+    ui.painter().layout_job(job)
+}
+
+/// Dove compaiono le parole nel testo, in ordine e senza accavallarsi; maiuscole e minuscole sono uguali.
+fn spots(text: &str, words: &[String]) -> Vec<std::ops::Range<usize>> {
+    let mut on = vec![false; text.len()];
+    for w in words.iter().filter(|w| !w.is_empty()) {
+        for (i, _) in text.char_indices() {
+            let mut left = w.as_str();
+            let mut end = i;
+            for c in text[i..].chars() {
+                let low: String = c.to_lowercase().collect();
+                let Some(rest) = left.strip_prefix(low.as_str()) else { break };
+                (left, end) = (rest, end + c.len_utf8());
+                if left.is_empty() {
+                    on[i..end].fill(true);
+                    break;
+                }
+            }
+        }
+    }
+    let mut out: Vec<std::ops::Range<usize>> = vec![];
+    for i in (0..text.len()).filter(|i| on[*i]) {
+        match out.last_mut() {
+            Some(r) if r.end == i => r.end = i + 1,
+            _ => out.push(i..i + 1),
+        }
+    }
+    out
 }
 
 /// Lo stesso per un percorso, di cui conta la fine: si toglie dall'inizio, se si può una cartella intera.
@@ -1221,6 +1293,20 @@ pub fn ask_text(ui: &mut Ui, text: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn searched_words_are_found_whole_and_in_any_case() {
+        let on = |text: &str, words: &[&str]| {
+            let words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+            super::spots(text, &words).into_iter().map(|r| text[r].to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(on("Web-1", &["web"]), ["Web"]);
+        assert_eq!(on("web web", &["web"]), ["web", "web"]);
+        // Parole che si toccano o si accavallano sono un tratto solo.
+        assert_eq!(on("prodweb", &["prod", "dweb"]), ["prodweb"]);
+        assert_eq!(on("CAFFÈ İzmir ß", &["è", "i\u{307}z", "ß"]), ["È", "İz", "ß"]);
+        assert!(on("nas", &["web", ""]).is_empty() && on("", &["x"]).is_empty());
+    }
+
     #[test]
     fn a_page_stays_as_wide_as_it_reads_well() {
         for (room, margin) in [(1300.0, 290.0), (740.0, 24.0), (600.0, 24.0), (390.0, 12.0)] {

@@ -8194,3 +8194,52 @@ Importar copia
 Importer une sauvegarde
 Backup importieren
 Importar backup
+
+Vai alla scheda aperta
+Go to open tab
+Ir a la pestaña abierta
+Aller à l’onglet ouvert
+Zum offenen Tab wechseln
+Ir para a aba aberta
+
+già aperta
+already open
+ya abierta
+déjà ouverte
+bereits geöffnet
+já aberta
+
+Sposta prima
+Move earlier
+Mover antes
+Déplacer avant
+Nach vorne verschieben
+Mover para antes
+
+Sposta dopo
+Move later
+Mover después
+Déplacer après
+Nach hinten verschieben
+Mover para depois
+
+si sposta qui
+move here
+mover aquí
+déplacer ici
+hierher verschieben
+mover para cá
+
+fra i preferiti
+add to favorites
+añadir a favoritos
+ajouter aux favoris
+zu Favoriten hinzufügen
+adicionar aos favoritos
+
+Tieni in cima, fra i preferiti
+Keep at the top, in favorites
+Mantener arriba, en favoritos
+Garder en haut, dans les favoris
+Oben in den Favoriten behalten
+Manter no topo, nos favoritos

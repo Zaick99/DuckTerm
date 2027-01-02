@@ -390,6 +390,12 @@ enum Deed {
     Keep(Profile),
     /// Mette fra i preferiti, o toglie.
     Star(vault::Star),
+    /// Cambia posto a un preferito: prima di quello, o in fondo.
+    Place(vault::Star, Option<vault::Star>),
+    /// Chiude un gruppo nell'elenco, o lo riapre.
+    Fold(String),
+    /// Porta alla scheda già aperta di una connessione.
+    Visit(String),
 }
 
 #[derive(Clone, Copy)]
@@ -1633,6 +1639,14 @@ impl App {
             Deed::Lead(tab) => Self::lead(&mut self.tabs, tab),
             Deed::Keep(q) => self.keep_connection(q),
             Deed::Star(it) => self.amend(|v| v.star(it)),
+            Deed::Place(it, before) => self.amend(|v| v.star_at(it, before.as_ref())),
+            Deed::Fold(g) => self.amend(|v| v.fold(g)),
+            Deed::Visit(name) => {
+                let open = |t: &Tab| matches!(&t.page, Page::Term(t) if t.s.profile.name == name && t.s.shared.status() == Status::Open);
+                if let Some(i) = self.tabs.iter().rposition(open) {
+                    self.go(i);
+                }
+            }
             Deed::Record(tab) => {
                 let Some(Page::Term(t)) = self.tabs.iter().find(|t| t.id == tab).map(|t| &t.page) else { return };
                 if t.private { return; }

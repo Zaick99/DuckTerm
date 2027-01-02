@@ -324,7 +324,8 @@ impl std::fmt::Debug for Profile {
 
 impl Profile {
     pub(crate) fn matches_inventory(&self, query: &str) -> bool {
-        let fields = format!("{} {} {} {} {}", self.name, self.host, self.group, self.environment, self.tags.join(" ")).to_lowercase();
+        // Tutto ciò che si legge sulla sua tessera, anche chi entra, la porta e il protocollo.
+        let fields = format!("{} {} {} {} {} {}", self.name, self.endpoint(), self.kind.label(), self.group, self.environment, self.tags.join(" ")).to_lowercase();
         query.split_whitespace().all(|word| {
             let key = word.to_lowercase();
             if let Some(tag) = key.strip_prefix('#') {

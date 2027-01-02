@@ -817,7 +817,7 @@ impl App {
             let on = k == self.prefs.at && !duck::PHONE;
             let label = (!narrow).then(|| {
                 let reserved = if k == UPDATES && news { 63.0 } else { 47.0 };
-                ui.painter().layout(s.title.into(), duck::display(if duck::PHONE { duck::BODY } else { duck::NOTE }), if on { p.accent_text } else { p.label_2 }, (ui.available_width() - reserved).max(1.0))
+                ui.painter().layout(s.title.into(), duck::display(duck::BODY), if on { p.accent_text } else { p.label_2 }, (ui.available_width() - reserved).max(1.0))
             });
             let height = label.as_ref().map_or(0.0, |g| g.size().y + 8.0).max(if duck::PHONE { 46.0 } else { 38.0 });
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
@@ -1471,11 +1471,7 @@ impl App {
                     self.form.p.off = self.profiles().iter().any(|q| q.name == n && q.off);
                 }
             }
-            Some(Want::Fold(g)) => self.amend(|v| {
-                if !v.folded.remove(&g) {
-                    v.folded.insert(g);
-                }
-            }),
+            Some(Want::Fold(g)) => self.amend(|v| v.fold(g)),
             Some(Want::Star(it)) => self.amend(|v| v.star(it)),
             None => {}
         }

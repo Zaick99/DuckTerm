@@ -90,6 +90,46 @@ pub fn enter(ui: &Ui, id: Id, key: u64, from: ShapeIdx, by: Vec2, after: f64) {
     ctx.request_repaint();
 }
 
+/// Di quanto va dipinto fuori posto ciò che ora sta in `at` e un attimo fa stava altrove: ci arriva
+/// scivolando. Zero da fermo, e per ciò che si vede ora per la prima volta.
+pub fn travel(ctx: &Context, id: Id, at: Vec2) -> Vec2 {
+    const SECS: f64 = 0.26;
+    let (now, pass) = (ctx.input(|i| i.time), ctx.cumulative_pass_nr());
+    // Dove sta, da dove viene, da quando, e l'ultima volta che si è visto.
+    let seen = ctx.data(|d| d.get_temp::<(Vec2, Vec2, f64, u64)>(id)).filter(|s| s.3 + 1 >= pass);
+    let (mut to, mut from, mut since, _) = seen.unwrap_or((at, at, now - SECS, pass));
+    if to != at {
+        from += (to - from) * out(((now - since) / SECS) as f32);
+        (to, since) = (at, now);
+    }
+    ctx.data_mut(|d| d.insert_temp(id, (to, from, since, pass)));
+    let left = 1.0 - out(((now - since) / SECS) as f32);
+    if left <= 0.0 {
+        return Vec2::ZERO;
+    }
+    ctx.request_repaint();
+    (from - to) * left
+}
+
+/// Il prossimo posto non si raggiunge scivolando: ci si sta già.
+pub fn settle(ctx: &Context, id: Id) {
+    ctx.data_mut(|d| d.remove::<(Vec2, Vec2, f64, u64)>(id));
+}
+
+/// Sposta ciò che è dipinto da `from` in poi, senza farlo uscire da dov'è ritagliato.
+pub fn nudge(ui: &Ui, from: ShapeIdx, by: Vec2) {
+    if by == Vec2::ZERO || ui.ctx().will_discard() {
+        return;
+    }
+    let layer = ui.layer_id();
+    ui.ctx().graphics_mut(|g| {
+        let list = g.entry(layer);
+        for i in from.0..list.next_idx().0 {
+            list.mutate_shape(ShapeIdx(i), |c| shift(&mut c.shape, by));
+        }
+    });
+}
+
 /// Come arriva una cosa.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Style {
@@ -289,5 +329,28 @@ mod tests {
         }
         assert!((0..100).any(|i| back(i as f32 / 100.0) > 1.0));
         assert!((0..100).all(|i| out(i as f32 / 100.0) <= 1.0));
+    }
+
+    /// Ciò che cambia posto parte da dov'era e arriva; da fermo, o visto per la prima volta, sta dov'è.
+    #[test]
+    fn travel_starts_where_it_was_and_stops() {
+        let ctx = Context::default();
+        let mut time = 0.0;
+        let mut at = |y: Option<f32>| {
+            time += 0.1;
+            let mut by = Vec2::ZERO;
+            let input = eframe::egui::RawInput { time: Some(time), ..Default::default() };
+            ctx.run_ui(input, |ui| if let Some(y) = y { by = travel(ui.ctx(), Id::unique("prova"), vec2(0.0, y)) }).textures_delta.clear();
+            by.y
+        };
+        assert_eq!((at(Some(10.0)), at(Some(10.0))), (0.0, 0.0));
+        let first = at(Some(50.0));
+        assert_eq!(first, -40.0, "ancora dov'era");
+        let next = at(Some(50.0));
+        assert!(next > -40.0 && next < 0.0);
+        at(Some(50.0));
+        assert_eq!(at(Some(50.0)), 0.0);
+        at(None);
+        assert_eq!(at(Some(90.0)), 0.0, "tornata dopo, è già al suo posto");
     }
 }

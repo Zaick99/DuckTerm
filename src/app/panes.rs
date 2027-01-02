@@ -15,6 +15,7 @@ use crate::motion::{self, Style};
 use crate::layout::{Divider, Node, Side, Snap};
 use crate::model::{Kind, Profile};
 use crate::term::Status;
+use crate::vault::{Fav, Star};
 
 /// Una scheda in alto: uno o più riquadri, ognuno con la sua `Tab`.
 pub struct Win {
@@ -54,6 +55,16 @@ impl Thing {
     /// Non ha ancora una scheda: si aprirà lasciandola.
     fn unopened(&self) -> bool {
         matches!(self, Thing::Saved(_) | Thing::New(_) | Thing::Team(_))
+    }
+
+    /// Come sta fra i preferiti. Un indirizzo scritto a mano non ci va: prima si salva.
+    pub(super) fn star(&self) -> Option<Star> {
+        match self {
+            Thing::Saved(name) => Some((Fav::Saved, name.clone())),
+            Thing::Team(g) => Some((Fav::Group, g.clone())),
+            Thing::New(q) => (q.kind == Kind::Local).then(|| (Fav::Local, q.command.clone())),
+            Thing::Win(_) | Thing::Pane(_) => None,
+        }
     }
 }
 
@@ -214,6 +225,16 @@ enum Drop {
     Alone(Side),
     /// Su un gruppo della pagina iniziale: si apre lì dentro.
     Into(String),
+    /// Fra i preferiti, prima di quello indicato o in fondo.
+    Star(Option<Star>),
+}
+
+/// Un posto fra i preferiti: davanti a chi, e la barra che lo segna.
+pub(super) struct Slot {
+    before: Option<Star>,
+    bar: [Pos2; 2],
+    /// È già lì.
+    pub(super) same: bool,
 }
 
 /// Dove sono finite le cose nell'ultimo fotogramma: serve a capire dove si lascia.
@@ -226,6 +247,9 @@ pub struct Zones {
     pub groups: Vec<GroupZone>,
     /// I gruppi della pagina iniziale.
     pub tiles: Vec<GroupZone>,
+    /// I suoi preferiti, e dove si lascia ciò che lo diventa.
+    pub stars: Vec<(Star, Rect)>,
+    pub top: Option<Rect>,
     /// I cassetti dei file e le loro cartelle.
     /// Le cartelle che si vedono, con la scheda che le mostra.
     pub files: Vec<(u64, super::files::Perch)>,
@@ -1377,6 +1401,9 @@ impl App {
             && let Some(page) = self.opening()
             && page.contains(at)
         {
+            if let Some(s) = self.slot(at, thing) {
+                return (!s.same).then_some(Drop::Star(s.before));
+            }
             if let Some((g, _)) = z.tiles.iter().find(|x| x.1.contains(at)) {
                 // Un gruppo su sé stesso non va da nessuna parte.
                 return (*thing != Thing::Team(g.clone())).then(|| Drop::Into(g.clone()));
@@ -1422,6 +1449,43 @@ impl App {
             }
         }
         Some(Drop::Side(id, Side::nearest(r, at)))
+    }
+
+    /// Il posto fra i preferiti più vicino ad `at`. Nel mezzo di un gruppo preferito si entra nel gruppo.
+    pub(super) fn slot(&self, at: Pos2, thing: &Thing) -> Option<Slot> {
+        const OUT: f32 = duck::GAP / 2.0;
+        let z = &self.zones;
+        let area = z.top.filter(|r| r.contains(at))?;
+        let it = thing.star().filter(|s| self.safe.starred(s).is_some())?;
+        let into = |(s, r): &(Star, Rect)| s.0 == Fav::Group && *s != it && r.shrink2(vec2(r.width() * 0.25, 0.0)).contains(at);
+        if z.stars.iter().any(into) {
+            return None;
+        }
+        // In ordine di lettura: la prima a cui il puntatore sta davanti. In colonna conta solo l'altezza.
+        let column = z.stars.iter().all(|x| x.1.width() > area.width() * 0.6);
+        let ahead = |r: &Rect| if column { at.y < r.center().y } else { at.y < r.top() - OUT || at.y <= r.bottom() + OUT && at.x < r.center().x };
+        let k = z.stars.iter().position(|x| ahead(&x.1)).unwrap_or(z.stars.len());
+        let own = z.stars.iter().position(|x| x.0 == it);
+        // La barra sta dalla parte del puntatore: a fine riga, non in testa a quella dopo.
+        let (r, after) = match z.stars.get(k) {
+            Some((_, r)) if k == 0 || column || at.y >= r.top() - OUT => (*r, false),
+            _ => z.stars.get(k.wrapping_sub(1)).map_or((area, false), |x| (x.1, true)),
+        };
+        let bar = if column {
+            let y = if after { r.bottom() + OUT } else { r.top() - OUT };
+            [pos2(r.left(), y), pos2(r.right(), y)]
+        } else {
+            let x = if after { r.right() + OUT } else { r.left() - OUT };
+            [pos2(x, r.top()), pos2(x, r.bottom())]
+        };
+        Some(Slot { before: z.stars.get(k).map(|x| x.0.clone()), bar, same: own.is_some_and(|o| o == k || o + 1 == k) })
+    }
+
+    /// Nelle prove una pagina si disegna da sola, senza i riquadri intorno.
+    #[cfg(test)]
+    pub(super) fn fills(&mut self, r: Rect) {
+        self.zones.content = Some(r);
+        self.zones.panes = vec![(self.tabs[self.active].id, r)];
     }
 
     /// La pagina iniziale, se si vede.
@@ -1553,6 +1617,10 @@ impl App {
             Some(Drop::Alone(_)) if team => say = Some(tr("si apre il gruppo").to_string()),
             Some(Drop::Alone(_)) => say = Some(tr("si apre da sola").to_string()),
             Some(Drop::Into(g)) => say = Some(tf!("si apre in {}", g)),
+            Some(Drop::Star(_)) => {
+                let already = self.drag.as_ref().and_then(|d| d.thing.star()).is_some_and(|s| self.safe.starred(&s) == Some(true));
+                say = Some(if already { tr("si sposta qui") } else { tr("fra i preferiti") }.to_string());
+            }
             Some(Drop::Swap(_)) => say = Some(tr("scambia").to_string()),
             Some(Drop::Meet(_)) => say = Some(tr("insieme in un gruppo").to_string()),
             Some(x) if self.drag.as_ref().is_some_and(|d| self.meets(&d.thing, x)) => say = Some(tr("insieme in un gruppo").to_string()),
@@ -1613,6 +1681,26 @@ impl App {
             paint.galley(pos2(c.x - g.size().x / 2.0, c.y + 34.0), g, p.label);
         }
         let beat = ((now * 3.2).sin() * 0.5 + 0.5) as f32;
+        if let Some(r) = self.zones.top.filter(|r| r.height() > 8.0 && self.drag.as_ref().is_some_and(|d| d.thing.star().is_some())) {
+            let hot = warm(Id::unique("fra i preferiti"), matches!(drop, Some(Drop::Star(_))));
+            if self.zones.stars.is_empty() {
+                // Non ce n'è ancora nessuno: il posto scende dall'alto, come gli altri due entrano dai lati.
+                let r = r.translate(vec2(0.0, (k - 1.0) * (r.height() + 24.0)));
+                paint.rect(r, duck::CARD, p.solid.lerp_to_gamma(p.chosen, hot), Stroke::NONE, StrokeKind::Inside);
+                let edge = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+                let run = (now * 14.0).rem_euclid(10.0) as f32;
+                paint.extend(egui::Shape::dashed_line_with_offset(&edge, Stroke::new(1.0 + hot, p.border.lerp_to_gamma(p.accent, 0.5 + 0.5 * hot)), &[6.0], &[4.0], run));
+                let g = paint.layout_no_wrap(tr("Tieni in cima, fra i preferiti").into(), FontId::proportional(duck::NOTE), p.label);
+                let left = r.center().x - (g.size().x + 24.0) / 2.0;
+                paint.text(pos2(left + 8.0, r.center().y), egui::Align2::CENTER_CENTER, if hot > 0.5 { '\u{eb59}' } else { '\u{ea6a}' }, duck::glyph(15.0 + 2.0 * hot), p.accent);
+                paint.galley(pos2(left + 24.0, r.center().y - g.size().y / 2.0), g, p.label);
+            } else {
+                paint.rect_stroke(r, duck::PANEL, Stroke::new(1.0_f32, duck::alpha(p.accent, (90.0 + 70.0 * beat) as u8)), StrokeKind::Outside);
+                if let Some(s) = ctx.input(|i| i.pointer.latest_pos()).filter(|_| hot > 0.0).and_then(|at| self.slot(at, &self.drag.as_ref()?.thing)).filter(|s| !s.same) {
+                    paint.line_segment(s.bar, Stroke::new(3.0 * hot, p.accent));
+                }
+            }
+        }
         for (g, r) in self.zones.tiles.iter().filter(|t| t.1.height() > 8.0 && Some(&t.0) != own) {
             let hot = warm(Id::unique(("gruppo che accoglie", g)), matches!(drop, Some(Drop::Into(x)) if x == g));
             // Solo il contorno: dentro c'è un gruppo intero, e si deve continuare a leggerlo.
@@ -1638,6 +1726,11 @@ impl App {
                 return true;
             }
             (Drop::Group(_), _) => return false,
+            (Drop::Star(before), _) => {
+                let Some(it) = thing.star() else { return false };
+                self.amend(|v| v.star_at(it, before.as_ref()));
+                return true;
+            }
             (Drop::Alone(_) | Drop::Into(_), _) if thing.unopened() => {
                 let page = self.zones.panes.iter().map(|x| x.0).find(|id| self.index(*id).is_some_and(|i| matches!(self.tabs[i].page, Page::Start)));
                 self.quick.clear();

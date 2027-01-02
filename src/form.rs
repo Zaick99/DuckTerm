@@ -11,6 +11,7 @@ use crate::glyphs;
 use crate::motion;
 use crate::probe::{Probe, Verdict};
 use crate::model::{Auth, Forward, ForwardKind, Kind, Profile, Step, Way};
+use crate::vault::{Fav, Star};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -424,10 +425,19 @@ fn head(ui: &mut Ui, k: &mut Look, group: &str, count: usize, open: bool, want: 
             if duck::item(ui, '\u{eb2a}', tr("Icona del gruppo…"), "").clicked() {
                 *want = Some(Want::GroupIcon(group.into()));
             }
+            star(ui, k.safe, (Fav::Group, group.into()), want);
         }
     });
     k.zones.push((group.into(), r.intersect(ui.clip_rect())));
     turn
+}
+
+fn star(ui: &mut Ui, safe: &Safe, it: Star, want: &mut Option<Want>) {
+    if let Some(on) = safe.starred(&it)
+        && duck::star_item(ui, on).clicked()
+    {
+        *want = Some(Want::Star(it));
+    }
 }
 
 fn entry(ui: &mut Ui, f: &mut Form, k: &mut Look, q: &Profile, wide: f32) -> Option<Want> {
@@ -500,6 +510,7 @@ fn entry(ui: &mut Ui, f: &mut Form, k: &mut Look, q: &Profile, wide: f32) -> Opt
         if duck::item(ui, '\u{f0425}', if off { tr("Accendi") } else { tr("Spegni") }, "").clicked() {
             want = Some(Want::Switch(q.name.clone()));
         }
+        star(ui, k.safe, (Fav::Saved, q.name.clone()), &mut want);
         ui.separator();
         if duck::item_danger(ui, '\u{ea81}', tr("Elimina…"), "").clicked() {
             want = Some(Want::Delete(q.name.clone()));

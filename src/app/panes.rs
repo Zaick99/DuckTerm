@@ -1615,7 +1615,9 @@ impl App {
         let beat = ((now * 3.2).sin() * 0.5 + 0.5) as f32;
         for (g, r) in self.zones.tiles.iter().filter(|t| t.1.height() > 8.0 && Some(&t.0) != own) {
             let hot = warm(Id::unique(("gruppo che accoglie", g)), matches!(drop, Some(Drop::Into(x)) if x == g));
-            paint.rect(r.expand(3.0 * hot), duck::PANEL, duck::alpha(p.accent, (0x12 as f32 + 0x34 as f32 * hot) as u8), Stroke::new(1.0 + hot, duck::alpha(p.accent, (90.0 + 70.0 * beat * (1.0 - hot) + 165.0 * hot) as u8)), StrokeKind::Outside);
+            // Solo il contorno: dentro c'è un gruppo intero, e si deve continuare a leggerlo.
+            let line = Stroke::new(1.0 + hot, duck::alpha(p.accent, (90.0 + 70.0 * beat * (1.0 - hot) + 165.0 * hot) as u8));
+            paint.rect_stroke(r.expand(3.0 * hot), duck::PANEL, line, StrokeKind::Outside);
             if hot > 0.0 {
                 let c = r.right_center() - vec2(20.0, 5.0 * (1.0 - hot) - 2.0 * beat);
                 paint.circle_filled(c, 11.0 * hot, p.accent);

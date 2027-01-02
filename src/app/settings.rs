@@ -1476,6 +1476,7 @@ impl App {
                     v.folded.insert(g);
                 }
             }),
+            Some(Want::Star(it)) => self.amend(|v| v.star(it)),
             None => {}
         }
     }

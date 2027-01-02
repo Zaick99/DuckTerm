@@ -182,6 +182,7 @@ impl App {
             if v.folded.remove(was) {
                 v.folded.insert(now.clone());
             }
+            v.restar(crate::vault::Fav::Group, was, &now);
         });
         if !matches!(&self.safe, Safe::Open(v) if v.data.teams.contains_key(&now)) {
             return;
@@ -218,6 +219,7 @@ impl App {
             v.groups.remove(g);
             v.teams.remove(g);
             v.folded.remove(g);
+            v.restar(crate::vault::Fav::Group, g, "");
         });
         if self.profiles().iter().any(|p| p.group == g) {
             return;

@@ -68,6 +68,21 @@ const KDF: (u32, u32, u32) = if cfg!(handheld) { (64 * 1024, 3, 1) } else { (256
 #[cfg(test)]
 const KDF: (u32, u32, u32) = (64, 1, 1);
 
+/// Di che tipo è un preferito della pagina iniziale.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Fav {
+    Saved,
+    Group,
+    /// Una shell o un agente di questo computer, col suo comando.
+    Local,
+    /// Di una versione più nuova: non si vede, ma la cassaforte si legge lo stesso.
+    #[serde(other)]
+    Unknown,
+}
+
+/// Un preferito: di che tipo è, e il suo nome o il suo comando.
+pub type Star = (Fav, String);
+
 #[derive(Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Contents {
@@ -84,11 +99,32 @@ pub struct Contents {
     pub folders: std::collections::BTreeMap<String, String>,
     /// Le cartelle preferite di ogni macchina.
     pub places: std::collections::BTreeMap<String, Vec<String>>,
+    /// Ciò che sta in cima alla pagina iniziale, nell'ordine in cui ci si è messo.
+    pub favorites: Vec<Star>,
     /// Le variabili che riceve solo chi gira come agente: di solito la chiave della sua API.
     pub keys: std::collections::BTreeMap<String, String>,
     /// Le protezioni dagli agenti spente da qui. Le preferenze stanno in un file che anche un agente può
     /// riscrivere: senza la conferma in questa lista non valgono.
     pub eased: std::collections::BTreeSet<String>,
+}
+
+impl Contents {
+    /// Mette fra i preferiti, o toglie.
+    pub fn star(&mut self, it: Star) {
+        match self.favorites.iter().position(|f| *f == it) {
+            Some(i) => drop(self.favorites.remove(i)),
+            None => self.favorites.push(it),
+        }
+    }
+
+    /// Un preferito segue ciò che cambia nome. `now` vuoto: non c'è più.
+    pub fn restar(&mut self, what: Fav, was: &str, now: &str) {
+        let it = |f: &Star| f.0 == what && f.1 == was;
+        if now.is_empty() {
+            self.favorites.retain(|f| !it(f));
+        }
+        self.favorites.iter_mut().filter(|f| it(f)).for_each(|f| f.1 = now.into());
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -264,6 +300,12 @@ fn merge(base: &Contents, mine: &Contents, other: Contents) -> Contents {
     blend(&base.folders, &mine.folders, &mut out.folders);
     blend(&base.places, &mine.places, &mut out.places);
     blend(&base.keys, &mine.keys, &mut out.keys);
+    out.favorites.retain(|f| !base.favorites.contains(f) || mine.favorites.contains(f));
+    for f in &mine.favorites {
+        if !base.favorites.contains(f) && !out.favorites.contains(f) {
+            out.favorites.push(f.clone());
+        }
+    }
     out.folded.clone_from(&mine.folded);
     if mine.eased != base.eased {
         out.eased.clone_from(&mine.eased);
@@ -750,6 +792,31 @@ mod tests {
         assert!(both.eased.contains("safe_mode"));
         // Riaccesa nell'altra finestra: chi non l'ha toccata non la rispegne.
         assert!(merge(&mine, &mine, other).eased.is_empty());
+    }
+
+    #[test]
+    fn favorites_follow_names_and_both_windows() {
+        let of = |what, name: &str| (what, name.to_string());
+        let mut base = Contents::default();
+        for s in [of(Fav::Saved, "web"), of(Fav::Group, "web"), of(Fav::Local, ""), of(Fav::Saved, "db")] {
+            base.star(s);
+        }
+        let mut now = base.clone();
+        now.restar(Fav::Saved, "web", "web-1");
+        assert_eq!(now.favorites, [of(Fav::Saved, "web-1"), of(Fav::Group, "web"), of(Fav::Local, ""), of(Fav::Saved, "db")], "al suo posto, e il gruppo omonimo resta");
+        now.restar(Fav::Group, "web", "");
+        now.star(of(Fav::Saved, "db"));
+        assert_eq!(now.favorites, [of(Fav::Saved, "web-1"), of(Fav::Local, "")]);
+        // Due finestre: ciò che si toglie e si aggiunge in una non annulla l'altra.
+        let (mut mine, mut other) = (base.clone(), base.clone());
+        mine.star(of(Fav::Saved, "web"));
+        mine.star(of(Fav::Saved, "nas"));
+        other.star(of(Fav::Saved, "db"));
+        other.star(of(Fav::Saved, "proxy"));
+        assert_eq!(merge(&base, &mine, other).favorites, [of(Fav::Group, "web"), of(Fav::Local, ""), of(Fav::Saved, "proxy"), of(Fav::Saved, "nas")]);
+        // Un tipo che questa versione non conosce non rende illeggibile la cassaforte.
+        let new: Contents = serde_json::from_str(r#"{"favorites":[["Saved","web"],["Scena","x"]]}"#).unwrap();
+        assert_eq!(new.favorites, [of(Fav::Saved, "web"), of(Fav::Unknown, "x")]);
     }
 
     #[test]

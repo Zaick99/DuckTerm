@@ -806,6 +806,11 @@ pub fn item(ui: &mut Ui, icon: char, label: &str, keys: &str) -> Response {
     row(ui, icon, label, keys, false)
 }
 
+/// La voce che mette fra i preferiti, o toglie.
+pub fn star_item(ui: &mut Ui, on: bool) -> Response {
+    item(ui, '\u{ea6a}', if on { crate::lang::tr("Togli dai preferiti") } else { crate::lang::tr("Aggiungi ai preferiti") }, "")
+}
+
 /// Come `item`, per ciò che toglie o chiude: sotto il mouse è rossa.
 pub fn item_danger(ui: &mut Ui, icon: char, label: &str, keys: &str) -> Response {
     row(ui, icon, label, keys, true)

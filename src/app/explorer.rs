@@ -1157,7 +1157,8 @@ impl Folder {
         let mut to = None;
         egui::Popup::menu(star).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             duck::menu(ui, |ui| {
-                if item(ui, '\u{ea6a}', if loved { tr("Togli dai preferiti") } else { tr("Aggiungi ai preferiti") }, "") {
+                if duck::star_item(ui, loved).clicked() {
+                    ui.close();
                     d.out.push(Ask::Star(self.on, path.into()));
                 }
                 let mut row = |ui: &mut Ui, path: &str| {

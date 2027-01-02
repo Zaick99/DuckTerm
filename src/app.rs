@@ -40,6 +40,13 @@ pub enum Safe {
     Open(Box<Vault>),
 }
 
+impl Safe {
+    /// Se `it` è fra i preferiti. Niente a cassaforte chiusa: lì stanno, e non se ne possono mettere.
+    pub fn starred(&self, it: &vault::Star) -> Option<bool> {
+        if let Safe::Open(v) = self { Some(v.data.favorites.contains(it)) } else { None }
+    }
+}
+
 fn privacy_notice() -> &'static str {
     tr("DuckTerm può salvare il testo delle console in chiaro senza cassaforte. Attiva Sessione privata prima di aprire schede o gruppi per escludere testo, cronologia e registrazione. La shell può conservare la propria cronologia.")
 }
@@ -317,6 +324,8 @@ pub enum Want {
     Fold(String),
     /// Presa dall'elenco per trascinarla altrove.
     Drag(String),
+    /// Mettere fra i preferiti, o togliere.
+    Star(vault::Star),
 }
 
 pub(crate) fn icon() -> egui::IconData {
@@ -379,6 +388,8 @@ enum Deed {
     Record(u64),
     /// Mette nel modulo una connessione aperta e mai salvata.
     Keep(Profile),
+    /// Mette fra i preferiti, o toglie.
+    Star(vault::Star),
 }
 
 #[derive(Clone, Copy)]
@@ -1399,6 +1410,9 @@ impl App {
                 let was = was.filter(|w| *w != p.name && before.profiles.iter().any(|q| q.name == *w));
                 let name = p.name.clone();
                 crate::model::put(&mut v.data.profiles, p, was.as_deref());
+                if let Some(was) = &was {
+                    v.data.restar(vault::Fav::Saved, was, &name);
+                }
                 if let Err(e) = v.save() {
                     v.data = before;
                     self.info(tr("Connessione non salvata"), e.to_string());
@@ -1517,6 +1531,7 @@ impl App {
         if let Safe::Open(v) = &mut self.safe {
             let before = v.data.clone();
             v.data.profiles.retain(|p| p.name != name);
+            v.data.restar(vault::Fav::Saved, name, "");
             if let Err(e) = v.save() {
                 v.data = before;
                 self.info(tr("Connessione non eliminata"), e.to_string());
@@ -1617,6 +1632,7 @@ impl App {
             }
             Deed::Lead(tab) => Self::lead(&mut self.tabs, tab),
             Deed::Keep(q) => self.keep_connection(q),
+            Deed::Star(it) => self.amend(|v| v.star(it)),
             Deed::Record(tab) => {
                 let Some(Page::Term(t)) = self.tabs.iter().find(|t| t.id == tab).map(|t| &t.page) else { return };
                 if t.private { return; }
@@ -1681,6 +1697,13 @@ impl App {
         }
         if duck::item(ui, '\u{ea85}', tr("Shell comune"), "").clicked() {
             out = Some(Deed::Common(g.into()));
+        }
+        let it = (vault::Fav::Group, g.to_string());
+        // Un gruppo fatto solo di schede aperte domani non c'è più.
+        if let Some(on) = self.safe.starred(&it).filter(|_| self.profiles().iter().any(|q| q.group == g))
+            && duck::star_item(ui, on).clicked()
+        {
+            out = Some(Deed::Star(it));
         }
         let others: Vec<Profile> = self.profiles().into_iter().filter(|p| p.group != g && !p.off && !self.holds(g, p)).collect();
         if !others.is_empty() {

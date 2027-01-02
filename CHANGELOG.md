@@ -2,6 +2,25 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.26] - 2027-01-02
+
+### Added
+
+- **Favourites at the top of the start page.** Press the star on a connection, a group, a shell or an agent to keep it there, above the recent ones. It is also in the right-click menu, in a long press on the phone and in Settings › Connections. Favourites follow a connection or a group that changes name, and are not part of the files shared with a team.
+
+### Changed
+
+- **The start page is in order**: favourites, recent, this computer, AI agents, then the saved connections one group at a time, with those without a group at the end. **Open all** next to the name of a group opens it whole.
+- A connection can be dropped anywhere on a group of the start page, not only on its name.
+- What is already a favourite is not repeated among the recent ones.
+
+### Fixed
+
+- **On the phone the start page scrolls wherever you put your finger.** A finger that started on a tile used to hold the page still.
+- While you drag something over the start page, a group you can drop it on is outlined instead of covered, so you can still read what is in it.
+
+[Download DuckTerm 0.3.26](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.26).
+
 ## [0.3.25] - 2027-01-02
 
 ### Changed

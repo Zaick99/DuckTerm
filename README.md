@@ -7,10 +7,10 @@
 **A free, open source SSH, Telnet, SFTP and serial terminal written in Rust.**<br>
 As simple as PuTTY, with tabs, split panes, one command on many servers and a post-quantum vault.
 
-<a href="https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.25"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.3.25"></a>
+<a href="https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.26"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.3.26"></a>
 <a href="LICENSE"><img src="assets/readme/badge-license.svg" height="28" alt="MIT license"></a>
 
-**[DuckTerm 0.3.25](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.25)** · [Android migration guide](docs/android-migration.md)
+**[DuckTerm 0.3.26](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.26)** · [Android migration guide](docs/android-migration.md)
 
 <a href="#download"><img src="assets/readme/badge-download.svg" height="28" alt="Download"></a>
 <a href="docs/guide.md"><img src="assets/readme/badge-guide.svg" height="28" alt="Guide"></a>

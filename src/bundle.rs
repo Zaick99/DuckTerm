@@ -429,6 +429,11 @@ impl Open {
         join(&mut mine.filters, self.contents.filters, over);
         join(&mut mine.places, self.contents.places, over);
         mine.folded.extend(self.contents.folded);
+        for f in self.contents.favorites {
+            if !mine.favorites.contains(&f) {
+                mine.favorites.push(f);
+            }
+        }
         join(&mut mine.groups, self.contents.groups, over);
         // Importing connections must not grant an agent access on this machine.
         for (name, team) in &mut teams {
@@ -468,6 +473,7 @@ mod tests {
         assert!(mine.folded.contains("blue"));
         assert_eq!(mine.places["db"], ["/data"]);
         mine.filters.insert("prod".into(), "db".into());
+        mine.star((vault::Fav::Saved, "db".into()));
         let raw = write(&mine, &Settings::default(), "pw").unwrap();
         let mut again = Contents::default();
         read(&raw, "pw").unwrap().into(&mut again, false);

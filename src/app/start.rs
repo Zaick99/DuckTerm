@@ -6,6 +6,7 @@ use eframe::egui::{self, Align, FontId, Id, Key, Layout, Margin, Rect, RichText,
 use super::panes::{self, Thing};
 use super::teams::count;
 use super::{App, Deed, Safe};
+use crate::agents;
 use crate::duck::{self, Palette};
 use crate::glyphs;
 use crate::lang::tr;
@@ -13,15 +14,55 @@ use crate::model::{Kind, Profile};
 use crate::motion;
 use crate::session::local;
 use crate::tf;
+use crate::vault::{Fav, Star};
 
 /// Una cosa da aprire con un clic: l'icona, o un segno se non ne ha, il nome e cos'è.
-struct Tile<'a> {
-    icon: &'a str,
+struct Tile {
+    icon: String,
     sign: char,
-    name: &'a str,
-    note: &'a str,
+    name: String,
+    note: String,
+    opens: Opens,
     /// Quella che apre Invio.
     first: bool,
+}
+
+/// Cosa c'è dietro a una tessera.
+enum Opens {
+    Saved(Box<Profile>),
+    Group(String),
+    /// Una shell, un agente o un indirizzo: non è fra le connessioni salvate.
+    New(Box<Profile>),
+}
+
+/// Un pezzo della pagina: il titolo e le sue tessere.
+struct Section {
+    head: Head,
+    tiles: Vec<Tile>,
+}
+
+enum Head {
+    Text(&'static str),
+    /// Un indirizzo ancora da salvare.
+    Address,
+    Group {
+        tile: Tile,
+        /// Le sue connessioni ci sono tutte: cercando può essercene solo una parte.
+        whole: bool,
+        /// Si cercava proprio lui.
+        named: bool,
+    },
+}
+
+/// Cosa si è chiesto alla pagina in questo fotogramma.
+#[derive(Default)]
+struct Pick {
+    deed: Option<Deed>,
+    drag: Option<Thing>,
+    edit: Option<Profile>,
+    delete: Option<String>,
+    /// Dove si lascia ciò che entra in un gruppo.
+    zones: Vec<crate::form::GroupZone>,
 }
 
 /// Cosa apre Invio con ciò che si è scritto.
@@ -43,6 +84,8 @@ fn columns(room: f32) -> (usize, f32) {
 const GAP: f32 = 8.0;
 const SIDE: f32 = 24.0;
 const SECTION: f32 = 32.0;
+/// Il titolo di un gruppo è alto quanto il suo tasto: così nemmeno lui tocca le tessere.
+const TITLE: f32 = if duck::PHONE { 32.0 } else { 24.0 };
 const ROW: f32 = 48.0;
 /// Dove comincia il testo di una tessera, dopo l'icona.
 const TEXT: f32 = 54.0;
@@ -57,42 +100,124 @@ fn side(room: f32) -> f32 {
 /// Con meno connessioni di così si vedono tutte: le recenti sarebbero un doppione.
 const MANY: usize = 7;
 
-impl Tile<'_> {
-    fn show(&self, ui: &mut Ui, p: &Palette, wide: f32) -> egui::Response {
-        let mut notes = self.note.lines();
-        let (first, second) = (notes.next().unwrap_or_default(), notes.next());
-        let (r, resp) = ui.allocate_exact_size(vec2(wide, if second.is_some() { 80.0 } else { 64.0 }), Sense::click_and_drag());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, self.name));
-        // Chi cerca ha chiesto la prima, e questa è la prima che si disegna.
-        let wanted = ui.data_mut(|d| d.remove_temp::<u64>(first_tile()));
-        if wanted == Some(ui.ctx().cumulative_pass_nr()) {
-            resp.request_focus();
+impl Tile {
+    /// In mezzo alle altre del suo gruppo, il nome del gruppo è già nel titolo.
+    fn saved(q: &Profile, group: bool) -> Self {
+        Self { icon: q.icon.clone(), sign: '\u{f0c1}', name: q.inventory_label(), note: place(q, group), opens: Opens::Saved(Box::new(q.clone())), first: false }
+    }
+
+    fn shell(sign: char, name: &str, note: &str, command: &str) -> Self {
+        let q = Profile { command: command.into(), ..Profile::of(Kind::Local) };
+        Self { icon: String::new(), sign, name: name.into(), note: note.into(), opens: Opens::New(Box::new(q)), first: false }
+    }
+
+    fn agent(&(program, name, icon): &(&str, &str, &str)) -> Self {
+        let q = Profile { name: name.into(), icon: icon.into(), command: format!("{}{program}", agents::SCHEME), ..Profile::of(Kind::Local) };
+        Self { icon: icon.into(), sign: '\u{f120}', name: name.into(), note: tr("Usa le schede del suo gruppo").into(), opens: Opens::New(Box::new(q)), first: false }
+    }
+
+    /// Come sta fra i preferiti. Un indirizzo scritto a mano non ci va: prima si salva.
+    fn star(&self) -> Option<Star> {
+        match &self.opens {
+            Opens::Saved(q) => Some((Fav::Saved, q.name.clone())),
+            Opens::Group(g) => Some((Fav::Group, g.clone())),
+            Opens::New(q) => (q.kind == Kind::Local).then(|| (Fav::Local, q.command.clone())),
         }
-        let hot = resp.hovered() || resp.has_focus();
-        let line = Stroke::new(1.0_f32, if hot || self.first { p.accent } else { p.separator });
+    }
+
+    fn deed(&self) -> Deed {
+        match &self.opens {
+            Opens::Saved(q) | Opens::New(q) => Deed::Open((**q).clone()),
+            Opens::Group(g) => Deed::Gather(g.clone()),
+        }
+    }
+
+    fn thing(&self) -> Thing {
+        match &self.opens {
+            Opens::Saved(q) => Thing::Saved(q.name.clone()),
+            Opens::Group(g) => Thing::Team(g.clone()),
+            Opens::New(q) => Thing::New(q.clone()),
+        }
+    }
+
+    /// Alta quanto serve a ciò che c'è scritto.
+    fn tall(&self) -> f32 {
+        if self.note.lines().count() > 1 { 80.0 } else { 64.0 }
+    }
+
+    /// Torna anche se si è premuta la stella. `star`: se è fra i preferiti; niente se non ci può stare.
+    fn show(&self, ui: &mut Ui, p: &Palette, size: Vec2, star: Option<bool>) -> (egui::Response, bool) {
+        // Col dito trascinare la pagina la scorre.
+        let (r, resp) = ui.allocate_exact_size(size, if duck::PHONE { Sense::click() } else { Sense::click_and_drag() });
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.name));
+        claim(ui, &resp);
         if resp.gained_focus() {
             resp.scroll_to_me(None);
         }
+        let over = pointed(ui, &resp);
+        let hot = over || resp.hovered() || resp.has_focus();
+        let line = Stroke::new(1.0_f32, if hot || self.first { p.accent } else { p.separator });
         ui.painter().rect(r, duck::PANEL, if hot { p.bg_hover } else { p.bg_field_alt.gamma_multiply(duck::cover()) }, line, StrokeKind::Inside);
         let at = Rect::from_center_size(r.left_center() + vec2(28.0, 0.0), Vec2::splat(32.0));
-        if !glyphs::paint(ui, self.icon, at) {
+        if !glyphs::paint(ui, &self.icon, at) {
             ui.painter().text(at.center(), egui::Align2::CENTER_CENTER, self.sign, FontId::proportional(18.0), p.accent);
         }
         if self.first {
-            // Il tasto Invio, disegnato: quale si apre si vede prima di premerlo.
-            let c = r.right_center() - vec2(16.0, 0.0);
-            let s = Stroke::new(1.4_f32, p.accent);
-            ui.painter().line(vec![c + vec2(5.0, -5.0), c + vec2(5.0, 2.0), c + vec2(-5.0, 2.0)], s);
-            ui.painter().line(vec![c + vec2(-1.5, -1.5), c + vec2(-5.0, 2.0), c + vec2(-1.5, 5.5)], s);
+            enter_key(ui, p, r.right_center() - vec2(16.0, 0.0));
         }
-        let width = wide - TEXT - if self.first { SECTION } else { 12.0 };
+        let star = star.filter(|_| over).map(|on| star_mark(ui, p, r.right_top() + vec2(-19.0, 20.0), resp.id, on));
+        let width = size.x - TEXT - if self.first { SECTION } else { 12.0 };
         let name_color = if self.first { p.accent_text } else { p.label };
-        let lines = [(self.name, duck::BODY, name_color, 22.0), (first, duck::NOTE, p.label_2, 42.0), (second.unwrap_or_default(), duck::NOTE, p.label_2, 59.0)];
-        for (text, size, color, y) in lines {
+        let mut notes = self.note.lines();
+        let (first, second) = (notes.next().unwrap_or_default(), notes.next().unwrap_or_default());
+        let name_width = if star.is_some() { width.min(size.x - TEXT - 34.0) } else { width };
+        let lines = [(self.name.as_str(), duck::BODY, name_color, 22.0, name_width), (first, duck::NOTE, p.label_2, 42.0, width), (second, duck::NOTE, p.label_2, 59.0, width)];
+        // Accanto a una più alta il testo resta nel mezzo.
+        let down = (size.y - self.tall()) / 2.0;
+        let mut cut = false;
+        for (text, size, color, y, width) in lines {
             let line = duck::line(ui, text, size, color, width);
-            ui.painter().galley(r.min + vec2(TEXT, y - line.size().y / 2.0), line, color);
+            cut |= line.elided;
+            ui.painter().galley(r.min + vec2(TEXT, down + y - line.size().y / 2.0), line, color);
         }
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{}\n{}", self.name, self.note))
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        match star {
+            Some(s) if s.hovered() => (resp, s.clicked()),
+            // Per intero, solo ciò che qui non ci sta.
+            _ if cut => (resp.on_hover_text(format!("{}\n{}", self.name, self.note)), false),
+            _ => (resp, false),
+        }
+    }
+}
+
+/// Il tasto Invio, disegnato: quale si apre si vede prima di premerlo.
+fn enter_key(ui: &Ui, p: &Palette, c: egui::Pos2) {
+    let s = Stroke::new(1.4_f32, p.accent);
+    ui.painter().line(vec![c + vec2(5.0, -5.0), c + vec2(5.0, 2.0), c + vec2(-5.0, 2.0)], s);
+    ui.painter().line(vec![c + vec2(-1.5, -1.5), c + vec2(-5.0, 2.0), c + vec2(-1.5, 5.5)], s);
+}
+
+/// Il mouse è sopra, o sulla sua stella: nel momento del clic egui vede solo lei.
+fn pointed(ui: &Ui, r: &egui::Response) -> bool {
+    // Col dito non c'è un sopra: la stella sta nel menu.
+    !duck::PHONE && !r.dragged() && (r.hovered() || ui.ctx().read_response(r.id.with("stella")).is_some_and(|s| s.hovered()))
+}
+
+/// La stella, piena su ciò che è fra i preferiti. Non prende la tastiera: le frecce vanno da una tessera all'altra.
+fn star_mark(ui: &Ui, p: &Palette, at: egui::Pos2, of: Id, on: bool) -> egui::Response {
+    let r = ui.interact(Rect::from_center_size(at, Vec2::splat(24.0)), of.with("stella"), Sense::CLICK);
+    let say = if on { tr("Togli dai preferiti") } else { tr("Aggiungi ai preferiti") };
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, say));
+    let tone = if on || r.hovered() { p.accent } else { p.label_2 };
+    ui.painter().text(at, egui::Align2::CENTER_CENTER, if on { '\u{eb59}' } else { '\u{ea6a}' }, duck::glyph(15.0), tone);
+    r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(say)
+}
+
+/// Chi cerca ha chiesto la prima, e questa è la prima che si disegna.
+fn claim(ui: &Ui, r: &egui::Response) {
+    let wanted = ui.data_mut(|d| d.remove_temp::<u64>(first_tile()));
+    if wanted == Some(ui.ctx().cumulative_pass_nr()) {
+        r.request_focus();
     }
 }
 
@@ -101,27 +226,51 @@ fn first_tile() -> egui::Id {
     egui::Id::unique("prima tessera")
 }
 
-/// Un clic la apre; presa e portata altrove, si apre dove la si lascia.
-fn take(r: &egui::Response, drag: &mut Option<Thing>, thing: impl FnOnce() -> Thing) -> bool {
-    if r.drag_started() && !duck::PHONE {
-        *drag = Some(thing());
-        return false;
-    }
-    r.clicked()
-}
-
-/// Un titoletto, e sotto le tessere in fila, larghe tutte uguali.
-fn shelf(ui: &mut Ui, p: &Palette, title: &str, add: impl FnOnce(&mut Ui, f32)) {
+/// Un titoletto: il testo, nello spazio che stacca un pezzo della pagina da quello prima.
+fn title(ui: &mut Ui, p: &Palette, text: &str) {
     ui.add_space(SECTION);
     ui.allocate_ui_with_layout(vec2(ui.available_width(), 16.0), Layout::left_to_right(Align::Center), |ui| {
-        ui.add(egui::Label::new(RichText::new(title.to_uppercase()).size(duck::NOTE).color(p.label_3)).truncate());
+        ui.add(egui::Label::new(RichText::new(text.to_uppercase()).size(duck::NOTE).color(p.label_3)).truncate());
     });
     ui.add_space(GAP);
-    let wide = columns(ui.available_width()).1;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::splat(GAP);
-        add(ui, wide);
-    });
+}
+
+/// Il titolo di un gruppo: l'icona, quante connessioni ci sono sotto e il tasto che le apre tutte.
+/// Si prende e si porta altrove come una tessera. Torna anche se si è premuto il tasto, e la stella.
+fn group_title(ui: &mut Ui, p: &Palette, t: &Tile, n: usize, whole: bool, named: bool, on: Option<bool>) -> (egui::Response, bool, bool) {
+    ui.add_space(SECTION);
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), TITLE), if duck::PHONE { Sense::CLICK } else { Sense::CLICK | Sense::DRAG });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{}, {}", t.name, count(n))));
+    let at = Rect::from_center_size(r.left_center() + vec2(8.0, 0.0), Vec2::splat(16.0));
+    if !glyphs::paint(ui, &t.icon, at) {
+        ui.painter().text(at.center(), egui::Align2::CENTER_CENTER, t.sign, FontId::proportional(13.0), p.label_3);
+    }
+    let mut right = r.right();
+    let mut open = false;
+    if whole {
+        let mut side = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(Layout::right_to_left(Align::Center)));
+        let b = duck::small(&mut side, tr("Apri tutte"));
+        if named {
+            claim(ui, &b);
+        }
+        if b.gained_focus() {
+            b.scroll_to_me(None);
+        }
+        right = b.rect.left() - GAP;
+        if t.first {
+            ui.painter().rect_stroke(b.rect, duck::FIELD, Stroke::new(1.0_f32, p.accent), StrokeKind::Inside);
+            enter_key(ui, p, egui::pos2(right - 5.0, r.center().y));
+            right -= 16.0;
+        }
+        open = b.clicked();
+    }
+    let left = at.right() + GAP;
+    let text = duck::line(ui, &format!("{}  {n}", t.name), duck::NOTE, p.label_2, right - left - 28.0);
+    let end = left + text.size().x;
+    ui.painter().galley(egui::pos2(left, r.center().y - text.size().y / 2.0), text, p.label_2);
+    let star = on.filter(|_| pointed(ui, &resp)).is_some_and(|on| star_mark(ui, p, egui::pos2(end + 16.0, r.center().y), resp.id, on).clicked());
+    ui.add_space(GAP);
+    (resp, open, star)
 }
 
 /// Vero se è un indirizzo scritto per intero, e non un pezzo di nome da cercare.
@@ -129,10 +278,10 @@ fn whole(needle: &str) -> bool {
     needle.contains('@') || Profile::parse_target(needle).is_some_and(|t| t.port != 22 || t.host.parse::<std::net::IpAddr>().is_ok())
 }
 
-fn place(q: &Profile) -> String {
+fn place(q: &Profile, group: bool) -> String {
     let tags = q.tags.iter().map(|t| format!(" #{t}")).collect::<String>();
     let security = if matches!(q.kind, Kind::Raw | Kind::Telnet) { format!("{} · ", tr("Non cifrato")) } else { String::new() };
-    let group = if q.group.is_empty() { String::new() } else { format!(" · {}", q.group) };
+    let group = if q.group.is_empty() || !group { String::new() } else { format!(" · {}", q.group) };
     let address = match q.kind {
         Kind::Local => panes::cut(q.place(), 48),
         _ => q.endpoint(),
@@ -271,7 +420,7 @@ impl App {
             let beside = |at: egui::Pos2| side > 40.0 && page.shrink2(vec2(14.0, 0.0)).contains(at) && !page.shrink2(vec2(side - 6.0, 0.0)).contains(at);
             leave = ui.input(|i| i.key_pressed(Key::Escape) || i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(beside));
         }
-        let (mut deed, mut fresh, mut drag) = (None, false, None);
+        let (mut pick, mut fresh) = (Pick::default(), false);
         let mut batch = Vec::new();
         // La ricerca sta ferma in cima; scorre solo quello che c'è sotto.
         ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
@@ -284,11 +433,10 @@ impl App {
                     let new = tr("Nuova connessione…");
                     let primary = !matches!(&self.safe, Safe::Open(v) if !v.data.profiles.is_empty());
                     fresh = duck::start_button(ui, p, Some('\u{ea60}'), new, primary, BAR).clicked();
-                    self.ask_bar(ui, grab, i == self.active, &mut deed);
+                    self.ask_bar(ui, grab, i == self.active, &mut pick.deed);
                 });
             });
         }
-        self.zones.tiles.clear();
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             // Portando qualcosa verso un bordo si arriva anche ai gruppi che non si vedono.
             if self.drag.is_some()
@@ -326,46 +474,25 @@ impl App {
                     _ if several => Profile::parse_target(&self.quick),
                     _ => None,
                 };
-                let address = |ui: &mut Ui, deed: &mut Option<Deed>, drag: &mut Option<Thing>| {
-                    let Some(q) = &new else { return };
-                    shelf(ui, p, tr("Nuovo indirizzo"), |ui, wide| {
-                        // Larga il doppio: a chi ci si collega si deve leggere per intero.
-                        let wide = (2.0 * wide + GAP).min(ui.available_width());
-                        let note = tr("Connessione SSH");
-                        let r = Tile { icon: "", sign: '\u{f0c1}', name: &tf!("Connetti a {}", q.title()), note, first: goal.is_some() }.show(ui, p, wide);
-                        if take(&r, drag, || Thing::New(Box::new(q.clone()))) {
-                            *deed = Some(Deed::Open(q.clone()));
-                        }
-                    });
-                };
-                let results_top = ui.next_widget_position().y;
-                if !several {
-                    address(ui, &mut deed, &mut drag);
+                let page = self.sections(&goal, new, several, columns(ui.available_width()).0);
+                for s in &page {
+                    self.shelf(ui, p, s, &mut pick);
                 }
-                if !self.locked() && self.quick.trim().is_empty() {
-                    self.recent_tiles(ui, p, &mut deed, &mut drag);
-                }
-                if !self.locked() {
-                    self.saved_tiles(ui, p, &goal, &mut deed, &mut drag);
-                }
-                self.shells(ui, p, &goal, &mut deed, &mut drag);
-                if self.locked() {
-                    return;
-                }
-                if !duck::PHONE {
-                    self.agent_tiles(ui, p, &mut deed, &mut drag);
-                }
-                if several {
-                    address(ui, &mut deed, &mut drag);
-                }
-                if !self.quick.trim().is_empty() && ui.next_widget_position().y == results_top {
+                if page.is_empty() && !self.locked() && !self.quick.trim().is_empty() {
                     ui.add_space(SECTION);
                     duck::caption(ui, p, tr("Nessun risultato"));
                 }
                 ui.add_space(SIDE);
             });
         });
-        if let Some(thing) = drag {
+        self.zones.tiles = pick.zones;
+        if let Some(name) = pick.delete {
+            self.dialog = Some(super::Dialog::Delete(name));
+        }
+        if let Some(q) = pick.edit {
+            self.edit_connection(q);
+        }
+        if let Some(thing) = pick.drag {
             self.start_drag(thing, None, p, &ctx);
         }
         // Solo ora: una pagina che non si dipinge più lascerebbe un fotogramma vuoto, e niente da far svanire.
@@ -381,7 +508,9 @@ impl App {
             self.quick.clear();
             return;
         }
-        match deed {
+        match pick.deed {
+            // Chi mette una stella resta dov'è, con ciò che cercava.
+            Some(d @ Deed::Star(_)) => self.act(&ctx, d),
             // La pagina diventa la console: non resta indietro vuota.
             Some(Deed::Open(q)) => {
                 self.used(&q);
@@ -486,7 +615,7 @@ impl App {
             ui.push_id((&filter, identity), |ui| {
                 ui.collapsing(tr("Anteprima del gruppo temporaneo"), |ui| {
                     for q in &chosen {
-                        ui.label(format!("{} · {}", q.inventory_label(), place(q).replace('\n', " · ")));
+                        ui.label(format!("{} · {}", q.inventory_label(), place(q, true).replace('\n', " · ")));
                     }
                     ui.label(tr("L’apertura avvia anche gli script dei profili selezionati."));
                     if duck::start_button(ui, p, None, tr("Apri gruppo temporaneo"), false, ROW).clicked() {
@@ -524,146 +653,198 @@ impl App {
         all.iter().find(|s| s.1 == self.set.shell).or(all.first())
     }
 
-    /// Ciò che si è aperto per ultimo, connessioni e gruppi: una fila sola, e solo se serve.
-    fn recent_tiles(&mut self, ui: &mut Ui, p: &Palette, deed: &mut Option<Deed>, drag: &mut Option<Thing>) {
-        let all: Vec<Profile> = self.profiles().into_iter().filter(|q| !q.off).collect();
-        let list: Vec<(Option<String>, Profile)> = self
-            .hist
-            .recent()
-            .into_iter()
-            .filter_map(|(place, opened)| {
-                if let Some(g) = place.strip_prefix("❯ ") {
-                    return all.iter().any(|q| q.group == g).then(|| (Some(g.to_string()), Profile::default()));
-                }
-                let q = all.iter().find(|q| q.name == place).cloned();
-                // Un indirizzo scritto a mano non è salvato: si ritrova da com'era scritto.
-                q.or_else(|| Profile::parse_target(place).filter(|_| opened && place.contains('@'))).map(|q| (None, q))
-            })
-            .take(columns(ui.available_width()).0.max(2))
-            .collect();
-        if list.is_empty() || (all.len() < MANY && list.iter().all(|x| x.0.is_some() || !x.1.name.is_empty())) {
-            return;
-        }
-        shelf(ui, p, tr("Recenti"), |ui, wide| {
-            for (group, q) in list {
-                if let Some(g) = group {
-                    let n = all.iter().filter(|q| q.group == g).count();
-                    let r = Tile { icon: &self.group_icon(&g), sign: '\u{f009}', name: &g, note: &count(n), first: false }.show(ui, p, wide);
-                    if take(&r, drag, || Thing::Team(g.clone())) {
-                        *deed = Some(Deed::Gather(g));
-                    }
-                } else {
-                    let r = Tile { icon: &q.icon, sign: '\u{f0c1}', name: &if q.name.is_empty() { q.title() } else { q.inventory_label() }, note: &place(&q), first: false }.show(ui, p, wide);
-                    if take(&r, drag, || if q.name.is_empty() { Thing::New(Box::new(q.clone())) } else { Thing::Saved(q.name.clone()) }) {
-                        *deed = Some(Deed::Open(q));
-                    }
-                }
-            }
-        });
-    }
-
-    /// La shell scelta nelle impostazioni, poi le altre trovate.
-    fn shells(&self, ui: &mut Ui, p: &Palette, goal: &Option<Goal>, deed: &mut Option<Deed>, drag: &mut Option<Thing>) {
-        if cfg!(target_os = "ios") {
-            return;
-        }
-        let all = local::shells();
-        let first = self.first_shell();
-        let is = |c: &str| matches!(goal, Some(Goal::Shell(x)) if x == c);
-        // Cercando, restano solo quelle che c'entrano.
+    /// Cosa c'è nella pagina, dall'alto: i preferiti, le ultime aperte, questo computer, i suoi agenti e poi
+    /// le connessioni, un gruppo alla volta. Cercando resta ciò che somiglia. `row`: quante in una fila.
+    fn sections(&self, goal: &Option<Goal>, new: Option<Profile>, several: bool, row: usize) -> Vec<Section> {
+        let text = |title, tiles| Section { head: Head::Text(title), tiles };
         let needle = if self.locked() { String::new() } else { self.quick.trim().to_lowercase() };
-        let hit = |name: &str| name.to_lowercase().contains(&needle);
-        let local = hit(tr("Console locale")) || first.is_some_and(|s| known(s, &needle));
-        if !local && !all.iter().any(|s| known(s, &needle)) {
-            return;
-        }
-        shelf(ui, p, if duck::PHONE { tr("Su questo telefono") } else { tr("Su questo computer") }, |ui, wide| {
-            let name = first.map_or("", |s| s.0.as_str());
-            let mut tile = |sign, name, note, command: &str| {
-                let r = Tile { icon: "", sign, name, note, first: is(command) }.show(ui, p, wide);
-                let q = || Profile { command: command.into(), ..Profile::of(Kind::Local) };
-                if take(&r, drag, || Thing::New(Box::new(q()))) {
-                    *deed = Some(Deed::Open(q()));
-                }
-            };
-            if local {
-                tile('\u{f120}', tr("Console locale"), name, "");
-            }
-            for (name, command) in all.iter().filter(|s| Some(*s) != first && known(s, &needle)) {
-                tile('\u{f489}', name, tr("Shell locale"), command);
-            }
-        });
-    }
-
-    /// Gli agenti installati qui: si aprono già in grado di usare le altre schede del loro gruppo.
-    fn agent_tiles(&self, ui: &mut Ui, p: &Palette, deed: &mut Option<Deed>, drag: &mut Option<Thing>) {
-        let needle = self.quick.trim().to_lowercase();
-        let all: Vec<_> = if cfg!(handheld) { vec![] } else { crate::agents::found().iter().filter(|a| a.1.to_lowercase().contains(&needle)).collect() };
-        if all.is_empty() {
-            return;
-        }
-        shelf(ui, p, tr("Agenti AI"), |ui, wide| {
-            for (program, name, icon) in all {
-                let r = Tile { icon, sign: '\u{f120}', name, note: tr("Usa le schede del suo gruppo"), first: false }.show(ui, p, wide);
-                let r = r.on_hover_text(tr("Trascinalo in un gruppo: potrà usare quelle connessioni, finché resta lì."));
-                let q = || Profile { name: name.to_string(), icon: icon.to_string(), command: format!("{}{program}", crate::agents::SCHEME), ..Profile::of(Kind::Local) };
-                if take(&r, drag, || Thing::New(Box::new(q()))) {
-                    *deed = Some(Deed::Open(q()));
-                }
-            }
-        });
-    }
-
-    fn saved_tiles(&mut self, ui: &mut Ui, p: &Palette, goal: &Option<Goal>, deed: &mut Option<Deed>, drag: &mut Option<Thing>) {
-        let mut all: Vec<Profile> = self.profiles().into_iter().filter(|q| !q.off).collect();
-        let needle = self.quick.trim().to_lowercase();
-        let mut groups = std::collections::BTreeMap::<String, usize>::new();
-        for q in all.iter().filter(|q| !q.group.is_empty()) {
-            *groups.entry(q.group.clone()).or_default() += 1;
-        }
-        groups.retain(|g, _| !inventory_query(&needle) && g.to_lowercase().contains(&needle));
-        all.retain(|q| near(q, &needle));
-        if !groups.is_empty() {
-            shelf(ui, p, tr("Gruppi"), |ui, wide| {
-                for (g, n) in &groups {
-                    let first = matches!(goal, Some(Goal::Group(x)) if x == g);
-                    let r = Tile { icon: &self.group_icon(g), sign: '\u{f009}', name: g, note: &count(*n), first }.show(ui, p, wide);
-                    self.zones.tiles.push((g.clone(), r.rect.intersect(ui.clip_rect())));
-                    if take(&r, drag, || Thing::Team(g.clone())) {
-                        *deed = Some(Deed::Gather(g.clone()));
-                    }
-                    duck::context(&r, |ui| *deed = self.group_menu(ui, g).or(deed.take()));
-                }
+        let here = text(if duck::PHONE { tr("Su questo telefono") } else { tr("Su questo computer") }, self.shell_tiles(&needle, goal));
+        let mut out = vec![];
+        if self.locked() {
+            out.push(here);
+        } else {
+            let all: Vec<Profile> = self.profiles().into_iter().filter(|q| !q.off).collect();
+            let address = new.map(|q| {
+                let name = tf!("Connetti a {}", q.title());
+                let tile = Tile { icon: String::new(), sign: '\u{f0c1}', name, note: tr("Connessione SSH").into(), opens: Opens::New(Box::new(q)), first: goal.is_some() };
+                Section { head: Head::Address, tiles: vec![tile] }
             });
+            let (before, after) = if several { (None, address) } else { (address, None) };
+            out.extend(before);
+            if needle.is_empty() {
+                out.push(text(tr("Preferiti"), self.favorite_tiles(&all)));
+                out.push(text(tr("Recenti"), self.recent_tiles(&all, row)));
+            }
+            out.push(here);
+            out.push(text(tr("Agenti AI"), agents_here().iter().filter(|a| a.1.to_lowercase().contains(&needle)).map(Tile::agent).collect()));
+            out.extend(self.saved_sections(&all, &needle, goal));
+            out.extend(after);
         }
-        if all.is_empty() {
-            return;
+        out.retain(|s| !s.tiles.is_empty());
+        out
+    }
+
+    /// I preferiti di questo computer che ci sono ancora, e accesi.
+    fn favorite_tiles(&self, all: &[Profile]) -> Vec<Tile> {
+        let Safe::Open(v) = &self.safe else { return vec![] };
+        let find = |(what, name): &Star| match what {
+            Fav::Saved => all.iter().find(|q| q.name == *name).map(|q| Tile::saved(q, true)),
+            Fav::Group => self.group_tile(name, all),
+            Fav::Local if name.is_empty() => self.console_tile(),
+            Fav::Local => {
+                let agent = || agents_here().iter().find(|a| name.strip_prefix(agents::SCHEME) == Some(a.0)).map(Tile::agent);
+                local::shells().iter().find(|s| s.1 == *name).map(shell_tile).or_else(agent)
+            }
+            Fav::Unknown => None,
+        };
+        v.data.favorites.iter().filter_map(find).collect()
+    }
+
+    /// Ciò che si è aperto per ultimo, connessioni e gruppi: una fila sola, e solo se serve. I preferiti
+    /// sono già lì sopra.
+    fn recent_tiles(&self, all: &[Profile], row: usize) -> Vec<Tile> {
+        let find = |(place, opened): (&str, bool)| {
+            if let Some(g) = place.strip_prefix("❯ ") {
+                return self.group_tile(g, all);
+            }
+            // Un indirizzo scritto a mano non è salvato: si ritrova da com'era scritto.
+            let typed = || Profile::parse_target(place).filter(|_| opened && place.contains('@'));
+            let written = |q: Profile| Tile { name: q.title(), opens: Opens::New(Box::new(q.clone())), ..Tile::saved(&q, true) };
+            all.iter().find(|q| q.name == place).map(|q| Tile::saved(q, true)).or_else(|| typed().map(written))
+        };
+        let starred = |t: &Tile| t.star().is_some_and(|s| self.safe.starred(&s) == Some(true));
+        let list: Vec<Tile> = self.hist.recent().into_iter().filter_map(find).filter(|t| !starred(t)).take(row.max(2)).collect();
+        if all.len() < MANY && !list.iter().any(|t| matches!(t.opens, Opens::New(_))) { vec![] } else { list }
+    }
+
+    /// Un gruppo intero, se ha connessioni accese.
+    fn group_tile(&self, g: &str, all: &[Profile]) -> Option<Tile> {
+        let n = all.iter().filter(|q| q.group == g).count();
+        (n > 0).then(|| Tile { icon: self.group_icon(g), sign: '\u{f009}', name: g.into(), note: count(n), opens: Opens::Group(g.into()), first: false })
+    }
+
+    /// Quella che si apre senza sceglierne una.
+    fn console_tile(&self) -> Option<Tile> {
+        (!cfg!(target_os = "ios")).then(|| Tile::shell('\u{f120}', tr("Console locale"), self.first_shell().map_or("", |s| s.0.as_str()), ""))
+    }
+
+    /// La shell scelta nelle impostazioni, poi le altre trovate. Cercando, solo quelle che c'entrano.
+    fn shell_tiles(&self, needle: &str, goal: &Option<Goal>) -> Vec<Tile> {
+        let first = self.first_shell();
+        let wanted = tr("Console locale").to_lowercase().contains(needle) || first.is_some_and(|s| known(s, needle));
+        let others = local::shells().iter().filter(|s| Some(*s) != first && known(s, needle)).map(shell_tile);
+        let is = |t: &Tile| matches!((goal, &t.opens), (Some(Goal::Shell(x)), Opens::New(q)) if *x == q.command);
+        self.console_tile().filter(|_| wanted).into_iter().chain(others).map(|t| Tile { first: is(&t), ..t }).collect()
+    }
+
+    /// Le connessioni salvate, un gruppo alla volta; in fondo quelle che non ne hanno uno.
+    fn saved_sections(&self, all: &[Profile], needle: &str, goal: &Option<Goal>) -> Vec<Section> {
+        let mut list: Vec<&Profile> = all.iter().filter(|q| near(q, needle)).collect();
+        list.sort_by_key(|q| (q.group.is_empty(), q.group.to_lowercase(), &q.group));
+        let grouped = all.iter().any(|q| !q.group.is_empty());
+        let section = |part: &[&Profile]| {
+            let g = part[0].group.as_str();
+            let tiles = part.iter().map(|q| Tile { first: matches!(goal, Some(Goal::Saved(x)) if *x == q.name), ..Tile::saved(q, false) }).collect();
+            let head = match self.group_tile(g, all).filter(|_| !g.is_empty()) {
+                Some(t) => Head::Group {
+                    tile: Tile { first: matches!(goal, Some(Goal::Group(x)) if x == g), ..t },
+                    whole: all.iter().filter(|q| q.group == g).count() == part.len(),
+                    named: !needle.is_empty() && g.to_lowercase().contains(needle),
+                },
+                None => Head::Text(if grouped { tr("Senza gruppo") } else { tr("Connessioni") }),
+            };
+            Section { head, tiles }
+        };
+        list.chunk_by(|a, b| a.group == b.group).map(section).collect()
+    }
+
+    fn shelf(&self, ui: &mut Ui, p: &Palette, s: &Section, out: &mut Pick) {
+        let starred = |t: &Tile| t.star().and_then(|s| self.safe.starred(&s));
+        let mut group = None;
+        match &s.head {
+            Head::Text(text) => title(ui, p, text),
+            Head::Address => title(ui, p, tr("Nuovo indirizzo")),
+            Head::Group { tile, whole, named } => {
+                let (r, open, star) = group_title(ui, p, tile, s.tiles.len(), *whole, *named, starred(tile));
+                if open {
+                    out.deed = Some(tile.deed());
+                }
+                self.tile_extras(&r, tile, star, out);
+                group = Some((tile.name.clone(), r.rect));
+            }
         }
-        let mut edit = None;
-        shelf(ui, p, tr("Connessioni"), |ui, wide| {
-            for q in all {
-                let first = matches!(goal, Some(Goal::Saved(x)) if *x == q.name);
-                let r = Tile { icon: &q.icon, sign: '\u{f0c1}', name: &q.inventory_label(), note: &place(&q), first }.show(ui, p, wide);
-                duck::context(&r, |ui| {
-                    if duck::item(ui, '\u{eb2c}', tr("Apri"), "").clicked() {
-                        *deed = Some(Deed::Open(q.clone()));
-                    }
-                    if duck::item(ui, '\u{ea73}', tr("Modifica"), "").clicked() {
-                        edit = Some(q.clone());
-                    }
-                    if duck::item_danger(ui, '\u{ea81}', tr("Elimina…"), "").clicked() {
-                        self.dialog = Some(super::Dialog::Delete(q.name.clone()));
-                    }
-                });
-                if take(&r, drag, || Thing::Saved(q.name.clone())) {
-                    *deed = Some(Deed::Open(q));
+        let wide = columns(ui.available_width()).1;
+        // Larga il doppio: a chi ci si collega si deve leggere per intero.
+        let wide = if matches!(s.head, Head::Address) { (2.0 * wide + GAP).min(ui.available_width()) } else { wide };
+        let tall = s.tiles.iter().map(Tile::tall).fold(0.0, f32::max);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(GAP);
+            for t in &s.tiles {
+                let (r, star) = t.show(ui, p, vec2(wide, tall), starred(t));
+                if r.clicked() {
+                    out.deed = Some(t.deed());
+                }
+                self.tile_extras(&r, t, star, out);
+                let r = if t.star().is_some_and(|s| s.0 == Fav::Local && s.1.starts_with(agents::SCHEME)) { r.on_hover_text(tr("Trascinalo in un gruppo: potrà usare quelle connessioni, finché resta lì.")) } else { r };
+                if let Opens::Group(g) = &t.opens {
+                    out.zones.push((g.clone(), r.rect.intersect(ui.clip_rect())));
+                }
+                if let Some((_, all)) = &mut group {
+                    *all = all.union(r.rect);
                 }
             }
         });
-        if let Some(q) = edit {
-            self.edit_connection(q);
-        }
+        // Si lascia ovunque nel gruppo, non solo sul titolo. Il suo non accoglie ciò che ne viene.
+        let from = |name: &str| s.tiles.iter().any(|t| matches!(&t.opens, Opens::Saved(q) if q.name == name));
+        let own = self.drag.as_ref().is_some_and(|d| matches!(&d.thing, Thing::Saved(name) if from(name)));
+        out.zones.extend(group.filter(|_| !own).map(|(g, r)| (g, r.expand(GAP).intersect(ui.clip_rect()))));
     }
+
+    /// Ciò che tessere e titoli dei gruppi hanno in comune: la stella, il menu e il trascinamento.
+    fn tile_extras(&self, r: &egui::Response, t: &Tile, star: bool, out: &mut Pick) {
+        if star {
+            out.deed = t.star().map(Deed::Star);
+        }
+        if r.drag_started() && !duck::PHONE {
+            out.drag = Some(t.thing());
+        }
+        // Un indirizzo non salvato si apre e basta.
+        let on = t.star().and_then(|s| self.safe.starred(&s));
+        if on.is_none() && matches!(t.opens, Opens::New(_)) {
+            return;
+        }
+        duck::context(r, |ui| {
+            if let Opens::Group(g) = &t.opens {
+                out.deed = self.group_menu(ui, g).or(out.deed.take());
+                return;
+            }
+            if duck::item(ui, '\u{eb2c}', tr("Apri"), "").clicked() {
+                out.deed = Some(t.deed());
+            }
+            if let Opens::Saved(q) = &t.opens
+                && duck::item(ui, '\u{ea73}', tr("Modifica"), "").clicked()
+            {
+                out.edit = Some((**q).clone());
+            }
+            if on.is_some_and(|on| duck::star_item(ui, on).clicked()) {
+                out.deed = t.star().map(Deed::Star);
+            }
+            if let Opens::Saved(q) = &t.opens
+                && duck::item_danger(ui, '\u{ea81}', tr("Elimina…"), "").clicked()
+            {
+                out.delete = Some(q.name.clone());
+            }
+        });
+    }
+}
+
+fn shell_tile((name, command): &(String, String)) -> Tile {
+    Tile::shell('\u{f489}', name, tr("Shell locale"), command)
+}
+
+/// Gli agenti installati qui: si aprono già in grado di usare le altre schede del loro gruppo.
+fn agents_here() -> &'static [(&'static str, &'static str, &'static str)] {
+    if duck::PHONE { &[] } else { agents::found() }
 }
 
 #[cfg(test)]
@@ -673,42 +854,197 @@ mod tests {
     #[test]
     fn start_grid_keeps_rows_and_sections_aligned() {
         let ctx = egui::Context::default();
+        let app = crate::app::tests::empty_app(&ctx);
         let p = duck::palette(true);
+        let tile = |name: &str, note: &str| Tile { icon: String::new(), sign: '+', name: name.into(), note: note.into(), opens: Opens::Group(name.into()), first: false };
         for width in [390.0, 1300.0] {
             let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 800.0))), ..Default::default() };
             let mut out = ctx.run_ui(input, |ui| {
                 ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
-                let mut rows = Vec::new();
                 let top = ui.next_widget_position().y;
                 ui.set_width(width - 2.0 * side(width));
-                for title in ["A", "B"] {
-                    shelf(ui, &p, title, |ui, wide| {
-                        for note in ["SSH", "host\nSSH"] {
-                            let tile = Tile { icon: "", sign: '+', name: title, note, first: false };
-                            rows.push(tile.show(ui, &p, wide).rect);
-                        }
-                    });
+                let mut pick = Pick::default();
+                for head in [Head::Text("A"), Head::Group { tile: tile("B", "2"), whole: true, named: false }] {
+                    app.shelf(ui, &p, &Section { head, tiles: vec![tile("1", "SSH"), tile("2", "host\nSSH")] }, &mut pick);
                 }
-                assert!(rows.chunks(2).all(|r| r[0].height() == 64.0 && r[1].height() == 80.0));
+                let rows: Vec<Rect> = pick.zones.iter().map(|z| z.1).collect();
+                let [a, b, c, d, group] = rows[..] else { panic!("{rows:?}") };
+                assert!([a, b, c, d].iter().all(|r| r.height() == 80.0), "una fila ha un'altezza sola");
                 assert!(side(width) >= 24.0 && width - 2.0 * side(width) <= 700.0);
-                assert_eq!(rows[0].top() - top, 32.0 + 16.0 + 8.0);
-                assert_eq!(rows[2].top() - rows[1].bottom(), 32.0 + 16.0 + 8.0);
-                assert_eq!(rows[0].left(), rows[2].left());
+                assert_eq!(a.top() - top, 32.0 + 16.0 + 8.0);
+                assert_eq!(c.top() - b.bottom(), 32.0 + TITLE + 8.0);
+                // «Apri tutte» è l'unica cosa che si preme stando fra le due file, a destra.
+                let keys: Vec<Rect> = ui.ctx().viewport(|v| v.this_pass.widgets.get_layer(ui.layer_id()).filter(|w| w.sense == Sense::click() && w.rect.top() >= b.bottom() && w.rect.bottom() <= c.top()).map(|w| w.rect).collect());
+                let [key] = keys[..] else { panic!("{keys:?}") };
+                assert_eq!((key.top() - b.bottom(), c.top() - key.bottom()), (32.0, 8.0), "il tasto del gruppo non tocca le tessere");
+                assert_eq!(a.left(), c.left());
+                assert!(group.top() < c.top() && group.contains_rect(c) && group.contains_rect(d) && !group.intersects(b));
                 if width < 400.0 {
-                    assert_eq!(rows[1].top() - rows[0].bottom(), 8.0);
+                    assert_eq!(b.top() - a.bottom(), 8.0);
                 } else {
-                    assert_eq!(rows[1].left() - rows[0].right(), 8.0);
+                    assert_eq!(b.left() - a.right(), 8.0);
                 }
             });
             out.textures_delta.clear();
         }
     }
 
+    /// Una pagina con una cassaforte aperta e queste connessioni, in ordine di nome come le tiene lei.
+    fn page(ctx: &egui::Context, name: &str, list: &[(&str, &str)]) -> (App, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("duck-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = crate::app::tests::empty_app(ctx);
+        let mut v = crate::vault::Vault::create(&dir, "a").unwrap();
+        v.data.profiles = list.iter().map(|(name, group)| Profile { name: (*name).into(), group: (*group).into(), host: format!("{name}.test"), ..Profile::default() }).collect();
+        app.safe = Safe::Open(Box::new(v));
+        app.push(crate::app::Page::Start);
+        (app, dir)
+    }
+
+    fn favorites(app: &App) -> Vec<Star> {
+        if let Safe::Open(v) = &app.safe { v.data.favorites.clone() } else { panic!() }
+    }
+
+    /// Titoli e nomi delle tessere, dall'alto. Gli agenti dipendono da cosa c'è sul computer.
+    fn shown(app: &App) -> Vec<(String, Vec<String>)> {
+        let name = |h: &Head| match h {
+            Head::Text(t) => t.to_string(),
+            Head::Address => "@".into(),
+            Head::Group { tile, whole, named } => format!("{}{}{}{}", tile.name, if *whole { "" } else { " in parte" }, if *named { " cercato" } else { "" }, if tile.first { " ⏎" } else { "" }),
+        };
+        let all = app.sections(&app.goal(), None, app.several(), 3);
+        all.iter().map(|s| (name(&s.head), s.tiles.iter().map(|t| format!("{}{}", t.name, if t.first { " ⏎" } else { "" })).collect())).filter(|s: &(String, _)| s.0 != tr("Agenti AI")).collect()
+    }
+
+    #[test]
+    fn favorites_then_this_computer_then_one_group_at_a_time() {
+        let ctx = egui::Context::default();
+        let (mut app, dir) = page(&ctx, "ordine", &[("a1", ""), ("a2", ""), ("db", "archivio"), ("nas", ""), ("web-1", "Prod"), ("web-2", "Prod"), ("zoo", "Zeta")]);
+        let here = if duck::PHONE { "Su questo telefono" } else { "Su questo computer" };
+        let titles = |app: &App| shown(app).into_iter().map(|s| s.0).collect::<Vec<_>>();
+        assert_eq!(titles(&app), [here, "archivio", "Prod", "Zeta", "Senza gruppo"], "senza preferiti né recenti non restano titoli vuoti");
+        for name in ["web-1", "nas", "❯ Prod"] {
+            app.hist.opened(name);
+        }
+        if let Safe::Open(v) = &mut app.safe {
+            v.data.favorites = [(Fav::Saved, "web-1"), (Fav::Group, "Prod"), (Fav::Local, ""), (Fav::Saved, "sparita"), (Fav::Local, "/non/installata"), (Fav::Unknown, "x")].map(|(f, n)| (f, n.to_string())).to_vec();
+        }
+        assert_eq!(titles(&app), ["Preferiti", "Recenti", here, "archivio", "Prod", "Zeta", "Senza gruppo"]);
+        let all = shown(&app);
+        assert_eq!(all[0].1, ["web-1", "Prod", "Console locale"], "nell'ordine in cui si sono messi, e solo ciò che c'è ancora");
+        assert_eq!(all[1].1, ["nas"], "un preferito non si ripete fra i recenti");
+        assert_eq!((&all[4].1[..], &all[6].1[..]), (&["web-1".to_string(), "web-2".into()][..], &["a1".to_string(), "a2".into(), "nas".into()][..]));
+        // Cercando: niente scorciatoie, e «Apri tutte» solo se il gruppo si vede intero.
+        let search = |app: &mut App, text: &str| {
+            app.quick = text.into();
+            shown(app).into_iter().map(|s| (s.0, s.1.join(" "))).collect::<Vec<_>>()
+        };
+        let of = |head: &str, tiles: &str| (head.to_string(), tiles.to_string());
+        assert_eq!(search(&mut app, "web"), [of("Prod", "web-1 web-2")]);
+        assert_eq!(search(&mut app, "web-1"), [of("Prod in parte", "web-1 ⏎")]);
+        assert_eq!(search(&mut app, "prod"), [of("Prod cercato ⏎", "web-1 web-2")]);
+        app.quick.clear();
+        app.safe = Safe::Locked;
+        assert_eq!(titles(&app), [here], "a cassaforte chiusa niente nomi");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_favorite_follows_its_connection() {
+        let ctx = egui::Context::default();
+        let (mut app, dir) = page(&ctx, "segue", &[("nas", "casa"), ("web", "casa")]);
+        for s in [(Fav::Saved, "web"), (Fav::Group, "casa"), (Fav::Saved, "nas")] {
+            app.act(&ctx, Deed::Star((s.0, s.1.into())));
+        }
+        let q = app.profiles().into_iter().find(|q| q.name == "web").unwrap();
+        app.save_profile(Profile { name: "sito".into(), ..q }, Some("web".into()));
+        assert_eq!(shown(&app)[0].1, ["sito", "casa", "nas"]);
+        // Spenta non si vede, ma torna al suo posto riaccendendola.
+        let off = |app: &mut App, off| app.amend(|v| v.profiles.iter_mut().filter(|q| q.name == "sito").for_each(|q| q.off = off));
+        off(&mut app, true);
+        assert_eq!(shown(&app)[0].1, ["casa", "nas"]);
+        off(&mut app, false);
+        app.delete_profile("nas");
+        app.delete_group("casa");
+        assert_eq!(favorites(&app), [(Fav::Saved, "sito".to_string())]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// La stella si preme sulla tessera: la mette fra i preferiti, non la apre e non tocca la ricerca.
+    #[cfg(not(any(handheld, feature = "phone")))]
+    #[test]
+    fn the_star_does_not_open_the_connection() {
+        use eframe::egui::{Event, Modifiers, PointerButton, Pos2, RawInput};
+        let ctx = egui::Context::default();
+        let (mut app, dir) = page(&ctx, "stella", &[("web-1", "prod"), ("web-2", "prod")]);
+        app.quick = "web".into();
+        let p = duck::palette(true);
+        let mut time = 0.0;
+        let mut frame = |app: &mut App, events: Vec<Event>| {
+            time += 0.1;
+            let input = RawInput { time: Some(time), events, screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0))), ..Default::default() };
+            let show = |ui: &mut Ui| drop(egui::CentralPanel::default().show(ui, |ui| app.start_page(ui, &p, app.active)));
+            ctx.run_ui(input, show).textures_delta.clear();
+        };
+        frame(&mut app, vec![]);
+        frame(&mut app, vec![]);
+        let group = app.zones.tiles.iter().find(|z| z.0 == "prod").unwrap().1;
+        let group = group.shrink(GAP);
+        let star = group.left_top() + vec2(columns(group.width()).1 - 19.0, TITLE + GAP + 20.0);
+        for on in [true, false] {
+            frame(&mut app, vec![Event::PointerMoved(star)]);
+            frame(&mut app, vec![]);
+            for pressed in [true, false] {
+                frame(&mut app, vec![Event::PointerButton { pos: star, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
+            }
+            frame(&mut app, vec![]);
+            assert_eq!(favorites(&app), if on { vec![(Fav::Saved, "web-1".to_string())] } else { vec![] });
+        }
+        assert_eq!((app.tabs.len(), app.quick.as_str()), (1, "web"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Sul telefono la pagina è quasi tutta tessere: se una tenesse per sé il dito, non scorrerebbe.
+    #[cfg(feature = "phone")]
+    #[test]
+    fn a_finger_on_a_tile_scrolls_the_page() {
+        use eframe::egui::{Event, Modifiers, PointerButton, Pos2, RawInput, TouchDeviceId, TouchId, TouchPhase, pos2};
+        let ctx = egui::Context::default();
+        let names: Vec<String> = (0..12).map(|n| format!("host-{n:02}")).collect();
+        let (mut app, dir) = page(&ctx, "dito", &names.iter().map(|n| (n.as_str(), "prod")).collect::<Vec<_>>());
+        let p = duck::palette(true);
+        let mut time = 0.0;
+        let mut frame = |app: &mut App, events: Vec<Event>| {
+            time += 0.05;
+            let input = RawInput { time: Some(time), events, screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(390.0, 800.0))), ..Default::default() };
+            let show = |ui: &mut Ui| drop(egui::CentralPanel::default().show(ui, |ui| app.start_page(ui, &p, app.active)));
+            ctx.run_ui(input, show).textures_delta.clear();
+        };
+        // Come li manda il telefono: il tocco, e il puntatore che lo segue.
+        let touch = |phase, y| Event::Touch { device_id: TouchDeviceId(0), id: TouchId(1), phase, pos: pos2(200.0, y), force: None };
+        let press = |y, pressed| Event::PointerButton { pos: pos2(200.0, y), button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        // Il primo tocco dice a egui che lo schermo si tocca.
+        frame(&mut app, vec![touch(TouchPhase::Start, 790.0)]);
+        frame(&mut app, vec![touch(TouchPhase::End, 790.0)]);
+        (0..3).for_each(|_| frame(&mut app, vec![]));
+        let top = |app: &App| app.zones.tiles.iter().find(|z| z.0 == "prod").unwrap().1.top();
+        let was = top(&app);
+        frame(&mut app, vec![touch(TouchPhase::Start, 600.0), Event::PointerMoved(pos2(200.0, 600.0)), press(600.0, true)]);
+        for y in [560.0, 520.0, 480.0, 440.0] {
+            frame(&mut app, vec![touch(TouchPhase::Move, y), Event::PointerMoved(pos2(200.0, y))]);
+        }
+        frame(&mut app, vec![touch(TouchPhase::End, 440.0), press(440.0, false), Event::PointerGone]);
+        frame(&mut app, vec![]);
+        assert!(was - top(&app) > 100.0, "da {was} a {}", top(&app));
+        assert!(app.tabs.len() == 1 && matches!(app.tabs[0].page, crate::app::Page::Start), "scorrere non apre niente");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn inventory_tile_identifies_endpoint_and_scope() {
         let q = Profile { name: "Web".into(), group: "Roma".into(), user: "ops".into(), host: "::1".into(), port: 2222, environment: "Prod".into(), ..Profile::default() };
-        assert!(place(&q).contains("ops@[::1]:2222"));
-        assert!(place(&q).contains("Roma"));
+        assert!(place(&q, true).contains("ops@[::1]:2222"));
+        assert!(place(&q, true).contains("Roma") && !place(&q, false).contains("Roma"));
         assert!(q.inventory_label().contains("Prod"));
     }
 

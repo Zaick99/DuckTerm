@@ -23,8 +23,8 @@ included, and the tabs open a gap: what you see is what you get when you let go.
 | Drag | Onto | What happens |
 |---|---|---|
 | a connection, a local shell or an agent on the start page | either side of the page | it opens on its own |
-| a connection, a local shell or an agent on the start page | a group on the same page, or a tab | it opens inside that group, for now; the saved group does not change. On a single console the two become a group |
-| a group on the start page | either side of the page, or the bar | the whole group opens |
+| a connection, a local shell or an agent on the start page | anywhere on a group of the same page, or a tab | it opens inside that group, for now; the saved group does not change. On a single console the two become a group |
+| a group on the start page, by its title | either side of the page, or the bar | the whole group opens |
 | a group on the start page | another group | its connections open there too, for now |
 | a group on the start page | a single console | the group opens and takes that console in |
 | a tab | another place in the bar | the tabs change order |
@@ -307,9 +307,14 @@ an app left in the background: its connections drop and are opened again when yo
 | **Serial** | speed, bits, parity and flow control, saved user and password (not on Android) |
 | **Local** | a shell of this computer, or any program |
 
-**DuckTerm opens on the tabs you left**, or on the page to choose one from when there are none. The **+** after the last tab opens that page, with everything one click away: the
-shells of this computer, the groups, the saved connections. If the vault is locked it asks for the password there, and
-the local shells work all the same.
+**DuckTerm opens on the tabs you left**, or on the page to choose one from when there are none. The **+** after the last tab opens that page, with everything one click away. From the top: your
+favourites, the last ones you opened, the shells of this computer, the AI agents, then the saved connections split by group, with
+those without a group at the end. **Open all**, next to the name of a group, opens it whole. If the vault is locked it asks for the
+password there, and the local shells work all the same.
+
+**Favourites.** Point at a connection, a group, a shell or an agent and press the star: it stays at the top of the page, in the order
+you added it, until you press the star again. The same is in the right click, or in a long press on the phone, and in the lists of
+**Settings › Connections**. Favourites are kept in the vault and follow a connection or a group that changes name.
 
 **Settings › Connections** opens on the list, two to a row and split by group: click one to change it, ▶ to open it, right-click for
 the rest. **New connection** asks for the type, then the details. From there **Start** opens the window and saves nothing, while

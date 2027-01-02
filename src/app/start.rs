@@ -36,20 +36,30 @@ enum Goal {
 
 /// Quante stanno in una fila, e quanto è larga ognuna.
 fn columns(room: f32) -> (usize, f32) {
-    let n = ((room + GAP) / (288.0 + GAP)).floor().max(1.0);
-    (n as usize, (room - GAP * (n - 1.0)) / n)
+    let n = ((room + GAP) / (200.0 + GAP)).floor().max(1.0);
+    (n as usize, ((room - GAP * (n - 1.0)) / n).floor())
 }
 
 const GAP: f32 = 8.0;
 const SIDE: f32 = 24.0;
 const SECTION: f32 = 32.0;
 const ROW: f32 = 48.0;
+/// La ricerca e il tasto accanto.
+const BAR: f32 = 40.0;
+
+/// Il margine ai due lati: la colonna sta al centro, larga 700.
+fn side(room: f32) -> f32 {
+    ((room - 700.0) / 2.0).floor().max(SIDE)
+}
+
 /// Con meno connessioni di così si vedono tutte: le recenti sarebbero un doppione.
 const MANY: usize = 7;
 
 impl Tile<'_> {
     fn show(&self, ui: &mut Ui, p: &Palette, wide: f32) -> egui::Response {
-        let (r, resp) = ui.allocate_exact_size(vec2(wide, ROW), Sense::click_and_drag());
+        let mut notes = self.note.lines();
+        let (first, second) = (notes.next().unwrap_or_default(), notes.next());
+        let (r, resp) = ui.allocate_exact_size(vec2(wide, if second.is_some() { 64.0 } else { ROW }), Sense::click_and_drag());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, self.name));
         // Chi cerca ha chiesto la prima, e questa è la prima che si disegna.
         let wanted = ui.data_mut(|d| d.remove_temp::<u64>(first_tile()));
@@ -74,9 +84,9 @@ impl Tile<'_> {
             ui.painter().line(vec![c + vec2(-1.5, -1.5), c + vec2(-5.0, 2.0), c + vec2(-1.5, 5.5)], s);
         }
         let width = wide - ROW - if self.first { SECTION } else { GAP };
-        let note = self.note.replace('\n', " · ");
         let name_color = if self.first { p.accent_text } else { p.label };
-        for (text, size, color, y) in [(self.name, duck::BODY, name_color, 14.0), (note.as_str(), duck::NOTE, p.label_2, 33.0)] {
+        let lines = [(self.name, duck::BODY, name_color, 14.0), (first, duck::NOTE, p.label_2, 33.0), (second.unwrap_or_default(), duck::NOTE, p.label_2, 49.0)];
+        for (text, size, color, y) in lines {
             let line = duck::line(ui, text, size, color, width);
             ui.painter().galley(r.min + vec2(ROW, y - line.size().y / 2.0), line, color);
         }
@@ -125,7 +135,7 @@ fn place(q: &Profile) -> String {
         Kind::Local => panes::cut(q.place(), 48),
         _ => q.endpoint(),
     };
-    format!("{security}{} · {}{group}{tags}", address.replace(['\r', '\n'], " "), q.kind.label())
+    format!("{}\n{security}{}{group}{tags}", address.replace(['\r', '\n'], " "), q.kind.label())
 }
 
 fn inventory_query(needle: &str) -> bool {
@@ -255,7 +265,8 @@ impl App {
         if i == self.active && self.tabs.len() > 1 && !self.preferring && self.dialog.is_none() && !egui::Popup::is_any_open(&ctx) {
             let page = ui.available_rect_before_wrap();
             // Evita la barra di scorrimento e i tocchi accidentali sul telefono.
-            let beside = |at: egui::Pos2| !duck::PHONE && page.width() >= 800.0 && page.shrink2(vec2(GAP, 0.0)).contains(at) && !page.shrink2(vec2(SIDE, 0.0)).contains(at);
+            let side = side(page.width());
+            let beside = |at: egui::Pos2| side > 40.0 && page.shrink2(vec2(14.0, 0.0)).contains(at) && !page.shrink2(vec2(side - 6.0, 0.0)).contains(at);
             leave = ui.input(|i| i.key_pressed(Key::Escape) || i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(beside));
         }
         let (mut deed, mut fresh, mut drag) = (None, false, None);
@@ -265,12 +276,12 @@ impl App {
         let open = !self.locked();
         if open {
             let area = ui.available_rect_before_wrap();
-            let area = area.shrink2(vec2(SIDE, 0.0)).with_min_y(area.top() + SIDE);
+            let area = area.shrink2(vec2(side(area.width()), 0.0)).with_min_y(area.top() + SIDE);
             ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-                ui.allocate_ui_with_layout(vec2(ui.available_width(), ROW), Layout::right_to_left(Align::Center), |ui| {
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), BAR), Layout::right_to_left(Align::Center), |ui| {
                     let new = tr("Nuova connessione…");
                     let primary = !matches!(&self.safe, Safe::Open(v) if !v.data.profiles.is_empty());
-                    fresh = duck::start_button(ui, p, Some('\u{ea60}'), new, primary, ROW).clicked();
+                    fresh = duck::start_button(ui, p, Some('\u{ea60}'), new, primary, BAR).clicked();
                     self.ask_bar(ui, grab, i == self.active, &mut deed);
                 });
             });
@@ -287,7 +298,7 @@ impl App {
                     ui.scroll_with_delta(vec2(0.0, by));
                 }
             }
-            let side = SIDE;
+            let side = side(ui.available_width());
             let view = ui.clip_rect().height();
             let area = ui.available_rect_before_wrap();
             let area = Rect::from_min_max(area.min + vec2(side, if open { 0.0 } else { SIDE }), area.max - vec2(side, 0.0));
@@ -316,6 +327,8 @@ impl App {
                 let address = |ui: &mut Ui, deed: &mut Option<Deed>, drag: &mut Option<Thing>| {
                     let Some(q) = &new else { return };
                     shelf(ui, p, tr("Nuovo indirizzo"), |ui, wide| {
+                        // Larga il doppio: a chi ci si collega si deve leggere per intero.
+                        let wide = (2.0 * wide + GAP).min(ui.available_width());
                         let note = tr("Connessione SSH");
                         let r = Tile { icon: "", sign: '\u{f0c1}', name: &tf!("Connetti a {}", q.title()), note, first: goal.is_some() }.show(ui, p, wide);
                         if take(&r, drag, || Thing::New(Box::new(q.clone()))) {
@@ -404,7 +417,7 @@ impl App {
             state.store(ui.ctx(), id);
             ui.memory_mut(|m| m.request_focus(id));
         }
-        let field = TextEdit::singleline(&mut self.quick).id(id).hint_text(tr("Cerca, o scrivi utente@host")).desired_width(f32::INFINITY).margin(Margin::symmetric(16, 8)).min_size(vec2(0.0, ROW)).align(egui::Align2::LEFT_CENTER);
+        let field = TextEdit::singleline(&mut self.quick).id(id).hint_text(tr("Cerca, o scrivi utente@host")).desired_width(f32::INFINITY).margin(Margin::symmetric(16, 8)).min_size(vec2(0.0, BAR)).align(egui::Align2::LEFT_CENTER);
         let r = ui.add(field);
         if grab && !duck::PHONE {
             r.request_focus();
@@ -665,7 +678,7 @@ mod tests {
                 ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
                 let mut rows = Vec::new();
                 let top = ui.next_widget_position().y;
-                ui.set_width(width - 2.0 * SIDE);
+                ui.set_width(width - 2.0 * side(width));
                 for title in ["A", "B"] {
                     shelf(ui, &p, title, |ui, wide| {
                         for note in ["SSH", "host\nSSH"] {
@@ -674,7 +687,8 @@ mod tests {
                         }
                     });
                 }
-                assert!(rows.iter().all(|r| r.height() == 48.0));
+                assert!(rows.chunks(2).all(|r| r[0].height() == 48.0 && r[1].height() == 64.0));
+                assert!(side(width) >= 24.0 && width - 2.0 * side(width) <= 700.0);
                 assert_eq!(rows[0].top() - top, 32.0 + 16.0 + 8.0);
                 assert_eq!(rows[2].top() - rows[1].bottom(), 32.0 + 16.0 + 8.0);
                 assert_eq!(rows[0].left(), rows[2].left());

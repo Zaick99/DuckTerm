@@ -253,7 +253,7 @@ pub struct Look<'a> {
 pub fn show(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
     let mut want = None;
     let (page, side) = f.turned();
-    let pad = 24.0;
+    let pad = duck::margin(ui.available_width());
     // Le azioni restano in vista mentre i campi scorrono.
     if page > 0 {
         let frame = Frame::new().fill(k.p.bg_content).inner_margin(Margin::symmetric(0, 8));

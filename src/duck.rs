@@ -311,6 +311,11 @@ fn style(s: &mut egui::Style, p: &Palette) {
     s.always_scroll_the_only_direction = true;
 }
 
+/// Il margine ai lati di una pagina: la colonna sta al centro, larga quanto si legge bene.
+pub fn margin(room: f32) -> f32 {
+    ((room - 720.0) / 2.0).max(if room < 520.0 { 12.0 } else { 24.0 })
+}
+
 /// Scala tipografica dell'interfaccia, in punti logici. Il terminale usa il font del profilo.
 pub const NOTE: f32 = 13.0;
 pub const BODY: f32 = 17.0;
@@ -1210,6 +1215,13 @@ pub fn ask_text(ui: &mut Ui, text: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_page_stays_as_wide_as_it_reads_well() {
+        for (room, margin) in [(1300.0, 290.0), (740.0, 24.0), (600.0, 24.0), (390.0, 12.0)] {
+            assert_eq!(super::margin(room), margin);
+        }
+    }
+
     #[test]
     fn colours_never_change_the_command() {
         let p = super::palette(true);

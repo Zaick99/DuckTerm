@@ -79,6 +79,7 @@ pub enum State {
 
 /// Da dove arrivano le versioni.
 struct Source {
+    /// Rimanda alla pagina dell'ultima release, che finisce col suo tag.
     latest: String,
     files: String,
     https: bool,
@@ -94,7 +95,8 @@ fn source() -> Source {
         return Source { latest: format!("{u}/latest"), files: u, https: false, signers: std::env::var("DUCKTERM_UPDATE_KEY").unwrap_or(SIGNERS.into()), skip: None };
     }
     Source {
-        latest: "https://api.github.com/repos/Zaick99/DuckTerm/releases/latest".into(),
+        // Non da api.github.com: lì bastano 60 richieste l'ora da tutta la rete di casa, e poi risponde 403.
+        latest: PAGE.into(),
         files: "https://github.com/Zaick99/DuckTerm/releases/download".into(),
         https: true,
         signers: SIGNERS.into(),
@@ -455,9 +457,10 @@ fn read_last(dir: &Path, mine: Version) -> Last {
 }
 
 fn look(from: &Source, how: How, mine: Version, dir: &Path, tell: &dyn Fn(State)) -> Result<State, String> {
+    use ureq::ResponseExt;
     let a = agent(from.https);
-    let json: serde_json::Value = serde_json::from_str(&text(&a, &from.latest)?).map_err(|e| e.to_string())?;
-    let v = json["tag_name"].as_str().and_then(Version::parse).ok_or(tr("risposta di GitHub non riconosciuta"))?;
+    let page = a.head(&from.latest).call().map_err(|e| e.to_string())?;
+    let v = page.get_uri().path().rsplit_once("/tag/").and_then(|(_, tag)| Version::parse(tag)).ok_or(tr("risposta di GitHub non riconosciuta"))?;
     if v <= mine {
         return Ok(State::Latest);
     }
@@ -638,6 +641,9 @@ impl Updater {
 mod tests {
     use super::*;
 
+    /// Come risponde github.com: la pagina dell'ultima release rimanda a quella del suo tag.
+    const TO_TAG: &[u8] = b"HTTP/1.1 302 Found\r\nLocation: /releases/tag/v9.0.0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
     #[test]
     fn versions() {
         let v = |s: &str| Version::parse(s);
@@ -711,8 +717,12 @@ mod tests {
                     let mut buf = [0u8; 4096];
                     let n = c.read(&mut buf).unwrap_or(0);
                     let path = String::from_utf8_lossy(&buf[..n]).split(' ').nth(1).unwrap_or_default().to_string();
+                    if path == "/latest" {
+                        let _ = c.write_all(TO_TAG);
+                        log.lock().unwrap().push(path);
+                        continue;
+                    }
                     let out = match path.rsplit('/').next().unwrap() {
-                        "latest" => r#"{"tag_name":"v9.0.0"}"#.into(),
                         "SHA256SUMS.txt" => sums.clone(),
                         "SHA256SUMS.txt.sig" => sig.clone(),
                         _ => "apk".to_string(),
@@ -728,7 +738,7 @@ mod tests {
         let good = format!("{hash}  {name}\n");
         let (from, seen) = serve(good.clone(), sign(&good));
         assert_eq!(look(&from, How::Phone(false), old, &dir, &|_| {}), Ok(State::Offer(Version(9, 0, 0))));
-        assert_eq!(*seen.lock().unwrap(), ["/latest"], "non si scarica niente da soli");
+        assert_eq!(*seen.lock().unwrap(), ["/latest", "/releases/tag/v9.0.0"], "non si scarica niente da soli");
         let Ok(State::Ready(_, How::Phone(true), apk)) = look(&from, How::Phone(true), old, &dir, &|_| {}) else { panic!("non pronto") };
         assert_eq!(std::fs::read(&apk).unwrap(), b"apk");
         // Quella che non è partita si propone soltanto, su ogni sistema.
@@ -840,9 +850,11 @@ mod tests {
                         let _ = c.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                         continue;
                     }
-                    let out = if ask.starts_with("GET /latest ") {
-                        br#"{"tag_name":"v9.0.0"}"#.to_vec()
-                    } else if ask.contains("/v9.0.0/SHA256SUMS.txt ") {
+                    if ask.contains(" /latest ") {
+                        let _ = c.write_all(TO_TAG);
+                        continue;
+                    }
+                    let out = if ask.contains("/v9.0.0/SHA256SUMS.txt ") {
                         format!("{hash}  {name}\n").into_bytes()
                     } else if ask.contains("/SHA256SUMS.txt.sig ") {
                         sig.clone().unwrap().into_bytes()

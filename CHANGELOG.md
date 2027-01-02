@@ -2,6 +2,20 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.24] - 2027-01-02
+
+### Changed
+
+- **Settings and the start page are compact again.** Since 0.3.23 they filled the whole window: now they are a centred column, and the list of settings is as narrow as before. Order, colours, icons and text sizes do not change.
+- On the start page the address and the protocol of a connection are on two lines. An address typed in the search has a wider tile, so you can read which machine you are about to open.
+
+### Fixed
+
+- **Updates no longer stop with `http status: 403`.** DuckTerm asked the GitHub API for the latest version, which allows 60 requests an hour for a whole network. It now reads it from the releases page. The signature and checksum checks are the same.
+- In a narrow window the % of the window transparency is after the number.
+
+[Download DuckTerm 0.3.24](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.24).
+
 ## [0.3.23] - 2027-01-02
 
 ### Changed

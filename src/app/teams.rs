@@ -236,7 +236,7 @@ impl App {
             self.teams = Teams { turn: self.teams.turn, ..Default::default() };
         }
         let (page, side) = self.teams.turned();
-        let pad = 24.0;
+        let pad = duck::margin(ui.available_width());
         if page != 0 {
             Panel::bottom(egui::Id::unique("azioni del gruppo")).frame(Frame::new().fill(p.bg_content).inner_margin(Margin::symmetric(0, 8))).show(ui, |ui| {
                 ui.horizontal(|ui| {

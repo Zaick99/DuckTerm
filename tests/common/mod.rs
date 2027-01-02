@@ -1,11 +1,12 @@
 //! Un `sshd` vero su una porta libera, e come si guarda una sessione.
 #![allow(dead_code)]
 
+use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Once;
+use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 
 use duckterm::model::{Auth, Kind, Profile};
@@ -29,8 +30,21 @@ impl Drop for Server {
     }
 }
 
+/// Mai due volte la stessa: gli host accettati sono comuni a tutti i test e si riconoscono dalla porta.
 pub fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    static USED: Mutex<Option<HashSet<u16>>> = Mutex::new(None);
+    loop {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        if USED.lock().unwrap().get_or_insert_default().insert(port) {
+            return port;
+        }
+    }
+}
+
+#[test]
+fn free_ports_are_never_handed_out_twice() {
+    let mut seen = HashSet::new();
+    assert!((0..2000).all(|_| seen.insert(free_port())));
 }
 
 pub fn keygen(path: &Path, pass: &str) {

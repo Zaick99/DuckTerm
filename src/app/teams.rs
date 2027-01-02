@@ -329,20 +329,20 @@ impl App {
         duck::pairs(ui, |ui, wide| {
             for (n, g) in all.iter().enumerate() {
                 let from = motion::mark(ui);
-                let (r, resp, k) = duck::card(ui, p, vec2(wide, 48.0), false, g, Sense::click());
-                let tile = egui::Rect::from_center_size(r.left_center() + vec2(24.0, 0.0), Vec2::splat(32.0));
+                let (r, resp, k) = duck::card(ui, p, vec2(wide, 78.0), false, g, Sense::click());
+                let tile = egui::Rect::from_center_size(r.left_center() + vec2(38.0, 0.0), Vec2::splat(46.0 + 3.0 * k));
                 emblem(ui, p, &self.group_icon(g), tile);
                 let members = count(saved.iter().filter(|q| q.group == *g).count());
                 let (live, _) = self.group_state(g);
                 let state = if live > 0 { tf!("{}, aperte {}", members, live) } else { members };
                 let about = self.team(g).about;
-                let room = r.right() - tile.right() - 40.0;
+                let room = r.right() - tile.right() - 46.0;
                 let detail = if about.is_empty() { state } else { format!("{state} · {about}") };
                 let resp = resp.on_hover_text(&detail);
-                let rows = [(g.as_str(), duck::BODY, -8.0, p.label), (detail.as_str(), duck::NOTE, 8.0, p.label_2)];
+                let rows = [(g.as_str(), duck::BODY, -10.0, p.label), (detail.as_str(), duck::NOTE, 11.0, p.label_2)];
                 for (text, size, y, c) in rows {
                     let l = duck::line(ui, text, size, c, room);
-                    ui.painter().galley(tile.right_center() + vec2(8.0, y - l.size().y / 2.0), l, c);
+                    ui.painter().galley(tile.right_center() + vec2(13.0, y - l.size().y / 2.0), l, c);
                 }
                 if live > 0 {
                     duck::mark(ui, tile.right_top() + vec2(-2.0, 2.0), 9.0, p.green);

@@ -2,6 +2,22 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.25] - 2027-01-02
+
+### Changed
+
+- **Dialogs look like the rest of DuckTerm**: the background of the pages, a header, the content in its own boxes and the buttons apart at the bottom.
+- **Closing several sessions lists them**, and marks those with a command still running.
+- **A new drawing for the agents' safe mode.** With it on, `ls` goes through and `rm` stops at the shield; with it off, `rm` reaches the console. The shields of Permissions and of the agents' requests are redrawn too.
+
+### Fixed
+
+- Text no longer touches the borders of the tiles on the start page, of saved connections and of groups.
+- Paths, commands and keys are back to a normal size: since 0.3.23 they were as large as titles.
+- In Connections the search field is as tall as the buttons beside it.
+
+[Download DuckTerm 0.3.25](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.25).
+
 ## [0.3.24] - 2027-01-02
 
 ### Changed

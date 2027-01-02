@@ -406,7 +406,7 @@ impl Group {
                     }
                 }
             });
-            duck::answers(ui, |ui| open &= !duck::soft(ui, tr("Chiudi")).clicked());
+            pics::foot(ui, p, |ui| open &= !duck::soft(ui, tr("Chiudi")).clicked());
         });
         self.workflow.open = open && !r.should_close();
         self.workflow.back = !self.workflow.open;

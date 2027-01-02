@@ -12,7 +12,8 @@ impl App {
             match &mut d {
                 Dialog::Welcome => {
                     pics::hero(ui, p, Art::Hello, tr("Proteggi i tuoi dati"), tr("Scegli come salvare le connessioni."));
-                    let size = vec2(ui.available_width(), 72.0);
+                    let wide = ui.available_width();
+                    let size = vec2(wide, if wide < 400.0 { 88.0 } else { 72.0 });
                     let new = || Dialog::Create { a: String::new(), b: String::new(), then: None, focus: true };
                     let mut n = 0;
                     let mut entry = |ui: &mut Ui, art, title: &str, note: &str| {
@@ -38,7 +39,7 @@ impl App {
                         keep = false;
                     }
                     duck::caption(ui, p, tr("Senza cassaforte il testo delle console si salva in chiaro su questo computer."));
-                    duck::answers(ui, |ui| {
+                    pics::foot(ui, p, |ui| {
                         if duck::soft(ui, tr("Continua senza cassaforte")).clicked() {
                             keep = false;
                         }
@@ -72,7 +73,7 @@ impl App {
                     pics::hero(ui, p, Art::Paste, &tf!("Incollare {} righe?", n), tr("Il programma in ascolto le eseguirà una dopo l'altra."));
                     let head: String = text.trim_end().chars().take(4000).collect();
                     duck::code(ui, p, &head, false, 200.0);
-                    duck::answers(ui, |ui| {
+                    pics::foot(ui, p, |ui| {
                         if duck::primary(ui, p, tr("Incolla")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             keep = false;
                             let (tab, text) = (*tab, std::mem::take(text));
@@ -85,7 +86,7 @@ impl App {
                 }
                 Dialog::Delete(name) => {
                     pics::hero(ui, p, Art::Delete, &tf!("Eliminare «{}»?", name), tr("La connessione e la sua password spariscono dalla cassaforte."));
-                    duck::answers(ui, |ui| {
+                    pics::foot(ui, p, |ui| {
                         if duck::danger(ui, p, tr("Elimina")).clicked() {
                             keep = false;
                             self.delete_profile(name);
@@ -98,7 +99,7 @@ impl App {
                 }
                 Dialog::DropGroup(g) => {
                     pics::hero(ui, p, Art::Delete, &tf!("Eliminare il gruppo «{}»?", g), tr("Le sue connessioni restano salvate, senza gruppo. Spariscono le impostazioni del gruppo."));
-                    duck::answers(ui, |ui| {
+                    pics::foot(ui, p, |ui| {
                         if duck::danger(ui, p, tr("Elimina")).clicked() {
                             keep = false;
                             self.delete_group(g);
@@ -118,7 +119,7 @@ impl App {
                     }
                     duck::caption(ui, p, tr("Altre variabili, una per riga: NOME=valore"));
                     ui.add(egui::TextEdit::multiline(more).hint_text("OLLAMA_HOST=127.0.0.1:11434").desired_rows(2).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
-                    duck::answers(ui, |ui| {
+                    pics::foot(ui, p, |ui| {
                         if duck::primary(ui, p, tr("Salva")).clicked() {
                             keep = false;
                             let typed = known.iter().map(|(k, v)| (k.to_string(), v.trim().to_string()));
@@ -132,16 +133,13 @@ impl App {
                     });
                 }
                 Dialog::Close { target, live, copies, active } => {
-                    pics::hero(ui, p, Art::Close, &if *live > 1 { tf!("Chiudere {} sessioni?", live) } else { tr("Chiudere?").into() }, "");
+                    let note = if *active { tr("Un’attività potrebbe interrompersi. Riaprire le schede non ripristina i processi.") } else if *live > 1 { tr("Quello che sta girando si interrompe.") } else { "" };
+                    pics::hero(ui, p, Art::Close, &if *live > 1 { tf!("Chiudere {} sessioni?", live) } else { tr("Chiudere?").into() }, note);
                     if *copies > 0 {
-                        ui.label(tr("Ci sono copie di file in corso: si fermano a metà, e ciò che è incompleto viene tolto."));
+                        duck::warning(ui, p, tr("Ci sono copie di file in corso: si fermano a metà, e ciò che è incompleto viene tolto."));
                     }
-                    if *active {
-                        ui.label(tr("Un’attività potrebbe interrompersi. Riaprire le schede non ripristina i processi."));
-                    } else if *live > 1 {
-                        ui.label(tr("Quello che sta girando si interrompe."));
-                    }
-                    duck::answers(ui, |ui| {
+                    self.going(ui, p, target);
+                    pics::foot(ui, p, |ui| {
                         if duck::danger(ui, p, tr("Chiudi")).clicked() {
                             keep = false;
                             match target {
@@ -171,11 +169,12 @@ impl App {
                     ui.label(tr("Eseguire questo comando?"));
                     let tall = ctx.content_rect().height();
                     duck::code(ui, p, command, true, tall * 0.25);
+                    pics::panel(ui, p, |ui| {
                     ScrollArea::vertical().id_salt("destinatari").max_height(tall * 0.25).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = duck::GAP;
                         for target in targets.iter() {
                             let (name, place) = target.label.split_once(" · ").unwrap_or((&target.label, ""));
-                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
+                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
                             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Label, true, target.selected, &target.label));
                             let c = if target.selected { p.label } else { p.label_3 };
                             if target.selected {
@@ -190,11 +189,12 @@ impl App {
                             ui.painter().galley(egui::pos2(x, r.center().y - g.size().y / 2.0), g, p.label_2);
                         }
                     });
+                    });
                     if crate::capture::risky(command) && self.set.warn_risky {
                         duck::warning(ui, p, tr("Questo comando può cancellare dati o spegnere le macchine, e parte su tutte insieme."));
                         duck::check(ui, p, mute, tr("Non chiedere più per i comandi rischiosi"));
                     }
-                    duck::answers(ui, |ui| {
+                    pics::foot(ui, p, |ui| {
                         if duck::danger(ui, p, tr("Esegui su tutte")).clicked() {
                             keep = false;
                             if *mute {
@@ -230,12 +230,12 @@ impl App {
                         Whose::Form => Some(self.form.p.icon.clone()),
                     };
                     let mut pick = glyphs::pick(ui, p, filter, &now.unwrap_or_default(), 336.0);
-                    ui.horizontal(|ui| {
-                        if duck::soft(ui, if matches!(of, Whose::Group(_)) { tr("Automatica") } else { tr("Nessuna icona") }).clicked() {
-                            pick = Some("");
-                        }
+                    pics::foot(ui, p, |ui| {
                         if duck::soft(ui, tr("Annulla")).clicked() {
                             keep = false;
+                        }
+                        if duck::soft(ui, if matches!(of, Whose::Group(_)) { tr("Automatica") } else { tr("Nessuna icona") }).clicked() {
+                            pick = Some("");
                         }
                     });
                     if let Some(id) = pick {
@@ -249,7 +249,7 @@ impl App {
                 }
                 Dialog::Disconnect(name) => {
                     pics::hero(ui, p, Art::Close, tr("Disconnettere con un comando in corso?"), tr("Il comando si interrompe a metà sulle macchine che non hanno finito, a meno che non giri in tmux o screen."));
-                    duck::answers(ui, |ui| {
+                    pics::foot(ui, p, |ui| {
                         if duck::danger(ui, p, tr("Disconnetti")).clicked() {
                             keep = false;
                             self.disconnect_group(name);
@@ -266,7 +266,7 @@ impl App {
                         r.request_focus();
                     }
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                    duck::answers(ui, |ui| {
+                    pics::foot(ui, p, |ui| {
                         if (duck::primary(ui, p, tr("Aggiungi")).clicked() || enter) && !name.trim().is_empty() {
                             keep = false;
                             self.set_group(*tab, name.trim());
@@ -284,16 +284,16 @@ impl App {
                     pics::hero(ui, p, Art::Updates, &if phone { tf!("C'è DuckTerm {}", version) } else { tf!("DuckTerm {} è pronto", version) }, "");
                     let open = self.tabs.iter().filter(|t| matches!(&t.page, Page::Term(x) if x.s.shared.status() == Status::Open)).count();
                     if open > 0 {
-                        ui.label(if phone { tf!("Installandola si chiudono le sessioni aperte ({}), con ciò che sta girando.", open) } else { tf!("Riavviando si chiudono le sessioni aperte ({}), con ciò che sta girando.", open) });
+                        pics::say(ui, p, &if phone { tf!("Installandola si chiudono le sessioni aperte ({}), con ciò che sta girando.", open) } else { tf!("Riavviando si chiudono le sessioni aperte ({}), con ciò che sta girando.", open) });
                     }
                     if phone && matches!(self.updater.state(), State::Ready(..)) {
-                        ui.label(tr("Nel frattempo hai aperto altre sessioni."));
+                        pics::say(ui, p, tr("Nel frattempo hai aperto altre sessioni."));
                     }
                     if phone && self.copying() {
-                        ui.label(tr("Le copie in corso finiscono, poi parte l'installazione."));
+                        pics::say(ui, p, tr("Le copie in corso finiscono, poi parte l'installazione."));
                     }
                     duck::caption(ui, p, if trial { tr("Questa versione l'altra volta non è partita. Se succede ancora, torna quella di prima.") } else if phone { tr("La scarica, ne controlla la firma e la installa sopra a questa: connessioni e cassaforte restano. Alla fine DuckTerm si chiude, e lo riapri tu. Android può chiederti una conferma.") } else if *admin { tr("È un pacchetto di sistema: chiederà la password di amministratore.") } else { tr("Se aspetti, si installa da solo quando chiudi DuckTerm.") });
-                    duck::answers(ui, |ui| {
+                    pics::foot(ui, p, |ui| {
                         if phone || offer {
                             if duck::primary(ui, p, tr("Aggiorna")).clicked() {
                                 keep = false;
@@ -335,7 +335,7 @@ impl App {
                     pics::hero(ui, p, Art::Delete, &if one { tf!("Eliminare «{}»?", entries[0].name) } else { tf!("Eliminare {} elementi?", entries.len()) }, dir);
                     let here = matches!(at.end, crate::files::Machine::Here(_));
                     let file = one && !entries[0].dir;
-                    ui.label(if !*forever && here {
+                    pics::say(ui, p, if !*forever && here {
                         tr("Gli elementi andranno nel cestino. Puoi annullare per 6 secondi.")
                     } else if !*forever {
                         tr("Dopo 6 secondi i file remoti e il contenuto delle cartelle verranno eliminati senza cestino.")
@@ -350,7 +350,7 @@ impl App {
                     } else {
                         tr("Spariscono dalla macchina remota. Non c'è un cestino.")
                     });
-                    duck::answers(ui, |ui| {
+                    pics::foot(ui, p, |ui| {
                         if duck::danger(ui, p, tr("Elimina")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             keep = false;
                             if *forever {
@@ -371,9 +371,9 @@ impl App {
                         pics::tally(ui, p, &[(*new, tr("Nuove")), (*replaced, tr("Sostituite")), (*kept, tr("Lasciate com'erano"))]);
                     }
                     if !text.is_empty() {
-                        ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.5).show(ui, |ui| ui.label(text.as_str()));
+                        ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.5).show(ui, |ui| pics::say(ui, p, text));
                     }
-                    duck::answers(ui, |ui| {
+                    pics::foot(ui, p, |ui| {
                         if duck::primary(ui, p, tr("Va bene")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             keep = false;
                         }
@@ -401,5 +401,50 @@ impl App {
             }
             self.grab = true;
         }
+    }
+
+    /// Le sessioni che una chiusura porta via, con un segno su quelle che stanno lavorando.
+    fn going(&self, ui: &mut Ui, p: &Palette, target: &Closing) {
+        let among = |id: u64| match target {
+            Closing::Pane(x) => *x == id,
+            Closing::Window(x) => self.wins.iter().any(|w| w.id == *x && w.root.has(id)),
+            Closing::App => true,
+        };
+        let list: Vec<_> = self.tabs.iter().filter(|t| among(t.id)).filter_map(|t| match &t.page {
+            Page::Term(x) if x.s.shared.status() == Status::Open && (x.s.profile.kind != Kind::Local || Self::at_risk(t)) => Some((&x.s.profile, Self::at_risk(t))),
+            _ => None,
+        }).collect();
+        if list.is_empty() {
+            return;
+        }
+        pics::panel(ui, p, |ui| {
+            ScrollArea::vertical().id_salt("sessioni che si chiudono").max_height((ui.ctx().content_rect().height() * 0.35).min(192.0)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (q, busy) in list {
+                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width() - duck::GAP, 32.0), Sense::hover());
+                    let name = q.title();
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &name));
+                    let at = egui::Rect::from_center_size(r.left_center() + vec2(10.0, 0.0), egui::Vec2::splat(20.0));
+                    if !glyphs::paint(ui, &q.icon, at) {
+                        pics::art(ui, p, pics::kind(q.kind), at);
+                    }
+                    let (mut right, y) = (r.right(), r.center().y);
+                    if busy {
+                        let g = duck::line(ui, tr("in corso"), duck::NOTE, p.accent_text, 120.0);
+                        right -= g.size().x;
+                        ui.painter().galley(egui::pos2(right, y - g.size().y / 2.0), g, p.accent_text);
+                        right -= 16.0;
+                    }
+                    let g = duck::line(ui, &name, duck::BODY, p.label, (right - r.left() - 32.0) * 0.6);
+                    let x = r.left() + 32.0 + g.size().x + 12.0;
+                    ui.painter().galley(egui::pos2(r.left() + 32.0, y - g.size().y / 2.0), g, p.label);
+                    let place = if q.kind == Kind::Local { q.kind.label().to_string() } else { q.endpoint() };
+                    if place != name {
+                        let g = duck::line(ui, &place, duck::NOTE, p.label_2, (right - x).max(1.0));
+                        ui.painter().galley(egui::pos2(x, y - g.size().y / 2.0), g, p.label_2);
+                    }
+                }
+            });
+        });
     }
 }

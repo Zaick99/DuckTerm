@@ -51,7 +51,47 @@ impl Art {
 
 /// La cornice di un dialogo.
 pub fn dialog_frame(style: &egui::Style) -> egui::Frame {
-    egui::Frame::popup(style).inner_margin(24).corner_radius(16)
+    // Lo stesso fondo delle pagine, pieno anche se la finestra è trasparente: i riquadri ci si staccano.
+    let p = duck::palette(style.visuals.dark_mode);
+    egui::Frame::popup(style).fill(p.bg_content).inner_margin(egui::Margin { left: 24, right: 24, top: 24, bottom: 16 }).corner_radius(16)
+}
+
+/// Un filetto da un bordo all'altro del dialogo.
+fn rule(ui: &mut Ui, p: &Palette) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    let clip = ui.clip_rect().expand2(vec2(24.0, 0.0));
+    ui.painter().with_clip_rect(clip).hline(r.x_range().expand(23.0), r.center().y, Stroke::new(1.0_f32, p.separator));
+}
+
+/// Dove finisce la testata del dialogo che si sta disegnando.
+fn under_head() -> egui::Id {
+    egui::Id::unique("sotto la testata")
+}
+
+/// I tasti in fondo a un dialogo, staccati dal resto.
+pub fn foot<R>(ui: &mut Ui, p: &Palette, add: impl FnOnce(&mut Ui) -> R) -> R {
+    // Senza niente in mezzo basta il filetto della testata.
+    let head = ui.data(|d| d.get_temp::<f32>(under_head()));
+    if head.is_none_or(|y| (ui.cursor().top() - y).abs() > 1.0) {
+        ui.add_space(8.0);
+        rule(ui, p);
+        ui.add_space(8.0);
+    }
+    duck::answers(ui, add)
+}
+
+/// Un riquadro dentro un dialogo, come quelli delle impostazioni.
+pub fn panel<R>(ui: &mut Ui, p: &Palette, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let frame = egui::Frame::new().fill(p.bg_field_alt).stroke(Stroke::new(1.0_f32, p.separator)).corner_radius(duck::PANEL).inner_margin(egui::Margin::symmetric(16, 12));
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        add(ui)
+    }).inner
+}
+
+/// Ciò che un dialogo ha da dire, nel suo riquadro.
+pub fn say(ui: &mut Ui, p: &Palette, text: &str) {
+    panel(ui, p, |ui| ui.add(egui::Label::new(text).wrap()));
 }
 
 /// La testata di un dialogo: la figura, di cosa si parla, il titolo e una riga di spiegazione. Figura e
@@ -83,7 +123,11 @@ pub fn hero(ui: &mut Ui, p: &Palette, a: Art, title: &str, note: &str) {
         });
         crate::motion::enter(ui, id.with("testo"), 0, from, vec2(12.0, 0.0), 0.06);
     });
-    ui.add_space(24.0);
+    ui.add_space(8.0);
+    rule(ui, p);
+    ui.add_space(8.0);
+    let y = ui.cursor().top();
+    ui.data_mut(|d| d.insert_temp(under_head(), y));
 }
 
 /// Una scheda da scegliere: la figura, il nome, cosa fa e la freccia. `n` è il posto nella fila, da cui
@@ -92,10 +136,12 @@ pub fn hero(ui: &mut Ui, p: &Palette, a: Art, title: &str, note: &str) {
 pub fn entry(ui: &mut Ui, p: &Palette, a: Art, title: &str, note: &str, size: Vec2, on: bool, n: usize) -> egui::Response {
     let from = crate::motion::mark(ui);
     let (r, resp, k) = duck::card(ui, p, size, on, title, Sense::click());
-    let side = size.y / 1.5;
-    let at = Rect::from_center_size(r.left_center() + vec2(size.y / 2.0, 0.0), Vec2::splat(side + 5.0 * k));
+    // Una scheda più alta lascia spazio al testo, non alla figura.
+    let face = size.y.min(72.0);
+    let side = face / 1.5;
+    let at = Rect::from_center_size(r.left_center() + vec2(face / 2.0, 0.0), Vec2::splat(side + 5.0 * k));
     art(ui, p, a, at);
-    let left = r.left() + size.y;
+    let left = r.left() + face;
     let room = r.right() - left - 32.0;
     let mut job = egui::text::LayoutJob::simple_singleline(title.into(), duck::display(duck::BODY), if on { p.accent_text } else { p.label });
     job.wrap = egui::text::TextWrapping::truncate_at_width(room);
@@ -420,13 +466,38 @@ pub fn opening(g: &egui::Painter, p: &Palette, c: Pos2, k: f32, now: f64) {
     }
 }
 
-/// La safe mode degli agenti: accesa, ciò che chiedono si ferma allo scudo; spenta, lo scudo si apre e
-/// passa tutto. Si preme ovunque.
+/// Lo scudo della scena: acciaio in grigi, che prende il colore dato.
+fn steel(ui: &Ui, g: &egui::Painter, r: Rect, tint: Color32) {
+    let key = egui::Id::unique("scudo d'acciaio");
+    let known = ui.ctx().data(|d| d.get_temp::<TextureHandle>(key));
+    let t = known.unwrap_or_else(|| {
+        let opt = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+        let t = ui.ctx().load_texture("scudo d'acciaio", duck::artwork(include_bytes!("../../assets/settings/scene_shield.png"), 0), opt);
+        ui.ctx().data_mut(|d| d.insert_temp(key, t.clone()));
+        t
+    });
+    g.image(t.id(), r, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), tint);
+}
+
+/// A che punto della strada è un comando, da 0 a 1, e quanto si vede. Con lo scudo su, quello rischioso
+/// si ferma a `wall` e torna indietro; gli altri passano.
+fn walk(t: f32, risky: bool, wall: f32) -> (f32, f32) {
+    if !risky {
+        return (t, (t * 8.0).min((1.0 - t) * 8.0).clamp(0.0, 1.0));
+    }
+    let x = crate::motion::out((t / 0.4).min(1.0)) * wall;
+    (x, (t * 8.0).min((0.9 - t) * 6.0).clamp(0.0, 1.0))
+}
+
+/// La safe mode degli agenti: accesa, `rm` si ferma allo scudo; spenta, lo scudo si spegne e arriva
+/// alla console anche quello. Si preme ovunque.
 pub fn safe_mode(ui: &mut Ui, p: &Palette, on: bool) -> egui::Response {
-    const TALL: f32 = 76.0;
+    const SCENE: f32 = 88.0;
     let name = tr("Safe mode degli agenti");
     let note = if on { tr("Accesa: un agente chiede il permesso, e conferma i comandi rischiosi.") } else { tr("Spenta: chi entra in un gruppo legge ed esegue subito, senza conferme neppure per rm o reboot.") };
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), TALL * 2.0), Sense::click());
+    // Alta quanto serve alla spiegazione: nel menu va a capo più volte.
+    let about = ui.painter().layout(note.into(), FontId::proportional(duck::NOTE), Color32::PLACEHOLDER, (ui.available_width() - 94.0).max(80.0));
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), SCENE + 46.0 + about.size().y), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, on, name));
     let now = ui.input(|i| i.time);
     let k = crate::motion::slide(ui.ctx(), resp.id.with("scudo"), f32::from(u8::from(on)), f32::from(u8::from(on)), 0.45, crate::motion::out);
@@ -436,42 +507,68 @@ pub fn safe_mode(ui: &mut Ui, p: &Palette, on: bool) -> egui::Response {
     let hot = duck::hover(ui, &resp);
     g.rect(card, duck::CARD, p.bg_field.lerp_to_gamma(p.over, hot * 0.6), Stroke::new(1.0_f32, p.separator.lerp_to_gamma(tone, 0.55)), StrokeKind::Inside);
     // La scena: a sinistra l'agente, in mezzo lo scudo, a destra la console.
-    let scene = Rect::from_min_max(card.min, pos2(card.right(), card.top() + TALL - 6.0));
-    let wide = (scene.width() * 0.36).min(130.0);
-    let mid = scene.center() + vec2(0.0, 3.0);
-    let (a, z) = (mid - vec2(wide, 0.0), mid + vec2(wide, 0.0));
-    g.hline(a.x + 20.0..=z.x - 26.0, mid.y, Stroke::new(1.0_f32, p.separator));
-    for i in 0..4 {
-        let t = ((now * 0.42 + f64::from(i) * 0.25).fract()) as f32;
-        let (from, to) = (a.x + 22.0, z.x - 28.0);
-        let x = from + (to - from) * t;
-        // Con lo scudo chiuso arrivano fin lì e svaniscono.
-        let wall = mid.x - 18.0;
-        let held = ((x - (wall - 14.0)) / 14.0).clamp(0.0, 1.0) * k;
-        let seen = (t * 8.0).min((1.0 - t) * 8.0).clamp(0.0, 1.0) * (1.0 - held);
-        g.circle_filled(pos2(x, mid.y), 2.6, p.accent.gamma_multiply(seen));
+    let scene = Rect::from_min_size(card.min, vec2(card.width(), SCENE));
+    let wide = (scene.width() - 32.0).min(400.0);
+    let road = Rect::from_center_size(scene.center() + vec2(0.0, 2.0), vec2(wide, 64.0));
+    let agent = Rect::from_center_size(road.left_center() + vec2(24.0, 0.0), Vec2::splat(48.0));
+    let size = vec2((wide * 0.32).clamp(84.0, 120.0), 62.0);
+    let console = Rect::from_min_size(pos2(road.right() - size.x, road.center().y - size.y / 2.0), size);
+    let (from, to) = (agent.right() - 14.0, console.left() + 14.0);
+    let mid = pos2((agent.right() + console.left()) / 2.0, road.center().y);
+    g.hline(agent.right()..=console.left(), mid.y, Stroke::new(1.0_f32, p.border));
+    let plate = Rect::from_center_size(mid, vec2(48.0, 55.5));
+    let wall = (plate.left() - 12.0 - from) / (to - from);
+    let steel_at = |down: f32| steel(ui, &g, plate, p.label_3.lerp_to_gamma(tone, k).gamma_multiply(down));
+    // Spento, sta dietro a ciò che passa.
+    if k < 0.5 {
+        steel_at(0.35);
     }
-    g.circle(a, 18.0, p.bg_pressed, Stroke::new(1.0_f32, p.border));
-    g.text(a, Align2::CENTER_CENTER, '\u{f06a9}', duck::glyph(19.0), p.accent);
-    opening(&g, p, z, 1.0 - k, now);
-    // Lo scudo è in due metà: spegnendola si aprono e si inclinano.
-    let gap = 13.0 * (1.0 - k);
-    for s in [-1.0_f32, 1.0] {
-        let half = [(0.0, -17.0), (14.0, -12.0), (14.0, 3.0), (9.5, 12.0), (0.0, 18.0)];
-        let turn = egui::emath::Rot2::from_angle(s * 0.30 * (1.0 - k));
-        let line: Vec<Pos2> = half.iter().map(|(x, y)| mid + vec2(s * gap, 0.0) + turn * vec2(s * x, *y)).collect();
-        g.add(Shape::convex_polygon(line, p.solid.lerp_to_gamma(tone, 0.30 + 0.5 * k), Stroke::new(1.6_f32, tone)));
+    for (i, text) in ["ls", "rm"].into_iter().enumerate() {
+        let t = (now * 0.3 + i as f64 * 0.5).fract() as f32;
+        let risky = i == 1;
+        let (open, shut) = (walk(t, false, wall), walk(t, risky, wall));
+        let x = open.0 + (shut.0 - open.0) * k;
+        let seen = open.1 + (shut.1 - open.1) * k;
+        // Contro lo scudo trema, come chi bussa.
+        let knock = if risky && (0.4..0.6).contains(&t) { (t * 150.0).sin() * 1.5 * k } else { 0.0 };
+        let c = if risky { p.red } else { p.label_2 };
+        let chip = Rect::from_center_size(pos2(from + (to - from) * x + knock, mid.y), vec2(30.0, 22.0));
+        g.rect(chip, duck::CONTROL, p.solid.gamma_multiply(seen), Stroke::new(1.0_f32, c.gamma_multiply(seen)), StrokeKind::Inside);
+        g.text(chip.center(), Align2::CENTER_CENTER, text, FontId::monospace(duck::NOTE), c.gamma_multiply(seen));
     }
-    if k > 0.0 {
-        let tick = [vec2(-6.0, 0.0), vec2(-1.5, 5.0), vec2(7.0, -5.5)].map(|v| mid + v * k);
-        g.line(tick.to_vec(), Stroke::new(2.4 * k, Color32::WHITE.gamma_multiply(k)));
+    if k >= 0.5 {
+        steel_at(1.0);
+        let tick = [vec2(-8.5, 0.0), vec2(-2.5, 6.5), vec2(9.0, -7.0)].map(|v| mid + v);
+        for (c, by, w) in [(Color32::from_black_alpha(0x70), 1.2, 4.0), (Color32::WHITE, 0.0, 3.4)] {
+            let line = tick.map(|q| q + vec2(0.0, by));
+            for q in line {
+                g.circle_filled(q, w / 2.0, c);
+            }
+            g.line(line.to_vec(), Stroke::new(w, c));
+        }
+    }
+    art(ui, p, Art::Agent, agent);
+    // La console, con ciò che le è arrivato.
+    g.rect(console, 6, p.solid, Stroke::new(1.0_f32, p.border.lerp_to_gamma(p.red, 1.0 - k)), StrokeKind::Inside);
+    let bar = Rect::from_min_size(console.min, vec2(size.x, 13.0)).shrink(1.0);
+    g.rect_filled(bar, egui::CornerRadius { nw: 5, ne: 5, ..Default::default() }, p.bg_pressed);
+    for (n, c) in [(0xFF, 0x5F, 0x57), (0xFE, 0xBC, 0x2E), (0x28, 0xC8, 0x40)].into_iter().enumerate() {
+        g.circle_filled(console.min + vec2(8.0 + 7.0 * n as f32, 6.8), 2.2, Color32::from_rgb(c.0, c.1, c.2));
+    }
+    for (n, (text, c)) in [("ls", p.label), ("rm -r", p.red.gamma_multiply(1.0 - k))].into_iter().enumerate() {
+        let y = console.top() + 25.0 + 20.0 * n as f32;
+        let q = pos2(console.left() + 9.0, y - 4.0);
+        g.line(vec![q, q + vec2(4.0, 4.0), q + vec2(0.0, 8.0)], Stroke::new(1.7_f32, p.accent));
+        g.text(pos2(q.x + 11.0, y), Align2::LEFT_CENTER, text, FontId::monospace(duck::NOTE), c);
+        if n == 1 && now.fract() < 0.55 {
+            g.rect_filled(Rect::from_min_size(pos2(q.x + 11.0, y - 6.0), vec2(6.0, 12.0)), 0, p.label.gamma_multiply(k));
+        }
     }
     // Il nome, lo stato e l'interruttore.
-    let low = Rect::from_min_max(pos2(card.left() + 14.0, scene.bottom()), card.max - vec2(12.0, 6.0));
-    let g2 = duck::line(ui, name, duck::NOTE, p.label, low.width() - 50.0);
-    g.galley(low.min, g2, p.label);
-    let about = g.layout(note.into(), FontId::proportional(duck::NOTE), p.label_2.lerp_to_gamma(p.red, 1.0 - k), low.width() - 50.0);
-    g.galley(low.min + vec2(0.0, 20.0), about, p.label_2);
+    let low = Rect::from_min_max(pos2(card.left() + 16.0, scene.bottom() + 4.0), card.max - vec2(12.0, 6.0));
+    let title = duck::line(ui, name, duck::NOTE, p.label, low.width() - 50.0);
+    g.galley(low.min, title, p.label);
+    g.galley(low.min + vec2(0.0, 20.0), about, p.label_2.lerp_to_gamma(p.red, 1.0 - k));
     duck::knob(ui, p, Rect::from_center_size(pos2(low.right() - 18.0, low.top() + 22.0), vec2(36.0, 18.0)), resp.id.with("acceso"), on);
     // La scena si muove finché la si guarda.
     ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
@@ -652,6 +749,14 @@ mod tests {
         assert_eq!(split("⌘F"), ["⌘", "F"]);
         assert_eq!(split("Ctrl++"), ["Ctrl", "+"]);
         assert_eq!(split("→"), ["→"]);
+    }
+
+    #[test]
+    fn a_risky_command_never_passes_the_shield() {
+        for t in (0..=100).map(|n| n as f32 / 100.0) {
+            assert!(walk(t, true, 0.4).0 <= 0.4);
+        }
+        assert_eq!(walk(1.0, false, 0.4).0, 1.0);
     }
 
     #[test]

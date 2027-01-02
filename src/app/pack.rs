@@ -157,11 +157,11 @@ impl App {
             }
         });
         if d.shared {
-            ui.label(tr(
+            pics::say(ui, p, tr(
                 "Controlla alias, host, gruppi, icone, tag, ambienti e percorsi. Usa una nuova password da condividere, non quella della cassaforte.",
             ));
         } else {
-            ui.label(tr("Connessioni, gruppi, password, chiavi private, chiavi degli agenti e preferenze in un file cifrato. Per aprirlo servirà la password che questa cassaforte ha adesso: se la perdi non c'è recupero."));
+            pics::say(ui, p, tr("Connessioni, gruppi, password, chiavi private, chiavi degli agenti e preferenze in un file cifrato. Per aprirlo servirà la password che questa cassaforte ha adesso: se la perdi non c'è recupero."));
         }
         if !matches!(self.safe, Safe::Open(_)) {
             return false;
@@ -245,7 +245,7 @@ impl App {
             None => {}
         }
         let mut keep = true;
-        duck::answers(ui, |ui| {
+        pics::foot(ui, p, |ui| {
             if d.job.is_some() || d.preparing.is_some() {
                 ui.spinner();
             } else if d.ready.is_none() {
@@ -342,7 +342,7 @@ impl App {
             let mut back = false;
             let can = !(o.shared && matches!(self.safe, Safe::None));
             if !can {
-                ui.label(tr("Crea una cassaforte personale prima di importare profili di squadra."));
+                pics::say(ui, p, tr("Crea una cassaforte personale prima di importare profili di squadra."));
             }
             ui.horizontal(|ui| {
                 ui.set_min_height(duck::HEIGHT);
@@ -464,7 +464,7 @@ impl App {
             None => {}
         }
         let mut keep = true;
-        duck::answers(ui, |ui| {
+        pics::foot(ui, p, |ui| {
             if d.job.is_some() {
                 ui.spinner();
             } else if (ui.add_enabled_ui(ready, |ui| duck::primary(ui, p, tr("Prova importazione"))).inner.clicked() || enter) && !d.pw.is_empty() && ready {
@@ -578,7 +578,7 @@ impl Parts {
             duck::caption(ui, p, tr("Le preferenze valgono adesso, ma riaprendo DuckTerm tornerebbero quelle di prima."));
         }
         let mut keep = true;
-        duck::answers(ui, |ui| {
+        pics::foot(ui, p, |ui| {
             if part && duck::primary(ui, p, tr("Riprova ciò che manca")).clicked() {
                 self.go(store::import_hosts, || store::save_settings(set));
             }

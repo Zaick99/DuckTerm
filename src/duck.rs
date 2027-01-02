@@ -302,7 +302,8 @@ fn style(s: &mut egui::Style, p: &Palette) {
         let font = if t == TextStyle::Heading { display(size) } else { FontId::proportional(size) };
         s.text_styles.insert(t, font);
     }
-    s.text_styles.insert(TextStyle::Monospace, FontId::monospace(BODY));
+    // Percorsi, comandi e chiavi: il carattere del terminale è largo, e a 17 sembra un titolo.
+    s.text_styles.insert(TextStyle::Monospace, FontId::monospace(NOTE));
     s.spacing.item_spacing = Vec2::splat(GAP);
     s.spacing.button_padding = vec2(8.0, 8.0);
     s.spacing.interact_size.y = HEIGHT;
@@ -519,7 +520,7 @@ pub fn code(ui: &mut Ui, p: &Palette, text: &str, shell: bool, most: f32) {
                 if shell {
                     ui.add(egui::Label::new(RichText::new("❯").monospace().size(NOTE).color(p.accent)).selectable(false));
                 }
-                let job = if shell { shell_job(text, p) } else { egui::text::LayoutJob::simple(text.into(), FontId::monospace(BODY), p.label, 0.0) };
+                let job = if shell { shell_job(text, p) } else { egui::text::LayoutJob::simple(text.into(), FontId::monospace(NOTE), p.label, 0.0) };
                 ui.add(egui::Label::new(job).wrap().selectable(true));
             });
         });
@@ -529,7 +530,7 @@ pub fn code(ui: &mut Ui, p: &Palette, text: &str, shell: bool, most: f32) {
 /// I colori di un comando. Il testo resta identico: chi conferma deve leggere ciò che parte davvero.
 fn shell_job(text: &str, p: &Palette) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
-    let mut put = |s: &str, c: Color32| job.append(s, 0.0, egui::TextFormat::simple(FontId::monospace(BODY), c));
+    let mut put = |s: &str, c: Color32| job.append(s, 0.0, egui::TextFormat::simple(FontId::monospace(NOTE), c));
     let mut first = true;
     let mut rest = text;
     while let Some(c) = rest.chars().next() {

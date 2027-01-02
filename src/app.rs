@@ -2431,10 +2431,10 @@ impl App {
             } else if !a.choices.is_empty() {
                 // I nomi vengono da fuori: si leggono come sono, senza farne impronte.
                 ScrollArea::vertical().max_height((ctx.content_rect().height() - 390.0).clamp(64.0, 180.0)).show(ui, |ui| {
-                    ui.label(&a.text);
+                    pics::say(ui, p, &a.text);
                 });
             } else if !a.text.is_empty() {
-                duck::ask_text(ui, &a.text);
+                pics::panel(ui, p, |ui| duck::ask_text(ui, &a.text));
             }
             if let Some(why) = a.wrong {
                 ui.label(RichText::new(why).color(p.red));
@@ -2465,7 +2465,7 @@ impl App {
                 }
                 enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             }
-            duck::answers(ui, |ui| {
+            pics::foot(ui, p, |ui| {
                 let yes = if a.danger { duck::danger(ui, p, a.ok) } else { duck::primary(ui, p, a.ok) };
                 if yes.clicked() || enter {
                     done = Some(true);
@@ -2576,7 +2576,7 @@ impl App {
 }
 
 fn dialog_width(ui: &Ui) -> f32 {
-    (ui.ctx().content_rect().width() - 64.0).clamp(160.0, 480.0)
+    (ui.ctx().content_rect().width() - 64.0).clamp(160.0, 512.0)
 }
 
 fn answer(tx: oneshot::Sender<Option<Vec<String>>>, v: Option<Vec<String>>) {
@@ -2680,7 +2680,7 @@ fn two_passwords(ui: &mut Ui, p: &Palette, a: &mut String, b: &mut String, focus
     let late = problem.is_some() && b.chars().count() >= a.chars().count() && !b.is_empty();
     ui.label(RichText::new(problem.unwrap_or(" ")).size(duck::NOTE).color(if late { p.red } else { p.label_2 }));
     let mut out = None;
-    duck::answers(ui, |ui| {
+    pics::foot(ui, p, |ui| {
         let r = ui.add_enabled_ui(problem.is_none(), |ui| duck::primary(ui, p, ok)).inner;
         if problem.is_none() && (r.clicked() || enter) {
             out = Some(true);

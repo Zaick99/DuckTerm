@@ -44,6 +44,8 @@ const GAP: f32 = 8.0;
 const SIDE: f32 = 24.0;
 const SECTION: f32 = 32.0;
 const ROW: f32 = 48.0;
+/// Dove comincia il testo di una tessera, dopo l'icona.
+const TEXT: f32 = 54.0;
 /// La ricerca e il tasto accanto.
 const BAR: f32 = 40.0;
 
@@ -59,7 +61,7 @@ impl Tile<'_> {
     fn show(&self, ui: &mut Ui, p: &Palette, wide: f32) -> egui::Response {
         let mut notes = self.note.lines();
         let (first, second) = (notes.next().unwrap_or_default(), notes.next());
-        let (r, resp) = ui.allocate_exact_size(vec2(wide, if second.is_some() { 64.0 } else { ROW }), Sense::click_and_drag());
+        let (r, resp) = ui.allocate_exact_size(vec2(wide, if second.is_some() { 80.0 } else { 64.0 }), Sense::click_and_drag());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, self.name));
         // Chi cerca ha chiesto la prima, e questa è la prima che si disegna.
         let wanted = ui.data_mut(|d| d.remove_temp::<u64>(first_tile()));
@@ -72,7 +74,7 @@ impl Tile<'_> {
             resp.scroll_to_me(None);
         }
         ui.painter().rect(r, duck::PANEL, if hot { p.bg_hover } else { p.bg_field_alt.gamma_multiply(duck::cover()) }, line, StrokeKind::Inside);
-        let at = Rect::from_center_size(r.left_center() + vec2(24.0, 0.0), Vec2::splat(32.0));
+        let at = Rect::from_center_size(r.left_center() + vec2(28.0, 0.0), Vec2::splat(32.0));
         if !glyphs::paint(ui, self.icon, at) {
             ui.painter().text(at.center(), egui::Align2::CENTER_CENTER, self.sign, FontId::proportional(18.0), p.accent);
         }
@@ -83,12 +85,12 @@ impl Tile<'_> {
             ui.painter().line(vec![c + vec2(5.0, -5.0), c + vec2(5.0, 2.0), c + vec2(-5.0, 2.0)], s);
             ui.painter().line(vec![c + vec2(-1.5, -1.5), c + vec2(-5.0, 2.0), c + vec2(-1.5, 5.5)], s);
         }
-        let width = wide - ROW - if self.first { SECTION } else { GAP };
+        let width = wide - TEXT - if self.first { SECTION } else { 12.0 };
         let name_color = if self.first { p.accent_text } else { p.label };
-        let lines = [(self.name, duck::BODY, name_color, 14.0), (first, duck::NOTE, p.label_2, 33.0), (second.unwrap_or_default(), duck::NOTE, p.label_2, 49.0)];
+        let lines = [(self.name, duck::BODY, name_color, 22.0), (first, duck::NOTE, p.label_2, 42.0), (second.unwrap_or_default(), duck::NOTE, p.label_2, 59.0)];
         for (text, size, color, y) in lines {
             let line = duck::line(ui, text, size, color, width);
-            ui.painter().galley(r.min + vec2(ROW, y - line.size().y / 2.0), line, color);
+            ui.painter().galley(r.min + vec2(TEXT, y - line.size().y / 2.0), line, color);
         }
         resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{}\n{}", self.name, self.note))
     }
@@ -687,7 +689,7 @@ mod tests {
                         }
                     });
                 }
-                assert!(rows.chunks(2).all(|r| r[0].height() == 48.0 && r[1].height() == 64.0));
+                assert!(rows.chunks(2).all(|r| r[0].height() == 64.0 && r[1].height() == 80.0));
                 assert!(side(width) >= 24.0 && width - 2.0 * side(width) <= 700.0);
                 assert_eq!(rows[0].top() - top, 32.0 + 16.0 + 8.0);
                 assert_eq!(rows[2].top() - rows[1].bottom(), 32.0 + 16.0 + 8.0);

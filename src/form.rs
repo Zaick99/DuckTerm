@@ -308,7 +308,9 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look) -> Option<Want> {
     let narrow = ui.available_width() < 560.0;
     let search = |ui: &mut Ui, f: &mut Form| {
         let wide = ui.available_width() - if narrow { 0.0 } else { 16.0 };
-        ui.add(edit(&mut f.filter, tr("Cerca per nome, host o tag")).desired_width(wide));
+        // Alta quanto i tasti accanto.
+        let field = edit(&mut f.filter, tr("Cerca per nome, host o tag")).desired_width(wide).margin(Margin::symmetric(8, 4));
+        ui.add(field.min_size(vec2(0.0, duck::HEIGHT)).align(egui::Align2::LEFT_CENTER));
     };
     if narrow {
         search(ui, f);
@@ -433,12 +435,12 @@ fn entry(ui: &mut Ui, f: &mut Form, k: &mut Look, q: &Profile, wide: f32) -> Opt
     let mut want = None;
     // Col dito trascinare l'elenco lo scorre.
     let sense = if duck::PHONE { Sense::click() } else { Sense::click_and_drag() };
-    let (r, mut resp, over) = duck::card(ui, p, vec2(wide, 48.0), f.from.as_ref() == Some(&q.name) && f.open, &q.name, sense);
+    let (r, mut resp, over) = duck::card(ui, p, vec2(wide, 70.0), f.from.as_ref() == Some(&q.name) && f.open, &q.name, sense);
     k.zones.push((q.group.clone(), r.intersect(ui.clip_rect())));
     if resp.drag_started() {
         want = Some(Want::Drag(q.name.clone()));
     }
-    let knob = egui::Rect::from_center_size(r.right_center() - vec2(24.0, 0.0), vec2(32.0, 16.0));
+    let knob = egui::Rect::from_center_size(r.right_center() - vec2(28.0, 0.0), vec2(32.0, 16.0));
     let mut side = ui.new_child(egui::UiBuilder::new().id_salt(("acceso", &q.name)).max_rect(knob));
     side.spacing_mut().interact_size = knob.size();
     let tip = if q.off { tr("Spenta: il gruppo si apre senza di lei") } else { tr("Spegnila per lasciarla fuori dal gruppo senza cancellarla") };
@@ -458,11 +460,11 @@ fn entry(ui: &mut Ui, f: &mut Form, k: &mut Look, q: &Profile, wide: f32) -> Opt
     if q.off {
         dim.set_opacity(0.45);
     }
-    let tile = egui::Rect::from_center_size(r.left_center() + vec2(24.0, 0.0), egui::Vec2::splat(32.0 + 2.0 * over));
+    let tile = egui::Rect::from_center_size(r.left_center() + vec2(35.0, 0.0), egui::Vec2::splat(42.0 + 2.0 * over));
     face(&dim, p, q, tile);
-    let mut text = egui::Rect::from_min_max(egui::pos2(r.left() + 48.0, r.top() + 8.0), egui::pos2(go.left() - 8.0, r.bottom() - 8.0));
+    let mut text = egui::Rect::from_min_max(egui::pos2(tile.right() + 12.0, r.top() + 16.0), egui::pos2(go.left() - 8.0, r.bottom() - 8.0));
     if let Some(x) = k.probes.get(&q.name) {
-        let at = egui::pos2(text.min.x + 4.0, r.top() + 16.0);
+        let at = egui::pos2(text.min.x + 4.0, r.top() + 26.0);
         match &x.end {
             Some((v, say)) => {
                 duck::mark(ui, at, 8.0, tone(p, *v));

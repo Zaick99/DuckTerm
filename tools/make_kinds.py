@@ -7,7 +7,7 @@ The orange is the one `duck::artwork` replaces with the chosen accent.
 """
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 OUT = Path(__file__).resolve().parent.parent / "assets" / "settings"
 SIZE, K = 192, 4
@@ -101,15 +101,61 @@ def local():
 def permits():
     """A shield with a tick."""
     t = Tile()
-    t.d.polygon([(x * K, y * K) for x, y in [(96, 34), (146, 52), (146, 98), (134, 126), (96, 158), (58, 126), (46, 98), (46, 52)]], fill=WHITE)
-    t.line([(96, 38), (142, 54), (142, 98), (130, 124), (96, 154), (62, 124), (50, 98), (50, 54), (96, 38)], 10, WHITE)
-    t.line([(74, 96), (90, 112), (120, 78)], 13, ORANGE)
+    shield(t, WHITE)
+    t.line([(73, 94), (90, 111), (120, 76)], 13, ORANGE)
     t.save("permits")
 
 
+def curve(*pieces):
+    """Cubic curves one after the other, as points."""
+    out = []
+    for a, b, c, d in pieces:
+        for n in range(41):
+            u = n / 40
+            k = ((1 - u) ** 3, 3 * u * (1 - u) ** 2, 3 * u * u * (1 - u), u ** 3)
+            out.append(tuple(sum(w * q[i] for w, q in zip(k, (a, b, c, d))) for i in (0, 1)))
+    return out
+
+
+def crest(cx=96, top=32, k=1.0):
+    """The outline of a shield: a raised middle, hollow shoulders and round sides down to the tip."""
+    half = curve(((0, 0), (14, 11), (31, 17), (50, 17)), ((50, 17), (53, 17), (54, 19), (54, 23)), ((54, 23), (56, 72), (40, 108), (0, 130)))
+    return [(cx + x * k, top + y * k) for x, y in half] + [(cx - x * k, top + y * k) for x, y in reversed(half)]
+
+
 def shield(t, c):
-    t.d.polygon([(x * K, y * K) for x, y in [(96, 34), (146, 52), (146, 98), (134, 126), (96, 158), (58, 126), (46, 98), (46, 52)]], fill=c)
-    t.line([(96, 38), (142, 54), (142, 98), (130, 124), (96, 154), (62, 124), (50, 98), (50, 54), (96, 38)], 10, c)
+    t.d.polygon([(x * K, y * K) for x, y in crest()], fill=c)
+
+
+def scene_shield():
+    """The shield of the safe mode scene: brushed steel in greys, tinted by `pics::safe_mode`."""
+    w, h = 128, 148
+    size = (w * K, h * K)
+
+    def mask(points):
+        m = Image.new("L", size, 0)
+        ImageDraw.Draw(m).polygon([(x * K, y * K) for x, y in points], fill=255)
+        return m
+
+    def ramp(top, low):
+        return Image.linear_gradient("L").resize(size).point([round(top + (low - top) * i / 255) for i in range(256)])
+
+    im = Image.new("L", size, 0)
+    outer, inner = mask(crest(64, 8)), mask(crest(64, 19, 0.83))
+    im.paste(ramp(255, 150), (0, 0), outer)
+    # A dark groove, then the face: the half away from the light is darker.
+    im.paste(ramp(95, 70), (0, 0), mask(crest(64, 16.5, 0.87)))
+    im.paste(ramp(225, 150), (0, 0), inner)
+    right = Image.new("L", size, 0)
+    right.paste(inner.crop((w * K // 2, 0, w * K, h * K)), (w * K // 2, 0))
+    im.paste(ramp(180, 105), (0, 0), right)
+    # The light on the shoulder.
+    glow = Image.new("L", size, 0)
+    ImageDraw.Draw(glow).ellipse([14 * K, 10 * K, 74 * K, 62 * K], fill=120)
+    glow = ImageChops.multiply(glow.filter(ImageFilter.GaussianBlur(12 * K)), inner)
+    im.paste(Image.new("L", size, 255), (0, 0), glow)
+    out = Image.merge("RGBA", (im, im, im, outer)).resize((w * 2, h * 2), Image.LANCZOS)
+    out.save(OUT / "scene_shield.png", optimize=True)
 
 
 def warn():
@@ -251,5 +297,5 @@ def close():
     t.save("say_close")
 
 
-for draw in (ssh, telnet, serial, tcp, local, permits, warn, guard, private, bring, send_out, done, trash, paste, agent, key, many, close):
+for draw in (ssh, telnet, serial, tcp, local, permits, warn, guard, private, bring, send_out, done, trash, paste, agent, key, many, close, scene_shield):
     draw()

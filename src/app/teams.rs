@@ -236,9 +236,9 @@ impl App {
             self.teams = Teams { turn: self.teams.turn, ..Default::default() };
         }
         let (page, side) = self.teams.turned();
-        let pad = ((ui.available_width() - 720.0) / 2.0).max(if ui.available_width() < 520.0 { 12.0 } else { 24.0 });
+        let pad = 24.0;
         if page != 0 {
-            Panel::bottom(egui::Id::unique("azioni del gruppo")).frame(Frame::new().fill(p.bg_content).inner_margin(Margin::symmetric(0, 10))).show(ui, |ui| {
+            Panel::bottom(egui::Id::unique("azioni del gruppo")).frame(Frame::new().fill(p.bg_content).inner_margin(Margin::symmetric(0, 8))).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(pad);
                     ui.vertical(|ui| {
@@ -262,8 +262,8 @@ impl App {
                     ui.add_space(pad);
                     ui.vertical(|ui| {
                         ui.set_width((ui.available_width() - pad).max(120.0));
-                        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-                        ui.add_space(10.0);
+                        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                        ui.add_space(8.0);
                         let from = motion::mark(ui);
                         match page {
                             0 => {
@@ -289,13 +289,13 @@ impl App {
         let mut fresh = false;
         if all.is_empty() {
             ui.vertical_centered(|ui| {
-                ui.add_space(14.0);
+                ui.add_space(16.0);
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
                 super::pics::art(ui, p, super::pics::Art::Groups, r);
                 ui.add_space(8.0);
                 if self.locked() {
                     // I gruppi possono esserci: finché è chiusa non si sa.
-                    ui.label(RichText::new(tr("Cassaforte chiusa")).font(duck::display(17.0)));
+                    ui.label(RichText::new(tr("Cassaforte chiusa")).font(duck::display(duck::BODY)));
                     duck::caption(ui, p, tr("Per usare le connessioni salvate serve la password."));
                     ui.add_space(8.0);
                     if duck::primary_with(ui, p, Some('\u{eb74}'), tr("Sblocca")).clicked() {
@@ -303,7 +303,7 @@ impl App {
                     }
                     return;
                 }
-                ui.label(RichText::new(tr("Ancora nessun gruppo")).font(duck::display(17.0)));
+                ui.label(RichText::new(tr("Ancora nessun gruppo")).font(duck::display(duck::BODY)));
                 duck::caption(ui, p, tr("Metti insieme le macchine che comandi insieme: si aprono con un clic e ricevono gli stessi comandi."));
                 ui.add_space(8.0);
                 fresh = duck::primary_with(ui, p, Some('\u{ea60}'), tr("Nuovo gruppo")).clicked();
@@ -316,7 +316,6 @@ impl App {
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| drop(duck::caption(ui, p, &if all.len() == 1 { tr("1 gruppo").to_string() } else { tf!("{} gruppi", all.len()) })));
                 });
             });
-            ui.add_space(6.0);
         }
         if fresh {
             match self.safe {
@@ -330,18 +329,20 @@ impl App {
         duck::pairs(ui, |ui, wide| {
             for (n, g) in all.iter().enumerate() {
                 let from = motion::mark(ui);
-                let (r, resp, k) = duck::card(ui, p, vec2(wide, 78.0), false, g, Sense::click());
-                let tile = egui::Rect::from_center_size(r.left_center() + vec2(38.0, 0.0), Vec2::splat(46.0 + 3.0 * k));
+                let (r, resp, k) = duck::card(ui, p, vec2(wide, 48.0), false, g, Sense::click());
+                let tile = egui::Rect::from_center_size(r.left_center() + vec2(24.0, 0.0), Vec2::splat(32.0));
                 emblem(ui, p, &self.group_icon(g), tile);
                 let members = count(saved.iter().filter(|q| q.group == *g).count());
                 let (live, _) = self.group_state(g);
                 let state = if live > 0 { tf!("{}, aperte {}", members, live) } else { members };
                 let about = self.team(g).about;
-                let room = r.right() - tile.right() - 44.0;
-                let rows = if about.is_empty() { vec![(g.as_str(), 13.5, -9.0, p.label), (state.as_str(), 11.0, 10.0, p.label_2)] } else { vec![(g.as_str(), 13.5, -18.0, p.label), (about.as_str(), 11.5, 1.0, p.label_2), (state.as_str(), 11.0, 18.0, p.label_3)] };
+                let room = r.right() - tile.right() - 40.0;
+                let detail = if about.is_empty() { state } else { format!("{state} · {about}") };
+                let resp = resp.on_hover_text(&detail);
+                let rows = [(g.as_str(), duck::BODY, -8.0, p.label), (detail.as_str(), duck::NOTE, 8.0, p.label_2)];
                 for (text, size, y, c) in rows {
                     let l = duck::line(ui, text, size, c, room);
-                    ui.painter().galley(tile.right_center() + vec2(13.0, y - l.size().y / 2.0), l, c);
+                    ui.painter().galley(tile.right_center() + vec2(8.0, y - l.size().y / 2.0), l, c);
                 }
                 if live > 0 {
                     duck::mark(ui, tile.right_top() + vec2(-2.0, 2.0), 9.0, p.green);
@@ -376,13 +377,13 @@ impl App {
     /// La creazione guidata: nome e descrizione, poi l'icona. In cima si vede il gruppo prendere forma.
     fn team_new(&mut self, ui: &mut Ui, p: &Palette, all: &std::collections::BTreeSet<String>) {
         let Some(f) = &mut self.teams.fresh else { return };
-        ui.spacing_mut().item_spacing.y = 10.0;
+        ui.spacing_mut().item_spacing.y = duck::GAP;
         ui.vertical_centered(|ui| {
-            ui.label(RichText::new(tr("Nuovo gruppo")).font(duck::display(17.0)));
+            ui.label(RichText::new(tr("Nuovo gruppo")).font(duck::display(duck::BODY)));
             duck::steps(ui, p, &[tr("Nome"), tr("Icona")], usize::from(f.second));
         });
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 84.0), Sense::hover());
-        ui.painter().rect(r, duck::CARD, p.accent_soft, egui::Stroke::new(1.0_f32, duck::alpha(p.accent, 0x60)), egui::StrokeKind::Inside);
+        ui.painter().rect(r, duck::CARD, p.bg_field_alt, egui::Stroke::new(1.0_f32, duck::alpha(p.accent, 0x60)), egui::StrokeKind::Inside);
         let tile = egui::Rect::from_center_size(r.left_center() + vec2(44.0, 0.0), Vec2::splat(54.0));
         let from = motion::mark(ui);
         emblem(ui, p, &f.icon, tile);
@@ -391,7 +392,7 @@ impl App {
         motion::enter(ui, egui::Id::unique("icona del gruppo nuovo"), key, from, vec2(0.0, -12.0), 0.0);
         let name = if f.name.trim().is_empty() { tr("Il tuo gruppo") } else { f.name.trim() };
         let about = if f.about.trim().is_empty() { tr("A cosa serve") } else { f.about.trim() };
-        for (text, size, y, c) in [(name, 15.0, -10.0, p.label), (about, 11.5, 11.0, p.label_2)] {
+        for (text, size, y, c) in [(name, duck::BODY, -10.0, p.label), (about, duck::NOTE, 11.0, p.label_2)] {
             let g = duck::line(ui, text, size, c, r.right() - tile.right() - 28.0);
             ui.painter().galley(tile.right_center() + vec2(14.0, y - g.size().y / 2.0), g, c);
         }
@@ -519,7 +520,7 @@ impl App {
                 let rest = off + self.unopened(&g).len();
                 let about = self.team(&g).about;
                 ui.horizontal(|ui| {
-                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(60.0), Sense::click());
+                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(64.0), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Icona del gruppo…")));
                     let k = duck::hover(ui, &resp);
                     emblem(ui, p, &self.group_icon(&g), r.shrink(3.0 - 3.0 * k));
@@ -527,9 +528,9 @@ impl App {
                         *act = Some(Do::Icon(Whose::Group(g.clone())));
                     }
                     ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 4.0;
-                        ui.add_space(if about.is_empty() { 18.0 } else { 9.0 });
-                        ui.add(egui::Label::new(RichText::new(&g).font(duck::display(19.0))).truncate());
+                        ui.spacing_mut().item_spacing.y = duck::GAP;
+                        ui.add_space(if about.is_empty() { 16.0 } else { 8.0 });
+                        ui.add(egui::Label::new(RichText::new(&g).font(duck::display(duck::BODY))).truncate());
                         if !about.is_empty() {
                             ui.label(RichText::new(&about).color(p.label_2));
                         }
@@ -601,7 +602,7 @@ impl App {
                         }
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                             ui.add(egui::Label::new(&q.name).truncate());
-                            ui.add(egui::Label::new(RichText::new(q.endpoint()).size(11.0).color(p.label_2)).truncate());
+                            ui.add(egui::Label::new(RichText::new(q.endpoint()).size(duck::NOTE).color(p.label_2)).truncate());
                         });
                     });
                 });
@@ -684,12 +685,12 @@ fn emblem(ui: &Ui, p: &Palette, icon: &str, r: egui::Rect) {
 }
 
 fn title(ui: &mut Ui, p: &Palette, text: &str) {
-    ui.add_space(10.0);
-    ui.label(RichText::new(text.to_uppercase()).size(11.0).color(p.label_3));
+    ui.add_space(8.0);
+    ui.label(RichText::new(text.to_uppercase()).size(duck::NOTE).color(p.label_3));
 }
 
 fn card(ui: &mut Ui, p: &Palette, add: impl FnOnce(&mut Ui)) {
-    Frame::new().fill(p.bg_field_alt).stroke(egui::Stroke::new(1.0_f32, p.separator)).corner_radius(duck::PANEL).inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
+    Frame::new().fill(p.bg_field_alt).stroke(egui::Stroke::new(1.0_f32, p.separator)).corner_radius(duck::PANEL).inner_margin(Margin::symmetric(16, 16)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         add(ui);
     });

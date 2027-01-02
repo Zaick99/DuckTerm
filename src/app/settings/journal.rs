@@ -56,7 +56,7 @@ impl Log {
             Frame::new()
                 .inner_margin(Margin::symmetric(16, 0))
                 .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 6.0;
+                    ui.spacing_mut().item_spacing.y = duck::GAP;
                     if journal::failed() {
                         ui.colored_label(
                             sheet.p.red,
@@ -94,7 +94,6 @@ impl Log {
                     for row in rows.iter().rev().skip(self.page * PAGE).take(PAGE) {
                         ui.add(egui::Label::new(line(row)).wrap());
                     }
-                    ui.add_space(6.0);
                 });
         });
     }

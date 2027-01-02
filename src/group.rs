@@ -820,7 +820,7 @@ impl Group {
             ui.horizontal(|ui| {
                 // Nella griglia il nome è già nella testata del riquadro.
                 if !k.grid && !narrow {
-                    ui.label(RichText::new(if self.name.is_empty() { tr("Tutte") } else { &self.name }).size(12.5).strong());
+                    ui.label(RichText::new(if self.name.is_empty() { tr("Tutte") } else { &self.name }).font(duck::display(duck::NOTE)));
                 }
                 self.who(ui, p, members);
                 let hit = self.runs.last().map_or(0, |r| r.machines.iter().filter(|m| matches!(m.state, State::Done(Outcome::Hit))).count());
@@ -1061,7 +1061,7 @@ impl Group {
         let r = duck::drop(ui, &format!("{on}/{}", members.len()), Some(worst), true, |ui| {
             duck::menu_title(ui, tr("Le macchine che ricevono il comando"));
             // Il nome, come sta, e la spunta di chi riceve.
-            let font = FontId::proportional(11.0);
+            let font = FontId::proportional(duck::NOTE);
             for m in members {
                 let on = !self.excluded(m.tab, m.agent);
                 let (tone, tip) = state(m);
@@ -1071,7 +1071,7 @@ impl Group {
                 duck::mark(ui, r.left_center() + egui::vec2(11.0, 0.0), 6.0, tone);
                 let say = ui.painter().text(r.right_center() - egui::vec2(30.0, 0.0), egui::Align2::RIGHT_CENTER, tip, font.clone(), p.label_2);
                 let c = if on { p.label } else { p.label_3 };
-                let g = duck::line(ui, &m.name, 13.0, c, say.left() - r.left() - 30.0);
+                let g = duck::line(ui, &m.name, duck::NOTE, c, say.left() - r.left() - 30.0);
                 ui.painter().galley(r.left_center() + egui::vec2(22.0, -g.size().y / 2.0), g, c);
                 duck::tick(ui, r, on);
                 if resp.on_hover_text(tr("Riceve i comandi")).clicked() {

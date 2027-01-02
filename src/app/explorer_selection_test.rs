@@ -233,9 +233,15 @@ fn chosen_icons_stay_readable_with_every_accent() {
     let part = |c: u8| { let c = f32::from(c) / 255.0; if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) } };
     for id in 0..9 {
         for dark in [true, false] {
-            let c = picked(&duck::palette_for(dark, id));
-            let light = 0.2126 * part(c.r()) + 0.7152 * part(c.g()) + 0.0722 * part(c.b());
-            assert!(1.05 / (light + 0.05) >= 4.5, "{id} {dark} {c:?}");
+            let p = duck::palette_for(dark, id);
+            let c = picked(&p);
+            assert_eq!(c.r(), c.g());
+            assert_eq!(c.g(), c.b());
+            let light = |x: egui::Color32| 0.2126 * part(x.r()) + 0.7152 * part(x.g()) + 0.0722 * part(x.b());
+            for ink in [p.label, p.label_2] {
+                let (a, b) = (light(ink), light(c));
+                assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5, "{id} {dark} {c:?}");
+            }
         }
     }
 }

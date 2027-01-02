@@ -359,19 +359,19 @@ impl eframe::App for Face {
         let body = Rect::from_min_max(pos2(all.left() + 40.0, all.top() + 180.0), all.max - vec2(40.0, 24.0));
         ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
             ui.vertical_centered(|ui| {
-                duck::wordmark(ui, &p, 32.0);
-                ui.label(RichText::new(tf!("Versione {}", VERSION)).size(11.5).color(p.label_3));
+                duck::wordmark(ui, &p, duck::BODY);
+                ui.label(RichText::new(tf!("Versione {}", VERSION)).size(duck::NOTE).color(p.label_3));
                 ui.add_space(10.0);
                 let (head, text) = self.say(&stage);
                 let bad = matches!(stage, Stage::Failed(_));
-                ui.label(RichText::new(head).size(15.0).color(if bad { p.red } else { p.label }));
-                ui.label(RichText::new(text).size(12.0).color(p.label_2));
+                ui.label(RichText::new(head).size(duck::BODY).color(if bad { p.red } else { p.label }));
+                ui.label(RichText::new(text).size(duck::BODY).color(p.label_2));
                 if stage == Stage::Ask && self.task == Task::Install {
                     ui.add_space(12.0);
                     Frame::new().fill(p.bg_field_alt).stroke(Stroke::new(1.0_f32, p.separator)).corner_radius(duck::PANEL).inner_margin(Margin::symmetric(14, 9)).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let name = tr("Collegamento sul desktop");
-                            ui.label(RichText::new(name).size(13.0));
+                            ui.label(RichText::new(name).size(duck::NOTE));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if duck::switch(ui, &p, self.desk, 18.0, name).clicked() {
                                     self.desk = !self.desk;

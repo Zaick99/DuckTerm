@@ -537,12 +537,26 @@ Supprimer
 Löschen
 Excluir
 
-Eseguire su {} macchine?
-Run on {} machines?
-¿Ejecutar en {} máquinas?
-Exécuter sur {} machines ?
-Auf {} Rechnern ausführen?
-Executar em {} máquinas?
+Eseguire questo comando?
+Run this command?
+¿Ejecutar este comando?
+Exécuter cette commande ?
+Diesen Befehl ausführen?
+Executar este comando?
+
+macchina
+machine
+máquina
+machine
+Rechner
+máquina
+
+macchine
+machines
+máquinas
+machines
+Rechner
+máquinas
 
 Questo comando può cancellare dati o spegnere le macchine, e parte su tutte insieme.
 This command can erase data or shut the machines down, and it starts on all of them together.
@@ -7866,20 +7880,6 @@ DuckTerm s'est fermé avant d'avoir tout enregistré : les onglets et les textes
 DuckTerm wurde geschlossen, bevor alles gespeichert war: Tabs und Konsolentexte stammen von der letzten erfolgreichen Speicherung.
 O DuckTerm foi fechado antes de salvar tudo: abas e textos dos consoles são os do último salvamento bem-sucedido.
 
-Benvenuto in DuckTerm
-Welcome to DuckTerm
-Te damos la bienvenida a DuckTerm
-Bienvenue dans DuckTerm
-Willkommen bei DuckTerm
-Boas-vindas ao DuckTerm
-
-Prova in sessione privata
-Try a private session
-Probar en sesión privada
-Essayer en session privée
-Private Sitzung ausprobieren
-Testar em sessão privada
-
 Continua senza cassaforte
 Continue without a vault
 Continuar sin caja fuerte
@@ -8111,27 +8111,6 @@ Agent
 Agent
 Agente
 
-Da dove vuoi cominciare?
-Where do you want to start?
-¿Por dónde quieres empezar?
-Par où voulez-vous commencer ?
-Womit möchtest du beginnen?
-Por onde você quer começar?
-
-Connessioni e password in un file cifrato, che si apre solo con la tua password.
-Connections and passwords in an encrypted file that only your password opens.
-Conexiones y contraseñas en un archivo cifrado que solo abre tu contraseña.
-Connexions et mots de passe dans un fichier chiffré, ouvert seulement par votre mot de passe.
-Verbindungen und Passwörter in einer verschlüsselten Datei, die nur dein Passwort öffnet.
-Conexões e senhas em um arquivo cifrado que só a sua senha abre.
-
-OpenSSH, PuTTY e Tabby. Prima si crea la cassaforte in cui metterle.
-OpenSSH, PuTTY and Tabby. First you create the vault that will hold them.
-OpenSSH, PuTTY y Tabby. Primero se crea la caja fuerte donde guardarlas.
-OpenSSH, PuTTY et Tabby. On crée d'abord le coffre qui les contiendra.
-OpenSSH, PuTTY und Tabby. Zuerst wird der Tresor dafür erstellt.
-OpenSSH, PuTTY e Tabby. Primeiro se cria o cofre onde guardá-las.
-
 Testo e cronologia delle console non si salvano.
 Console text and history are not saved.
 El texto y el historial de las consolas no se guardan.
@@ -8173,3 +8152,45 @@ Nuevo procedimiento
 Nouvelle procédure
 Neuer Ablauf
 Novo procedimento
+
+Proteggi i tuoi dati
+Protect your data
+Protege tus datos
+Protégez vos données
+Daten schützen
+Proteja seus dados
+
+Scegli come salvare le connessioni.
+Choose how to save connections.
+Elige cómo guardar las conexiones.
+Choisissez comment enregistrer vos connexions.
+Wähle, wie du Verbindungen speicherst.
+Escolha como salvar as conexões.
+
+Cifra connessioni e password.
+Encrypt connections and passwords with one password.
+Cifra conexiones y contraseñas con una sola contraseña.
+Chiffrez connexions et mots de passe avec un mot de passe unique.
+Verbindungen und Passwörter mit einem Passwort verschlüsseln.
+Criptografe conexões e senhas com uma única senha.
+
+Importa profili
+Import profiles
+Importar perfiles
+Importer des profils
+Profile importieren
+Importar perfis
+
+Da OpenSSH, PuTTY o Tabby nella nuova cassaforte.
+From OpenSSH, PuTTY or Tabby into a new vault.
+De OpenSSH, PuTTY o Tabby a la nueva caja fuerte.
+Depuis OpenSSH, PuTTY ou Tabby vers le nouveau coffre.
+Aus OpenSSH, PuTTY oder Tabby in den neuen Tresor.
+De OpenSSH, PuTTY ou Tabby para o novo cofre.
+
+Importa backup
+Import backup
+Importar copia
+Importer une sauvegarde
+Backup importieren
+Importar backup

@@ -53,8 +53,7 @@ pub(super) enum Do {
 
 /// Lo spazio di un tasto della barra.
 pub fn cell() -> Vec2 {
-    let size = if duck::PHONE { 40.0 } else { 22.0 };
-    vec2(size + 4.0, size)
+    Vec2::splat(if duck::PHONE { 40.0 } else { 32.0 })
 }
 
 pub(super) fn bar_button(ui: &mut Ui, p: &Palette, plain: bool, name: &str) -> (egui::Pos2, egui::Response) {
@@ -210,7 +209,7 @@ impl Sheet<'_> {
             ui.add_space(8.0);
         }
         self.first = true;
-        let frame = Frame::new().fill(self.p.bg_field_alt.gamma_multiply(duck::cover())).stroke(Stroke::new(1.0_f32, self.p.separator)).corner_radius(duck::PANEL).inner_margin(Margin::symmetric(0, 4));
+        let frame = Frame::new().fill(self.p.bg_field_alt.gamma_multiply(duck::cover())).stroke(Stroke::new(1.0_f32, self.p.separator)).corner_radius(duck::PANEL).inner_margin(Margin::ZERO);
         frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -230,14 +229,14 @@ impl Sheet<'_> {
             ui.painter().hline(r.x_range(), ui.cursor().top(), Stroke::new(1.0_f32, p.separator));
         }
         let under = ui.painter().add(Shape::Noop);
-        let done = Frame::new().inner_margin(Margin::symmetric(16, 9)).show(ui, |ui| {
+        let done = Frame::new().inner_margin(Margin::symmetric(16, 8)).show(ui, |ui| {
             let text = |ui: &mut Ui| {
                 if note.is_empty() {
                     ui.add(egui::Label::new(name).wrap());
                     return;
                 }
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 3.0;
+                    ui.spacing_mut().item_spacing.y = 8.0;
                     ui.label(name);
                     duck::caption(ui, p, note);
                 });
@@ -252,7 +251,7 @@ impl Sheet<'_> {
                     ui.set_min_height(tall);
                     let step = matches!(lead, Some(Lead::Step(_)));
                     if let Some(l) = lead {
-                        let (r, _) = ui.allocate_exact_size(Vec2::splat(if step { 32.0 } else { 26.0 }), Sense::hover());
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(if step { 32.0 } else { 24.0 }), Sense::hover());
                         let (glyph, size) = match l {
                             Lead::Step(g) => {
                                 ui.painter().rect_filled(r, duck::CONTROL, p.accent_soft);
@@ -262,7 +261,7 @@ impl Sheet<'_> {
                         if let Some(g) = glyph {
                             ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, g, FontId::proportional(size), p.accent);
                         }
-                        ui.add_space(6.0);
+                        ui.add_space(8.0);
                     }
                     // Il selettore dei colori con il campione richiede 220 + 62 punti più i margini.
                     let width = ui.available_width();
@@ -276,6 +275,8 @@ impl Sheet<'_> {
                     }
                 });
             }
+            let height = ui.min_rect().height();
+            ui.add_space(duck::grid(height).max(32.0) - height);
         });
         let now = ui.input(|i| i.time);
         if let Some((_, since)) = self.show.as_mut().filter(|s| s.0 == name) {
@@ -337,12 +338,12 @@ impl Sheet<'_> {
             return h.push(Hit { section: self.section, name: title.into(), note: text.into() });
         }
         self.head(ui, title);
-        let frame = Frame::new().fill(duck::alpha(tone, 0x14)).stroke(Stroke::new(1.0_f32, duck::alpha(tone, 0x50))).corner_radius(duck::PANEL).inner_margin(Margin::symmetric(16, 12));
+        let frame = Frame::new().fill(duck::alpha(tone, 0x14)).stroke(Stroke::new(1.0_f32, duck::alpha(tone, 0x50))).corner_radius(duck::PANEL).inner_margin(Margin::symmetric(16, 16));
         frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_top(|ui| {
                 ui.label(RichText::new(glyph).size(15.0).color(tone));
-                ui.add_space(6.0);
+                ui.add_space(8.0);
                 ui.vertical(|ui| ui.label(text));
             });
         });
@@ -350,24 +351,24 @@ impl Sheet<'_> {
     }
 
     fn head(&self, ui: &mut Ui, title: &str) {
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            ui.add_space(16.0);
-            ui.add(egui::Label::new(RichText::new(title.to_uppercase()).size(11.0).color(self.p.label_3)).wrap());
+        ui.add_space(24.0);
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 16.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.add(egui::Label::new(RichText::new(title.to_uppercase()).size(duck::NOTE).color(self.p.label_3)).wrap());
         });
+        ui.add_space(8.0);
     }
 }
 
 /// «ESC Esci», col tasto disegnato: si preme qui o sulla tastiera.
 fn leave(ui: &mut Ui, p: &Palette) -> bool {
-    let word = ui.painter().layout_no_wrap(tr("esci").into(), FontId::proportional(12.5), p.label_2);
-    let (r, resp) = ui.allocate_exact_size(vec2(word.size().x + 58.0, 32.0), Sense::click());
+    let word = ui.painter().layout_no_wrap(tr("esci").into(), FontId::proportional(duck::NOTE), p.label_2);
+    let (r, resp) = ui.allocate_exact_size(vec2(word.size().x + 64.0, 32.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("esci")));
     if resp.hovered() || resp.has_focus() {
         ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
     }
-    let key = Rect::from_min_size(r.min + vec2(8.0, 6.0), vec2(34.0, 19.0));
-    pics::cap(ui, p, key, "ESC", 10.0);
+    let key = Rect::from_min_size(r.min + vec2(8.0, 8.0), vec2(40.0, 16.0));
+    pics::cap(ui, p, key, "ESC", duck::NOTE);
     let at = pos2(key.right() + 8.0, r.center().y - word.size().y / 2.0);
     ui.painter().galley(at, word, p.label_2);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -455,12 +456,12 @@ fn picture(ui: &mut Ui, p: &Palette, theme: ThemeChoice, name: &str, on: bool) -
     }
     let line = if on { Stroke::new(2.0_f32, p.accent) } else { Stroke::new(1.0_f32, if resp.hovered() { p.label_3 } else { p.border }) };
     ui.painter().rect_stroke(w, 4, line, StrokeKind::Outside);
-    ui.painter().text(pos2(w.center().x, r.bottom() - 9.0), egui::Align2::CENTER_CENTER, name, FontId::proportional(12.0), if on { p.label } else { p.label_2 });
+    ui.painter().text(pos2(w.center().x, r.bottom() - 9.0), egui::Align2::CENTER_CENTER, name, FontId::proportional(duck::NOTE), if on { p.label } else { p.label_2 });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 fn swatch(ui: &mut Ui, x: &Scheme) {
-    let (r, _) = ui.allocate_exact_size(vec2(62.0, 16.0), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(64.0, 16.0), Sense::hover());
     let c = |c: alacritty_terminal::vte::ansi::Rgb| Color32::from_rgb(c.r, c.g, c.b);
     ui.painter().rect_filled(r, duck::CONTROL, c(x.bg));
     for (i, k) in [1usize, 3, 2, 6, 4, 5].iter().enumerate() {
@@ -550,8 +551,8 @@ impl App {
         let narrow = small && !self.prefs.wide;
         // Cercando in una finestra stretta, accanto all'elenco alla pagina resterebbe una striscia.
         let alone = small && !narrow && ui.available_width() < 520.0;
-        let side = Panel::left("sezioni").exact_size(if alone { ui.available_width() } else if narrow { 58.0 } else { 212.0 }).resizable(false);
-        side.frame(Frame::new().fill(p.bg_sidebar).inner_margin(Margin { left: 10, right: 10, top: 14, bottom: 10 })).show(ui, |ui| self.side(ui, p, narrow, &mut act));
+        let side = Panel::left("sezioni").exact_size(if alone { ui.available_width() } else if narrow { 96.0 } else { 256.0 }).resizable(false);
+        side.frame(Frame::new().fill(p.bg_sidebar).inner_margin(Margin::same(24))).show(ui, |ui| self.side(ui, p, narrow, &mut act));
         if !alone {
             CentralPanel::default().frame(Frame::new().fill(p.bg_content)).show(ui, |ui| quit |= self.section(ui, p, &mut act));
         }
@@ -666,11 +667,11 @@ impl App {
         if self.prefs.inside {
             CentralPanel::default().frame(Frame::new().fill(p.bg_content)).show(ui, |ui| up |= self.section(ui, p, act));
         } else {
-            let f = Frame::new().fill(p.bg_content).inner_margin(Margin { left: 14, right: 14, top: 12, bottom: 0 });
+            let f = Frame::new().fill(p.bg_content).inner_margin(Margin { left: 24, right: 24, top: 24, bottom: 0 });
             CentralPanel::default().frame(f).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     up |= duck::back(ui, p);
-                    ui.label(RichText::new(tr("Impostazioni")).size(19.0));
+                    ui.label(RichText::new(tr("Impostazioni")).size(duck::BODY));
                 });
                 ui.add_space(8.0);
                 self.side(ui, p, false, act);
@@ -687,21 +688,22 @@ impl App {
 
     /// L'elenco delle sezioni, o le impostazioni trovate.
     fn side(&mut self, ui: &mut Ui, p: &Palette, narrow: bool, act: &mut Option<Do>) {
+        ui.spacing_mut().item_spacing.y = 0.0;
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 9.0;
-            let (r, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
             egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, r);
             if !narrow {
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    duck::wordmark(ui, p, 20.0);
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    duck::wordmark(ui, p, duck::BODY);
                     duck::caption(ui, p, &tf!("Versione {}", env!("CARGO_PKG_VERSION")));
                 });
             }
         });
-        ui.add_space(12.0);
+        ui.add_space(16.0);
         if narrow {
-            let (r, resp) = ui.allocate_exact_size(vec2(38.0, 30.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Cerca…")));
             if resp.hovered() {
                 ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
@@ -714,7 +716,7 @@ impl App {
                 self.prefs.search();
             }
         } else {
-            let field = ui.add(duck::field(&mut self.prefs.find).id_salt("cerca").hint_text(tr("Cerca…")).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 6)));
+            let field = ui.add(duck::field(&mut self.prefs.find).id_salt("cerca").hint_text(tr("Cerca…")).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 8)).min_size(vec2(0.0, 48.0)).align(egui::Align2::LEFT_CENTER));
             if std::mem::take(&mut self.prefs.focus) {
                 field.request_focus();
             }
@@ -723,7 +725,7 @@ impl App {
                 self.prefs.wide = false;
             }
         }
-        ui.add_space(8.0);
+        ui.add_space(32.0);
         if let Some((index, title)) = self.tabs.iter().enumerate().find_map(|(i, tab)| match &tab.page {
             Page::Term(t) if t.ask.is_some() || t.s.shared.has_ask() => Some((i, t.s.profile.title())),
             _ => None,
@@ -755,15 +757,15 @@ impl App {
             }
             for (n, h) in found.into_iter().enumerate() {
                 let s = &sections()[h.section];
-                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
+                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &h.name));
                 if resp.hovered() || resp.has_focus() {
                     ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
                 }
-                self.badge(ui, p, h.section, Rect::from_center_size(r.left_center() + vec2(19.0, 0.0), Vec2::splat(26.0)));
-                for (text, size, y, c) in [(h.name.as_str(), 12.5, -7.0, p.label), (s.title, 11.0, 9.0, p.label_3)] {
-                    let g = duck::line(ui, text, size, c, r.width() - 47.0);
-                    ui.painter().galley(r.left_center() + vec2(41.0, y - g.size().y / 2.0), g, c);
+                self.badge(ui, p, h.section, Rect::from_center_size(r.left_center() + vec2(24.0, 0.0), Vec2::splat(32.0)));
+                for (text, size, y, c) in [(h.name.as_str(), duck::BODY, -8.0, p.label), (s.title, duck::NOTE, 8.0, p.label_3)] {
+                    let g = duck::line(ui, text, size, c, r.width() - 56.0);
+                    ui.painter().galley(r.left_center() + vec2(48.0, y - g.size().y / 2.0), g, c);
                 }
                 // Invio nella casella apre la prima.
                 let enter = n == 0 && ui.input(|i| i.key_pressed(Key::Enter));
@@ -796,44 +798,41 @@ impl App {
     fn list(&mut self, ui: &mut Ui, p: &Palette, narrow: bool) -> Option<(usize, Option<String>)> {
         let mut open = None;
         let news = matches!(self.updater.state(), State::Ready(..) | State::Offer(_) | State::ByHand(..));
-        ui.spacing_mut().item_spacing.y = 1.0;
+        ui.spacing_mut().item_spacing.y = 8.0;
         let plate = ui.painter().add(Shape::Noop);
         let top = ui.cursor().top();
         let mut group = "";
         for (k, s) in sections().iter().enumerate() {
             if s.group != group {
                 if !group.is_empty() {
-                    ui.add_space(if narrow { 8.0 } else { 14.0 });
+                    ui.add_space(24.0);
                 }
                 if !narrow && !group.is_empty() {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.add_space(6.0);
-                        ui.label(RichText::new(s.group.to_uppercase()).font(duck::display(10.0)).color(p.label_2));
+                    ui.allocate_ui_with_layout(vec2(ui.available_width(), 16.0), Layout::left_to_right(Align::Center), |ui| {
+                        ui.label(RichText::new(s.group.to_uppercase()).font(duck::display(duck::NOTE)).color(p.label_2));
                     });
-                    ui.add_space(3.0);
                 }
                 group = s.group;
             }
             let on = k == self.prefs.at && !duck::PHONE;
             let label = (!narrow).then(|| {
-                let reserved = if k == UPDATES && news { 63.0 } else { 47.0 };
-                ui.painter().layout(s.title.into(), duck::display(12.5), if on { p.accent_text } else { p.label }, (ui.available_width() - reserved).max(1.0))
+                let reserved = if k == UPDATES && news { 72.0 } else { 56.0 };
+                ui.painter().layout(s.title.into(), duck::display(duck::BODY), if on { p.accent_text } else { p.label_2 }, (ui.available_width() - reserved).max(1.0))
             });
-            let height = label.as_ref().map_or(0.0, |g| g.size().y + 8.0).max(if duck::PHONE { 46.0 } else { 38.0 });
+            let height = label.as_ref().map_or(48.0, |g| duck::grid(g.size().y + 8.0).max(48.0));
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, s.title));
             if on {
                 // L'evidenza è una sola, e scivola sulla sezione scelta.
                 let y = top + motion::slide(ui.ctx(), ui.scope_id().with("evidenza"), r.top() - top, r.top() - top, 0.34, motion::back);
                 let at = Rect::from_min_size(pos2(r.left(), y), r.size());
-                ui.painter().set(plate, Shape::rect_filled(at, duck::CONTROL, p.accent_soft));
+                ui.painter().set(plate, Shape::rect_filled(at, duck::CONTROL, p.chosen));
             } else if resp.hovered() || resp.has_focus() {
                 ui.painter().rect_filled(r, duck::CONTROL, p.bg_hover);
             }
-            self.badge(ui, p, k, Rect::from_center_size(r.left_center() + vec2(19.0, 0.0), Vec2::splat(26.0)));
+            self.badge(ui, p, k, Rect::from_center_size(r.left_center() + vec2(24.0, 0.0), Vec2::splat(32.0)));
             if let Some(label) = label {
-                ui.painter().galley(r.left_center() + vec2(41.0, -label.size().y / 2.0), label, p.label);
+                ui.painter().galley(r.left_center() + vec2(48.0, -label.size().y / 2.0), label, p.label);
             }
             if k == UPDATES && news {
                 ui.painter().circle_filled(if narrow { r.right_top() + vec2(-6.0, 6.0) } else { r.right_center() - vec2(12.0, 0.0) }, 3.5, p.accent);
@@ -848,14 +847,15 @@ impl App {
 
     /// Dice se si è scelto di uscire.
     fn section(&mut self, ui: &mut Ui, p: &Palette, act: &mut Option<Do>) -> bool {
+        ui.spacing_mut().item_spacing.y = 0.0;
         let mut quit = false;
         let k = self.prefs.at;
         let all = sections();
         let s = &all[k];
-        // La colonna sta al centro, larga quanto si legge bene.
+        // Testata e contenuto condividono lo stesso margine.
         let column = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
             let r = ui.available_rect_before_wrap();
-            let pad = ((r.width() - 720.0) / 2.0).max(if r.width() < 520.0 { 12.0 } else { 24.0 });
+            let pad = 24.0;
             ui.scope_builder(UiBuilder::new().max_rect(r.shrink2(vec2(pad, 0.0))), |ui| add(ui));
         };
         let from = motion::mark(ui);
@@ -863,7 +863,7 @@ impl App {
         let head = if k == CONNECT && !self.locked() { self.form.headline() } else { None };
         let (kicker, title, about) = head.unwrap_or((s.group, s.title, s.about));
         let art = self.art(k);
-        ui.add_space(14.0);
+        ui.add_space(24.0);
         column(ui, &mut |ui| {
             ui.horizontal(|ui| {
                 if duck::PHONE {
@@ -872,27 +872,27 @@ impl App {
                         let (r, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
                         pics::art(ui, p, art, r);
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            ui.add(egui::Label::new(RichText::new(title).font(duck::display(18.0))).wrap());
+                            ui.add(egui::Label::new(RichText::new(title).font(duck::display(duck::BODY))).wrap());
                         });
                     });
                     return;
                 }
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
                 pics::art(ui, p, art, r);
-                ui.add_space(10.0);
+                ui.add_space(8.0);
                 ui.vertical(|ui| {
                     // Il tasto per uscire ha il suo posto: la riga va a capo prima di finirci sotto.
                     ui.set_max_width((ui.available_width() - 112.0).max(120.0));
-                    ui.spacing_mut().item_spacing.y = 3.0;
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(kicker.to_uppercase()).size(10.5).color(p.accent_text));
-                    ui.label(RichText::new(title).font(duck::display(19.0)));
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(kicker.to_uppercase()).size(duck::NOTE).color(p.label_3));
+                    ui.label(RichText::new(title).font(duck::display(duck::BODY)));
                     duck::caption(ui, p, about);
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| quit = leave(ui, p));
             });
         });
-        ui.add_space(4.0);
+        ui.add_space(8.0);
         if k == CONNECT {
             self.connections(ui, p);
             self.motion.track(ui, Id::unique(("sezione", k)), from, Style::Rise(self.prefs.from), false);
@@ -1177,7 +1177,7 @@ impl App {
                 }),
                 _ => sheet.row(ui, tr("Cerca una versione nuova"), "", |ui| {
                     let busy = matches!(s, State::Checking | State::Downloading(_) | State::Installing(_) | State::Installed(_));
-                    if ui.add_enabled(!busy, egui::Button::new(tr("Controlla ora"))).clicked() {
+                    if ui.add_enabled_ui(!busy, |ui| duck::soft(ui, tr("Controlla ora"))).inner.clicked() {
                         let ctx = ui.ctx().clone();
                         self.updater.check(&ctx);
                     }
@@ -1215,7 +1215,7 @@ impl App {
             sheet.row(ui, &title, tr("Menu, pagine e avvisi. Vale subito."), |ui| {
                 let name = |c: &str| lang::ALL.iter().find(|l| l.0 == c).map_or(tr("Come il sistema"), |l| l.1);
                 let was = s.language.clone();
-                duck::combo("lingua").width(220.0).height(380.0).selected_text(name(&s.language)).show_ui(ui, |ui| {
+                duck::combo("lingua").width(224.0).height(400.0).selected_text(name(&s.language)).show_ui(ui, |ui| {
                     duck::choice(ui, &mut s.language, String::new(), tr("Come il sistema"));
                     for (code, l) in lang::ALL {
                         duck::choice(ui, &mut s.language, code.into(), l);
@@ -1263,7 +1263,8 @@ impl App {
             if !duck::PHONE {
                 sheet.tall = pics::SIZE.y;
                 sheet.row(ui, tr("Trasparenza della finestra"), tr("Lascia intravedere quello che c'è dietro. Il testo resta pieno."), |ui| {
-                    let mut moved = ui.add(DragValue::new(&mut s.transparency).range(0..=duck::CLEAREST).suffix("%")).changed();
+                    duck::caption(ui, p, "%");
+                    let mut moved = ui.add(DragValue::new(&mut s.transparency).range(0..=duck::CLEAREST)).changed();
                     ui.scope(|ui| {
                         ui.spacing_mut().slider_width = 150.0;
                         // Sul fondo del riquadro la barra di egui non si distinguerebbe.
@@ -1286,7 +1287,7 @@ impl App {
         });
         sheet.card(ui, tr("Terminale"), |ui, sheet| {
             if sheet.hits.is_none() {
-                Frame::new().inner_margin(Margin { left: 16, right: 16, top: 12, bottom: 12 }).show(ui, |ui| sample(ui, sheet.p, &schemes::pick(&s.scheme, ui.visuals().dark_mode), s.font_size, s.tint));
+                Frame::new().inner_margin(Margin { left: 16, right: 16, top: 16, bottom: 16 }).show(ui, |ui| sample(ui, sheet.p, &schemes::pick(&s.scheme, ui.visuals().dark_mode), s.font_size, s.tint));
             }
             sheet.row(ui, tr("Colori del terminale"), tr("Quello di Duck segue il tema"), |ui| {
                 let auto = tr("Duck, segue il tema");
@@ -1297,7 +1298,7 @@ impl App {
                     _ => n.to_string(),
                 };
                 let now = if s.scheme.is_empty() { auto.to_string() } else { shown(&s.scheme) };
-                duck::combo("schema").width(220.0).height(380.0).selected_text(now).show_ui(ui, |ui| {
+                duck::combo("schema").width(224.0).height(400.0).selected_text(now).show_ui(ui, |ui| {
                     duck::choice(ui, &mut s.scheme, String::new(), auto);
                     for x in schemes::all() {
                         ui.horizontal(|ui| {
@@ -1396,7 +1397,7 @@ impl App {
                 }
             });
             sheet.row(ui, tr("Comandi ricordati"), tr("Cifrati nella cassaforte; a cassaforte chiusa non si scrivono"), |ui| {
-                if ui.add_enabled(!empty, egui::Button::new(tr("Dimentica tutti"))).clicked() {
+                if ui.add_enabled_ui(!empty, |ui| duck::soft(ui, tr("Dimentica tutti"))).inner.clicked() {
                     *act = Some(Do::Forget);
                 }
             });
@@ -1408,7 +1409,7 @@ impl App {
         let grab = std::mem::take(&mut self.grab) && self.dialog.is_none();
         self.zones.groups.clear();
         if self.locked() {
-            ui.add_space(ui.available_height() * 0.12);
+            ui.add_space(duck::grid(ui.available_height() * 0.12));
             return self.lock_face(ui, p, grab);
         }
         let ctx = ui.ctx().clone();

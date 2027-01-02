@@ -1024,8 +1024,8 @@ impl View {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             egui::Tooltip::for_widget(&resp).at_pointer().show(|ui| {
                 ui.set_max_width(420.0);
-                ui.label(egui::RichText::new(host).strong());
-                ui.label(egui::RichText::new(&url).monospace().size(11.0));
+                ui.label(egui::RichText::new(host).font(duck::display(duck::BODY)));
+                ui.label(egui::RichText::new(&url).monospace().size(duck::NOTE));
             });
         }
         if let Some(pos) = resp.interact_pointer_pos() {

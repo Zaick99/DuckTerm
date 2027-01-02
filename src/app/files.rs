@@ -188,8 +188,8 @@ pub fn strips(ui: &mut Ui, p: &Palette, area: Rect, low: bool, all: Vec<Strip>) 
             Some(crate::term::lock(&one.note).clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| tail(&one.place(), 42))
         };
         let text = paint.with_clip_rect(Rect::from_min_max(r.min + vec2(28.0, 0.0), r.max - vec2(28.0, 0.0)).intersect(area));
-        text.text(r.left_top() + vec2(28.0, 13.0), Align2::LEFT_CENTER, cut(&one.label, 34), FontId::proportional(12.5), p.label);
-        text.text(r.left_top() + vec2(28.0, 27.0), Align2::LEFT_CENTER, say, FontId::proportional(11.0), if bad.is_empty() { p.label_2 } else { p.red });
+        text.text(r.left_top() + vec2(28.0, 13.0), Align2::LEFT_CENTER, cut(&one.label, 34), FontId::proportional(duck::NOTE), p.label);
+        text.text(r.left_top() + vec2(28.0, 27.0), Align2::LEFT_CENTER, say, FontId::proportional(duck::NOTE), if bad.is_empty() { p.label_2 } else { p.red });
         let k = if running || halted { if total > 0 { done as f32 / total as f32 } else { 0.0 } } else { 1.0 };
         paint.rect_filled(Rect::from_min_max(pos2(r.left() + 1.0, r.bottom() - 2.5), pos2(r.left() + 1.0 + (r.width() - 2.0) * k.min(1.0), r.bottom() - 1.0)), 0, tone);
         let x = Rect::from_center_size(r.right_top() + vec2(-15.0, 14.0), Vec2::splat(22.0));
@@ -683,7 +683,7 @@ impl App {
             };
             text = format!("{text} · {to}");
         }
-        let g = paint.layout_no_wrap(text.clone(), FontId::proportional(12.5), p.label);
+        let g = paint.layout_no_wrap(text.clone(), FontId::proportional(duck::NOTE), p.label);
         let size = g.size() + vec2(38.0, 12.0);
         let screen = ctx.content_rect();
         let dir = self.is_folder(load);

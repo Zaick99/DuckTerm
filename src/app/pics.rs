@@ -51,7 +51,7 @@ impl Art {
 
 /// La cornice di un dialogo.
 pub fn dialog_frame(style: &egui::Style) -> egui::Frame {
-    egui::Frame::popup(style).inner_margin(20).corner_radius(14)
+    egui::Frame::popup(style).inner_margin(24).corner_radius(16)
 }
 
 /// La testata di un dialogo: la figura, di cosa si parla, il titolo e una riga di spiegazione. Figura e
@@ -69,21 +69,21 @@ pub fn hero(ui: &mut Ui, p: &Palette, a: Art, title: &str, note: &str) {
         crate::motion::enter(ui, id.with("figura"), 0, from, vec2(-14.0, 0.0), 0.0);
         let from = crate::motion::mark(ui);
         ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 3.0;
-            let lines = ui.painter().layout(title.into(), duck::display(17.0), p.label, ui.available_width()).rows.len();
+            ui.spacing_mut().item_spacing.y = duck::GAP;
+            let lines = ui.painter().layout(title.into(), duck::display(duck::BODY), p.label, ui.available_width()).rows.len();
             // Una riga sola sta a metà della figura.
             if note.is_empty() && lines == 1 {
-                ui.add_space((side - 40.0) / 2.0);
+                ui.add_space((side - 48.0) / 2.0);
             }
-            ui.label(egui::RichText::new(a.about().to_uppercase()).size(10.5).color(if bad { p.red } else { p.accent_text }));
-            ui.add(egui::Label::new(egui::RichText::new(title).font(duck::display(17.0)).color(p.label)).wrap());
+            ui.label(egui::RichText::new(a.about().to_uppercase()).size(duck::NOTE).color(if bad { p.red } else { p.label_3 }));
+            ui.add(egui::Label::new(egui::RichText::new(title).font(duck::display(duck::BODY)).color(p.label)).wrap());
             if !note.is_empty() {
-                ui.add(egui::Label::new(egui::RichText::new(note).size(12.5).color(p.label_2)).wrap());
+                ui.add(egui::Label::new(egui::RichText::new(note).size(duck::NOTE).color(p.label_2)).wrap());
             }
         });
         crate::motion::enter(ui, id.with("testo"), 0, from, vec2(12.0, 0.0), 0.06);
     });
-    ui.add_space(10.0);
+    ui.add_space(24.0);
 }
 
 /// Una scheda da scegliere: la figura, il nome, cosa fa e la freccia. `n` è il posto nella fila, da cui
@@ -96,16 +96,15 @@ pub fn entry(ui: &mut Ui, p: &Palette, a: Art, title: &str, note: &str, size: Ve
     let at = Rect::from_center_size(r.left_center() + vec2(size.y / 2.0, 0.0), Vec2::splat(side + 5.0 * k));
     art(ui, p, a, at);
     let left = r.left() + size.y;
-    let big = size.y > 80.0;
-    let room = r.right() - left - 34.0;
-    let mut job = egui::text::LayoutJob::simple_singleline(title.into(), duck::display(if big { 15.0 } else { 13.5 }), p.label);
+    let room = r.right() - left - 32.0;
+    let mut job = egui::text::LayoutJob::simple_singleline(title.into(), duck::display(duck::BODY), if on { p.accent_text } else { p.label });
     job.wrap = egui::text::TextWrapping::truncate_at_width(room);
     let name = ui.painter().layout_job(job);
-    let mut job = egui::text::LayoutJob::simple(note.into(), FontId::proportional(11.5), p.label_2, room);
+    let mut job = egui::text::LayoutJob::simple(note.into(), FontId::proportional(duck::NOTE), p.label_2, room);
     job.wrap.max_rows = 2;
     let about = ui.painter().layout_job(job);
-    let top = r.center().y - (name.size().y + 3.0 + about.size().y) / 2.0;
-    let under = top + name.size().y + 3.0;
+    let top = r.center().y - (name.size().y + duck::GAP + about.size().y) / 2.0;
+    let under = top + name.size().y + duck::GAP;
     ui.painter().galley(pos2(left, top), name, p.label);
     ui.painter().galley(pos2(left, under), about, p.label_2);
     let c = r.right_center() - vec2(18.0 - 4.0 * k, 0.0);
@@ -126,8 +125,8 @@ pub fn tally(ui: &mut Ui, p: &Palette, items: &[(usize, &str)]) {
             let k = crate::motion::slide(ui.ctx(), resp.id.with("conta"), 0.0, *n as f32, 0.5, crate::motion::out);
             let hot = *n > 0 && i == 0;
             ui.painter().rect(r, duck::CARD, p.bg_field_alt, Stroke::new(1.0_f32, if hot { duck::alpha(p.accent, 0x60) } else { p.separator }), StrokeKind::Inside);
-            ui.painter().text(r.center() - vec2(0.0, 9.0), Align2::CENTER_CENTER, k.round() as usize, duck::display(20.0), if hot { p.accent_text } else { p.label });
-            let g = duck::line(ui, label, 11.0, p.label_2, wide - 8.0);
+            ui.painter().text(r.center() - vec2(0.0, 9.0), Align2::CENTER_CENTER, k.round() as usize, duck::display(duck::BODY), if hot { p.accent_text } else { p.label });
+            let g = duck::line(ui, label, duck::NOTE, p.label_2, wide - 8.0);
             ui.painter().galley(pos2(r.center().x - g.size().x / 2.0, r.bottom() - 21.0), g, p.label_2);
         }
     });
@@ -165,13 +164,13 @@ pub fn landing(ui: &mut Ui, p: &Palette, file: Option<(&str, &str)>, empty: &str
     let (x, room) = (r.left() + 84.0, r.width() - 98.0);
     match file {
         Some((name, place)) => {
-            let g = duck::line(ui, name, 14.0, p.label, room);
+            let g = duck::line(ui, name, duck::BODY, p.label, room);
             ui.painter().galley(pos2(x, r.center().y - 19.0), g, p.label);
-            let g = duck::path_line(ui, place, 11.5, p.label_2, room);
+            let g = duck::path_line(ui, place, duck::NOTE, p.label_2, room);
             ui.painter().galley(pos2(x, r.center().y + 3.0), g, p.label_2);
         }
         None => {
-            let g = ui.painter().layout(empty.into(), FontId::proportional(13.0), p.label, room);
+            let g = ui.painter().layout(empty.into(), FontId::proportional(duck::NOTE), p.label, room);
             ui.painter().galley(pos2(x, r.center().y - g.size().y / 2.0), g, p.label);
         }
     }
@@ -192,9 +191,9 @@ pub fn acts(ui: &mut Ui, p: &Palette, items: &[(String, String)], key: &str) {
                 duck::plate(ui, p, r, if name == key { '\u{eb11}' } else { '\u{ea85}' });
                 ui.vertical(|ui| {
                     ui.add_space(3.0);
-                    ui.label(egui::RichText::new(name).size(11.0).color(p.label_2));
+                    ui.label(egui::RichText::new(name).size(duck::NOTE).color(p.label_2));
                     let text: String = text.chars().map(|c| if c.is_control() { '·' } else { c }).collect();
-                    ui.add(egui::Label::new(egui::RichText::new(text).monospace().size(11.5)).wrap());
+                    ui.add(egui::Label::new(egui::RichText::new(text).monospace().size(duck::NOTE)).wrap());
                     ui.add_space(4.0);
                 });
             });
@@ -232,10 +231,9 @@ pub fn art(ui: &Ui, _p: &Palette, a: Art, r: Rect) {
 /// Il contenuto di un dialogo. Sul telefono, con la tastiera aperta, può essere più alto dello schermo: scorre,
 /// così i tasti in fondo si raggiungono sempre.
 pub fn fit<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    if !duck::PHONE {
-        return add(ui);
-    }
-    let room = (ui.ctx().content_rect().height() - 48.0).max(80.0);
+    ui.spacing_mut().item_spacing = Vec2::splat(duck::GAP);
+    let inset = if duck::PHONE { 144.0 } else { 64.0 };
+    let room = (ui.ctx().content_rect().height() - inset).max(80.0);
     egui::ScrollArea::vertical().id_salt("dialogo che scorre").max_height(room).min_scrolled_height(room).show(ui, add).inner
 }
 
@@ -293,7 +291,7 @@ fn split(keys: &str) -> Vec<&str> {
 /// Una combinazione disegnata; non si preme.
 pub fn keys(ui: &mut Ui, p: &Palette, combo: &str) {
     const TALL: f32 = 24.0;
-    let caps: Vec<(&str, f32)> = split(combo).into_iter().map(|k| (k, (ui.painter().layout_no_wrap(k.into(), FontId::proportional(11.5), p.label).size().x + 14.0).max(TALL))).collect();
+    let caps: Vec<(&str, f32)> = split(combo).into_iter().map(|k| (k, (ui.painter().layout_no_wrap(k.into(), FontId::proportional(duck::NOTE), p.label).size().x + 14.0).max(TALL))).collect();
     let wide = caps.iter().map(|c| c.1 + 5.0).sum::<f32>() - 5.0;
     let (r, resp) = ui.allocate_exact_size(vec2(wide, TALL + 4.0), Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, combo));
@@ -301,12 +299,12 @@ pub fn keys(ui: &mut Ui, p: &Palette, combo: &str) {
     for (k, w) in caps {
         let key = Rect::from_min_size(pos2(x, r.top() + 1.0), vec2(w, TALL));
         if k == "→" {
-            cap(ui, p, key, "", 1.0);
+            cap(ui, p, key, "", duck::NOTE);
             let (c, s) = (key.center(), Stroke::new(1.4_f32, p.label));
             ui.painter().line_segment([c - vec2(5.0, 0.0), c + vec2(5.0, 0.0)], s);
             ui.painter().line(vec![c + vec2(1.5, -3.5), c + vec2(5.0, 0.0), c + vec2(1.5, 3.5)], s);
         } else {
-            cap(ui, p, key, k, 11.5);
+            cap(ui, p, key, k, duck::NOTE);
         }
         x += w + 5.0;
     }
@@ -341,7 +339,7 @@ pub enum Pic {
     Private,
 }
 
-pub const SIZE: Vec2 = vec2(64.0, 42.0);
+pub const SIZE: Vec2 = vec2(64.0, 48.0);
 
 /// Quanto dura la caduta, coi cerchi che si allargano.
 const FALL: f64 = 1.6;
@@ -470,9 +468,9 @@ pub fn safe_mode(ui: &mut Ui, p: &Palette, on: bool) -> egui::Response {
     }
     // Il nome, lo stato e l'interruttore.
     let low = Rect::from_min_max(pos2(card.left() + 14.0, scene.bottom()), card.max - vec2(12.0, 6.0));
-    let g2 = duck::line(ui, name, 13.0, p.label, low.width() - 50.0);
+    let g2 = duck::line(ui, name, duck::NOTE, p.label, low.width() - 50.0);
     g.galley(low.min, g2, p.label);
-    let about = g.layout(note.into(), FontId::proportional(11.5), p.label_2.lerp_to_gamma(p.red, 1.0 - k), low.width() - 50.0);
+    let about = g.layout(note.into(), FontId::proportional(duck::NOTE), p.label_2.lerp_to_gamma(p.red, 1.0 - k), low.width() - 50.0);
     g.galley(low.min + vec2(0.0, 20.0), about, p.label_2);
     duck::knob(ui, p, Rect::from_center_size(pos2(low.right() - 18.0, low.top() + 22.0), vec2(36.0, 18.0)), resp.id.with("acceso"), on);
     // La scena si muove finché la si guarda.
@@ -544,7 +542,7 @@ pub fn pic(ui: &mut Ui, p: &Palette, what: Pic) {
         Pic::Revive => {
             frame();
             let c = r.center();
-            for (a, tone) in [(0.0, p.green), (std::f32::consts::PI, p.accent)] {
+            for (a, tone) in [(0.0, p.label_2), (std::f32::consts::PI, p.accent)] {
                 let arc: Vec<_> = (0..=14).map(|k| c + Vec2::angled(a + 0.35 + k as f32 * 0.16) * 11.0).collect();
                 let (tip, way) = (arc[14], Vec2::angled(a + 0.35 + 14.0 * 0.16 + std::f32::consts::FRAC_PI_2));
                 g.line(arc, Stroke::new(2.0_f32, tone));
@@ -589,9 +587,9 @@ pub fn pic(ui: &mut Ui, p: &Palette, what: Pic) {
         Pic::Ghost => {
             frame();
             mark(8.0, 18.0);
-            let f = FontId::monospace(9.5);
+            let f = FontId::monospace(duck::NOTE);
             let typed = g.text(r.min + vec2(15.0, 21.0), Align2::LEFT_CENTER, "apt", f.clone(), p.label);
-            g.text(pos2(typed.right() + 1.0, typed.center().y), Align2::LEFT_CENTER, " upd…", f, p.label_3);
+            g.text(pos2(typed.right() + 1.0, typed.center().y), Align2::LEFT_CENTER, "…", f, p.label_3);
         }
         Pic::Select => {
             frame();
@@ -622,7 +620,7 @@ pub fn pic(ui: &mut Ui, p: &Palette, what: Pic) {
                 mark(8.0, 6.0 + 11.0 * k as f32);
                 bar(15.0, 7.5 + 11.0 * k as f32, [28.0, 20.0, 24.0][k], if k == 0 { p.label } else { p.label_3 });
             }
-            g.text(r.min + vec2(53.0, 21.0), Align2::CENTER_CENTER, "?", FontId::proportional(16.0), p.accent);
+            g.text(r.min + vec2(53.0, 21.0), Align2::CENTER_CENTER, "?", FontId::proportional(duck::BODY), p.accent);
         }
         Pic::Risk | Pic::RiskAgent => {
             frame();
@@ -631,7 +629,7 @@ pub fn pic(ui: &mut Ui, p: &Palette, what: Pic) {
             } else {
                 g.text(r.min + vec2(11.0, 20.5), Align2::CENTER_CENTER, '\u{f06a9}', duck::glyph(11.0), p.accent);
             }
-            g.text(r.min + vec2(20.0, 21.0), Align2::LEFT_CENTER, "rm", FontId::monospace(9.5), p.label);
+            g.text(r.min + vec2(20.0, 21.0), Align2::LEFT_CENTER, "rm", FontId::monospace(duck::NOTE), p.label);
             g.text(r.min + vec2(50.0, 21.0), Align2::CENTER_CENTER, '\u{ea6c}', duck::glyph(14.0), p.red);
         }
         Pic::Private => {

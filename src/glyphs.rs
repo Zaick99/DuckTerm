@@ -128,21 +128,21 @@ pub fn pick(ui: &mut Ui, p: &Palette, filter: &str, current: &str, tall: f32) ->
         for part in hits.chunk_by(|a, b| a.section == b.section) {
             duck::caption(ui, p, tr(part[0].section));
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
                 for g in part {
-                    let (r, resp) = ui.allocate_exact_size(vec2(38.0, 38.0), Sense::click());
+                    let (r, resp) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, g.title));
                     let k = duck::hover(ui, &resp);
                     let on = ui.ctx().animate_bool_with_time(resp.id.with("scelta"), g.id == current, 0.16);
                     ui.painter().rect(r, duck::PANEL, p.over.gamma_multiply(k * (1.0 - on)), egui::Stroke::new(1.5_f32, p.accent.gamma_multiply(on)), egui::StrokeKind::Inside);
                     ui.painter().rect_filled(r, duck::PANEL, p.accent_soft.gamma_multiply(on));
-                    paint(ui, g.id, r.shrink(7.0 - 2.0 * k));
+                    paint(ui, g.id, r.shrink(8.0 - 2.0 * k));
                     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(g.title).clicked() {
                         chosen = Some(g.id);
                     }
                 }
             });
-            ui.add_space(4.0);
+            ui.add_space(24.0);
         }
     });
     chosen

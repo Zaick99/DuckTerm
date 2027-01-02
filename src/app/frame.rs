@@ -196,7 +196,7 @@ impl App {
     pub(super) fn lights(&self, ui: &mut Ui) {
         #[cfg(target_os = "macos")]
         if !ui.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
-            ui.add_space(82.0);
+            ui.add_space(88.0);
         }
         #[cfg(not(target_os = "macos"))]
         let _ = ui;
@@ -209,11 +209,11 @@ impl App {
         }
         let full = big(ui.ctx());
         for (n, name) in [tr("Chiudi"), if full { tr("Ripristina") } else { tr("Ingrandisci") }, tr("Riduci")].into_iter().enumerate() {
-            let (r, resp) = ui.allocate_exact_size(vec2(38.0, duck::BAR), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(40.0, duck::BAR), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
             let red = n == 0 && resp.hovered();
             if resp.hovered() {
-                ui.painter().rect_filled(r.shrink2(vec2(3.0, 5.0)), duck::CONTROL, if red { p.red } else { p.bg_hover });
+                ui.painter().rect_filled(r.shrink(8.0), duck::CONTROL, if red { p.red } else { p.bg_hover });
             }
             let s = Stroke::new(1.2_f32, if red { p.on_accent } else if resp.hovered() { p.label } else { p.label_2 });
             let (c, draw) = (r.center(), ui.painter());

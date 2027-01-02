@@ -2,6 +2,23 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.23] - 2027-01-02
+
+### Changed
+
+- **Connections come first.** On the start page saved connections are above the local shells and the AI agents. The first start asks how to protect your data.
+- **One accent colour.** Gradients and coloured cards are gone; secondary information is dimmer. Connection icons stay the ones you choose, and warnings and terminal colours do not change.
+- **Everything on an 8-point grid**: start page, Settings, menus and dialogs, with 24-point side margins and 48-point rows in lists and menus. The start page uses the whole width of the window.
+- **Four text sizes instead of eighteen** in the interface: 13, 17, 28 and 72 points, regular and semibold. The terminal font and its size are still yours.
+- Running a command on several machines shows their number first, as the largest thing in the dialog.
+
+### Fixed
+
+- Search no longer says *No results* above a matching shell, group or agent.
+- On Linux, `zbus` 5.19.3 fixes a deadlock in D-Bus calls (RUSTSEC-2026-0752).
+
+[Download DuckTerm 0.3.23](https://github.com/Zaick99/DuckTerm/releases/tag/v0.3.23).
+
 ## [0.3.22] - 2026-12-31
 
 ### Added

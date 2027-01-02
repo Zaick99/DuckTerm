@@ -409,6 +409,16 @@ fn crumbs(path: &str) -> Vec<(String, String)> {
 }
 
 /// `rw-r--r--`
+fn measure(ui: &Ui, value: &str, tone: egui::Color32, width: f32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::default();
+    for token in value.split_inclusive(' ') {
+        let size = if token.trim().parse::<f64>().is_ok() { duck::BODY } else { duck::NOTE };
+        job.append(token, 0.0, egui::TextFormat::simple(FontId::proportional(size), tone));
+    }
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.0));
+    ui.painter().layout_job(job)
+}
+
 fn rights(mode: u32) -> String {
     (0..9).map(|i| if mode >> (8 - i) & 1 == 1 { ['r', 'w', 'x'][i % 3] } else { '-' }).collect()
 }
@@ -610,7 +620,7 @@ impl Drawer {
         let mut x = row.left() + EDGE;
         let (mut close, mut go, mut carry) = (None, None, None);
         for (i, name) in names.iter().enumerate() {
-            let g = duck::line(ui, name, 12.0, if i != s.on { p.label_2 } else if n == self.at { p.accent_text } else { p.label }, most - 50.0);
+            let g = duck::line(ui, name, duck::NOTE, if i != s.on { p.label_2 } else if n == self.at { p.accent_text } else { p.label }, most - 50.0);
             let r = Rect::from_min_size(pos2(x, row.top()), vec2((g.size().x + 50.0).min(most), TABS));
             x = r.right();
             let f = &s.tabs[i];
@@ -788,7 +798,7 @@ impl Drawer {
         if let Some(r) = lit {
             paint.rect(r, 4, duck::alpha(p.accent, 0x28), Stroke::new(2.0_f32, p.accent), StrokeKind::Inside);
         }
-        let g = paint.layout_no_wrap(name, FontId::proportional(12.5), p.label);
+        let g = paint.layout_no_wrap(name, FontId::proportional(duck::NOTE), p.label);
         let (size, whole) = (g.size() + vec2(38.0, 12.0), ui.ctx().content_rect());
         let r = Rect::from_min_size((at + vec2(12.0, 10.0)).min(whole.max - size), size);
         paint.rect(r, 4, p.solid, Stroke::new(1.0_f32, p.accent), StrokeKind::Inside);
@@ -993,7 +1003,7 @@ impl Folder {
             ui.ctx().request_repaint_after(Duration::from_millis(16));
         }
         if let Some(e) = &error {
-            ui.add(egui::Label::new(egui::RichText::new(e).size(11.5).color(p.red)).wrap());
+            ui.add(egui::Label::new(egui::RichText::new(e).size(duck::NOTE).color(p.red)).wrap());
         }
         self.new_folder(ui, d, &b, &path);
 
@@ -1017,7 +1027,7 @@ impl Folder {
         self.rows(ui, p, d, &b, host, &list, &shown, body);
         if shown.is_empty() && !busy && !digging && error.is_none() {
             let say = if self.filter.is_empty() { tr("Cartella vuota") } else { tr("Nessun file con questo nome") };
-            ui.painter().with_clip_rect(body).text(body.center(), Align2::CENTER_CENTER, say, FontId::proportional(12.0), p.label_3);
+            ui.painter().with_clip_rect(body).text(body.center(), Align2::CENTER_CENTER, say, FontId::proportional(duck::NOTE), p.label_3);
         }
         self.foot(ui, p, d, &b, &list, &shown, Rect::from_min_max(pos2(area.left(), area.bottom() - foot), area.max));
     }
@@ -1073,7 +1083,7 @@ impl Folder {
         let hint = tr("Vuoto e Invio: la cartella in cui sta la shell");
         if self.typing {
             *d.keys = true;
-            let r = ui.add_sized([room, KEY], TextEdit::singleline(&mut self.typed).font(FontId::proportional(12.0)).frame(egui::Frame::NONE.fill(p.bg_field).stroke(Stroke::new(1.0_f32, p.accent)).corner_radius(duck::FIELD).inner_margin(egui::Margin::symmetric(8, 0))).align(Align2::LEFT_CENTER));
+            let r = ui.add_sized([room, KEY], TextEdit::singleline(&mut self.typed).font(FontId::proportional(duck::NOTE)).frame(egui::Frame::NONE.fill(p.bg_field).stroke(Stroke::new(1.0_f32, p.accent)).corner_radius(duck::FIELD).inner_margin(egui::Margin::symmetric(8, 0))).align(Align2::LEFT_CENTER));
             if r.lost_focus() {
                 if ui.input(|i| i.key_pressed(Key::Enter)) {
                     self.stepping = false;
@@ -1100,9 +1110,9 @@ impl Folder {
         if let Some(l) = parts.last_mut().filter(|l| l.1 != "/" || !d.many) {
             l.2 = p.label;
         }
-        let sep = paint.layout_no_wrap("›".into(), FontId::proportional(12.0), p.label_3);
+        let sep = paint.layout_no_wrap("›".into(), FontId::proportional(duck::NOTE), p.label_3);
         let wide = |n: usize| if n == 0 { 9.0 } else { sep.size().x + 8.0 };
-        let mut g: Vec<_> = parts.iter().map(|x| paint.layout_no_wrap(x.0.clone(), FontId::proportional(12.0), x.2)).collect();
+        let mut g: Vec<_> = parts.iter().map(|x| paint.layout_no_wrap(x.0.clone(), FontId::proportional(duck::NOTE), x.2)).collect();
         // Di un percorso lungo conta la fine: si toglie dall'inizio, ma il nome della macchina resta.
         let mut from = 1;
         let all = |g: &[Arc<egui::Galley>], from: usize| g.iter().enumerate().filter(|(i, _)| *i == 0 || *i >= from).map(|(i, g)| g.size().x + wide(i)).sum::<f32>() + if from > 1 { 14.0 } else { 0.0 };
@@ -1111,13 +1121,13 @@ impl Folder {
         }
         if let Some(n) = g.len().checked_sub(1).filter(|n| *n > 0) {
             let rest = all(&g, from) - g[n].size().x;
-            g[n] = duck::line(ui, &parts[n].0, 12.0, parts[n].2, (room - 10.0 - rest).max(24.0));
+            g[n] = duck::line(ui, &parts[n].0, duck::NOTE, parts[n].2, (room - 10.0 - rest).max(24.0));
         }
         let mut x = r.left();
         for (i, g) in g.into_iter().enumerate() {
             if i > 0 && i < from {
                 if i == 1 {
-                    paint.text(pos2(x + 6.0, r.center().y), Align2::LEFT_CENTER, "…", FontId::proportional(12.0), p.label_3);
+                    paint.text(pos2(x + 6.0, r.center().y), Align2::LEFT_CENTER, "…", FontId::proportional(duck::NOTE), p.label_3);
                     x += 14.0;
                 }
                 continue;
@@ -1157,7 +1167,7 @@ impl Folder {
                     ui.painter().rect_filled(r, duck::CONTROL, c.over.gamma_multiply(duck::hover(ui, &resp)));
                     ui.painter().text(r.left_center() + vec2(14.0, 0.0), Align2::CENTER_CENTER, '\u{f07b}', FontId::proportional(11.0), c.accent);
                     let shown = if host.here() && cfg!(windows) { native(path).display().to_string() } else { path.to_string() };
-                    let g = duck::path_line(ui, &shown, 12.5, c.label, r.width() - 34.0);
+                    let g = duck::path_line(ui, &shown, duck::NOTE, c.label, r.width() - 34.0);
                     ui.painter().galley(pos2(r.left() + 26.0, r.center().y - g.size().y * 0.5), g, c.label);
                     if resp.clicked() {
                         to = Some(path.to_string());
@@ -1440,7 +1450,7 @@ impl Folder {
     fn rows(&mut self, ui: &mut Ui, p: &Palette, d: &mut Desk, b: &Browser, host: &Host, list: &[Entry], shown: &[usize], body: Rect) {
         // Quali colonne ci stanno.
         let w = body.width();
-        let (size, when, rwx) = (if w >= 210.0 { 58.0 } else { 0.0 }, if w >= 270.0 { 78.0 } else { 0.0 }, if w >= 560.0 && list.iter().any(|e| e.mode.is_some()) { 84.0 } else { 0.0 });
+        let (size, when, rwx) = (if w >= 210.0 { 72.0 } else { 0.0 }, if w >= 270.0 { 96.0 } else { 0.0 }, if w >= 560.0 && list.iter().any(|e| e.mode.is_some()) { 112.0 } else { 0.0 });
         let edge = body.right() - 14.0;
         let cols = (edge - size - when - rwx, edge - size - when, edge - size, edge);
         let tiles = *d.tiles;
@@ -1530,7 +1540,7 @@ impl Folder {
             let c = if resp.hovered() && by.is_some() { p.label } else if on { p.label_2 } else { p.label_3 };
             let t = if on { format!("{name} {}", if self.down { '\u{f0d7}' } else { '\u{f0d8}' }) } else { name.into() };
             let (at, how) = if right { (q.right_center(), Align2::RIGHT_CENTER) } else { (q.left_center(), Align2::LEFT_CENTER) };
-            ui.painter().text(at, how, t, FontId::proportional(11.0), c);
+            ui.painter().text(at, how, t, FontId::proportional(duck::NOTE), c);
             if let Some(by) = by {
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
                 if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
@@ -1587,9 +1597,11 @@ impl Folder {
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, &e.name));
         let focus = ui.memory(|m| m.has_focus(list_id(self.id)));
         if on || (resp.hovered() && !off && self.band.is_none()) {
-            // Fra le icone ciò che è scelto è un riquadro pieno.
-            let (back, round) = if l.tiles { (picked(p), duck::PANEL) } else { (p.accent_soft, duck::CONTROL) };
-            ui.painter().rect_filled(r, round, if on { back } else { p.bg_hover });
+            let round = if l.tiles { duck::PANEL } else { duck::CONTROL };
+            ui.painter().rect_filled(r, round, if on { picked(p) } else { p.bg_hover });
+            if on {
+                ui.painter().rect_stroke(r, round, Stroke::new(1.5_f32, p.accent), StrokeKind::Inside);
+            }
         }
         if focus && self.cursor.as_deref() == Some(&e.name) {
             ui.painter().rect_stroke(r, if l.tiles { duck::PANEL } else { duck::CONTROL }, Stroke::new(1.0_f32, p.accent.gamma_multiply(0.6)), StrokeKind::Inside);
@@ -1614,16 +1626,19 @@ impl Folder {
             }
             figure(ui, e, r.left_center() + vec2(33.0, 0.0), 19.0, off || name.starts_with('.'));
             let (a, z, k, end) = l.cols;
-            let side = |x: f32, t: String| ui.painter().text(pos2(x, r.center().y), Align2::RIGHT_CENTER, t, FontId::proportional(11.0), p.label_3);
+            let side = |x: f32, t: String, room: f32| {
+                let g = measure(ui, &t, p.label_3, room - 4.0);
+                ui.painter().galley(pos2(x - g.size().x, r.center().y - g.size().y / 2.0), g, p.label_3);
+            };
             let start = r.left() + 46.0;
             let mut stop = a - 6.0;
             if let Some(n) = batch.and_then(|n| self.batch.as_ref()?.new.get(n)) {
                 // Il nome che avrà, e com'era.
                 let clash = n.1;
-                let g = duck::line(ui, &n.0, 12.5, if clash { p.red } else if n.0 == e.name { p.label } else { p.accent_text }, (end - start) * 0.6);
+                let g = duck::line(ui, &n.0, duck::NOTE, if clash { p.red } else if n.0 == e.name { p.label } else { p.accent_text }, (end - start) * 0.6);
                 ui.painter().galley(pos2(start, r.center().y - g.size().y * 0.5), g, p.label);
                 if n.0 != e.name {
-                    let g = duck::line(ui, &tf!("era {}", e.name), 11.0, p.label_3, (end - start) * 0.38);
+                    let g = duck::line(ui, &tf!("era {}", e.name), duck::NOTE, p.label_3, (end - start) * 0.38);
                     ui.painter().galley(pos2(end - g.size().x, r.center().y - g.size().y * 0.5), g, p.label_3);
                 }
                 return;
@@ -1633,20 +1648,20 @@ impl Folder {
                 && let Some(w) = self.heavy.get_mut(&e.name)
             {
                 w.read();
-                side(end, w.say());
+                side(end, w.say(), end - k);
             }
             if end - k > 1.0 && !e.dir {
-                side(end, files::size(e.size));
+                side(end, files::size(e.size), end - k);
             }
             if k - z > 1.0
                 && let Some(t) = e.mtime
             {
-                side(k, clock::ago(t.into(), l.now));
+                side(k, clock::ago(t.into(), l.now), k - z);
             }
             if z - a > 1.0
                 && let Some(m) = e.mode
             {
-                ui.painter().text(pos2(z, r.center().y), Align2::RIGHT_CENTER, rights(m), FontId::monospace(9.5), p.label_3);
+                ui.painter().text(pos2(z, r.center().y), Align2::RIGHT_CENTER, rights(m), FontId::monospace(duck::NOTE), p.label_3);
             }
             if e.size == 0 && e.dir && k - z < 1.0 {
                 stop = end;
@@ -1730,7 +1745,7 @@ impl Folder {
         let new = batch.and_then(|n| self.batch.as_ref()?.new.get(n));
         let name = leaf(&e.name);
         let label = new.map_or_else(|| if e.link { format!("{name} ↗") } else { name.to_string() }, |n| n.0.clone());
-        let bright = egui::Color32::WHITE;
+        let bright = p.label;
         let tone = match new {
             Some((_, true)) => p.red,
             _ if on => bright,
@@ -1739,7 +1754,7 @@ impl Folder {
         };
         let mut job = lit(p, &label, "", if on { &[] } else { l.words }, tone);
         for s in &mut job.sections {
-            s.format.font_id.size = 11.5;
+            s.format.font_id.size = duck::NOTE;
         }
         job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 6.0);
         let g = ui.painter().layout_job(job);
@@ -1756,8 +1771,8 @@ impl Folder {
         } else {
             files::size(e.size)
         };
-        let soft = if on { bright } else { p.label_3 };
-        let g = duck::line(ui, &weight, 10.0, soft, r.width() - 6.0);
+        let soft = if on { p.label_2 } else { p.label_3 };
+        let g = measure(ui, &weight, soft, r.width() - 6.0);
         ui.painter().galley(pos2(c.x - g.size().x / 2.0, top + 16.0), g, soft);
         let grip = Rect::from_min_max(pos2(c.x - half, r.top()), pos2(c.x + half, r.bottom()));
         let when = e.mtime.map(|t| format!("\n{}", clock::ago(t.into(), l.now))).unwrap_or_default();
@@ -1836,7 +1851,7 @@ impl Folder {
     fn edit_name(&mut self, ui: &mut Ui, d: &mut Desk, b: &Browser, e: &Entry, r: Rect) {
         let Some(x) = &mut self.edit else { return };
         *d.keys = true;
-        let q = ui.put(r, TextEdit::singleline(&mut x.text).id(Id::unique(("nome nuovo", self.id))).font(FontId::proportional(12.5)).frame(egui::Frame::NONE.fill(ui.visuals().text_edit_bg_color()).corner_radius(3).inner_margin(egui::Margin::symmetric(4, 0))).align(Align2::LEFT_CENTER));
+        let q = ui.put(r, TextEdit::singleline(&mut x.text).id(Id::unique(("nome nuovo", self.id))).font(FontId::proportional(duck::NOTE)).frame(egui::Frame::NONE.fill(ui.visuals().text_edit_bg_color()).corner_radius(3).inner_margin(egui::Margin::symmetric(4, 0))).align(Align2::LEFT_CENTER));
         ui.painter().rect_stroke(r, 3, Stroke::new(1.0_f32, ui.visuals().selection.stroke.color), StrokeKind::Outside);
         if std::mem::take(&mut x.focus) {
             q.request_focus();
@@ -1896,7 +1911,7 @@ impl Folder {
             let n = if self.pick.len() == 1 { tr("1 scelto").to_string() } else { tf!("{} scelti", self.pick.len()) };
             (if sum > 0 { format!("{n} · {}", files::size(sum)) } else { n }, p.accent_text)
         };
-        let g = ui.painter().layout_no_wrap(say, FontId::proportional(11.0), tone);
+        let g = ui.painter().layout_no_wrap(say, FontId::proportional(duck::NOTE), tone);
         let room = (r.width() - g.size().x - 14.0).clamp(70.0, 280.0);
         ui.painter().galley(pos2(r.right() - 2.0 - g.size().x, r.center().y - g.size().y * 0.5), g, tone);
 
@@ -1906,7 +1921,7 @@ impl Folder {
         ui.painter().rect(whole, duck::FIELD, p.bg_field, Stroke::new(1.0_f32, if busy { p.accent } else { p.border }), StrokeKind::Inside);
         let (g, _) = ui.allocate_exact_size(vec2(24.0, 22.0), Sense::hover());
         ui.painter().text(g.center(), Align2::CENTER_CENTER, '\u{f0b0}', FontId::proportional(10.0), if self.filter.is_empty() { p.label_3 } else { p.accent });
-        let q = ui.add_sized([room - 62.0, 22.0], TextEdit::singleline(&mut self.filter).id(id).hint_text(tr("Filtra…")).font(FontId::proportional(12.0)).frame(egui::Frame::NONE).align(Align2::LEFT_CENTER));
+        let q = ui.add_sized([room - 62.0, 22.0], TextEdit::singleline(&mut self.filter).id(id).hint_text(tr("Filtra…")).font(FontId::proportional(duck::NOTE)).frame(egui::Frame::NONE).align(Align2::LEFT_CENTER));
         if q.has_focus() {
             *d.keys = true;
         }
@@ -1950,7 +1965,7 @@ impl Folder {
         clip.hline(r.left()..=r.left() + r.width() * left, r.top() + 1.0, Stroke::new(2.0_f32, p.accent));
         let full = Rect::from_min_size(r.min, vec2(r.width(), 34.0));
         clip.text(full.left_center() + vec2(17.0, 1.0), Align2::CENTER_CENTER, '\u{f1f8}', FontId::proportional(11.5), p.label_2);
-        let g = duck::line(ui, &if n == 1 { tr("1 eliminato").to_string() } else { tf!("{} eliminati", n) }, 12.0, p.label, (r.width() - 120.0).max(40.0));
+        let g = duck::line(ui, &if n == 1 { tr("1 eliminato").to_string() } else { tf!("{} eliminati", n) }, duck::NOTE, p.label, (r.width() - 120.0).max(40.0));
         clip.galley(pos2(full.left() + 31.0, full.center().y + 1.0 - g.size().y * 0.5), g, p.label);
         let mut ui = ui.new_child(UiBuilder::new().id_salt("ripensarci").max_rect(full.shrink2(vec2(8.0, 4.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
         ui.set_clip_rect(r.intersect(ui.clip_rect()));
@@ -1968,7 +1983,7 @@ impl Folder {
         let mut ui = ui.new_child(UiBuilder::new().id_salt("barra dello spostamento").max_rect(r.shrink2(vec2(9.0, 8.0))));
         ui.set_clip_rect(r.intersect(ui.clip_rect()));
         ui.set_opacity(go);
-        ui.add(egui::Label::new(egui::RichText::new(tf!("Sposta «{}»: apri la cartella giusta", d.moved)).size(12.0)).truncate());
+        ui.add(egui::Label::new(egui::RichText::new(tf!("Sposta «{}»: apri la cartella giusta", d.moved)).size(duck::NOTE)).truncate());
         ui.add_space(4.0);
         // Dov'è già, o dentro sé stessa, non si va.
         let path = &self.was;
@@ -1996,7 +2011,7 @@ impl Folder {
         let narrow = r.width() < 460.0;
         let all = ui.available_width();
         let mut done = None;
-        let field = |ui: &mut Ui, s: &mut String, hint: &str, w: f32| ui.add_sized([w, 24.0], TextEdit::singleline(s).hint_text(hint).font(FontId::proportional(12.0)).margin(egui::Margin::symmetric(6, 0)).align(Align2::LEFT_CENTER));
+        let field = |ui: &mut Ui, s: &mut String, hint: &str, w: f32| ui.add_sized([w, 24.0], TextEdit::singleline(s).hint_text(hint).font(FontId::proportional(duck::NOTE)).margin(egui::Margin::symmetric(6, 0)).align(Align2::LEFT_CENTER));
         ui.horizontal(|ui| {
             let q = field(ui, &mut x.text, tr("Nome nuovo"), if narrow { all } else { all * 0.45 });
             if std::mem::take(&mut x.focus) {
@@ -2059,10 +2074,10 @@ impl Folder {
         ui.set_clip_rect(r.intersect(ui.clip_rect()));
         let ui = &mut ui;
         let Some(e) = self.cursor.as_ref().and_then(|c| list.iter().find(|e| e.name == *c)) else {
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, tr("Scegli un file per vederlo qui"), FontId::proportional(12.0), p.label_3);
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, tr("Scegli un file per vederlo qui"), FontId::proportional(duck::NOTE), p.label_3);
             return;
         };
-        let g = duck::line(ui, leaf(&e.name), 12.5, p.label, inner.width() - 24.0);
+        let g = duck::line(ui, leaf(&e.name), duck::NOTE, p.label, inner.width() - 24.0);
         let (h, _) = ui.allocate_exact_size(vec2(inner.width(), 20.0), Sense::hover());
         ui.painter().galley(pos2(h.left(), h.center().y - g.size().y * 0.5), g, p.label);
         let c = Rect::from_center_size(h.right_center() - vec2(9.0, 0.0), vec2(20.0, 20.0));
@@ -2100,7 +2115,7 @@ impl Folder {
             match &*slot {
                 None => {}
                 Some(Peek::Nothing(why)) => {
-                    let g = ui.painter().layout(why.clone(), FontId::proportional(12.0), p.label_3, room.width());
+                    let g = ui.painter().layout(why.clone(), FontId::proportional(duck::NOTE), p.label_3, room.width());
                     ui.painter().galley(room.center() - g.size() * 0.5, g, p.label_3);
                 }
                 Some(Peek::Image(i, real)) => {
@@ -2116,13 +2131,13 @@ impl Folder {
                     let mut ui = ui.new_child(UiBuilder::new().max_rect(room));
                     let shown = arrange(l, "", By::Name, false, false);
                     if shown.is_empty() {
-                        ui.painter().text(room.center(), Align2::CENTER_CENTER, tr("Cartella vuota"), FontId::proportional(12.0), p.label_3);
+                        ui.painter().text(room.center(), Align2::CENTER_CENTER, tr("Cartella vuota"), FontId::proportional(duck::NOTE), p.label_3);
                     }
                     ScrollArea::vertical().id_salt("dentro la cartella").auto_shrink(false).show_rows(&mut ui, 20.0, shown.len(), |ui, range| {
                         for i in &shown[range] {
                             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width() - 8.0, 20.0), Sense::hover());
                             figure(ui, &l[*i], r.left_center() + vec2(8.0, 0.0), 16.0, false);
-                            let g = duck::line(ui, &l[*i].name, 12.0, p.label_2, r.width() - 22.0);
+                            let g = duck::line(ui, &l[*i].name, duck::NOTE, p.label_2, r.width() - 22.0);
                             ui.painter().galley(pos2(r.left() + 20.0, r.center().y - g.size().y * 0.5), g, p.label_2);
                         }
                     });
@@ -2136,9 +2151,9 @@ impl Folder {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ScrollArea::both().id_salt("dentro il file").auto_shrink(false).show_rows(&mut ui, 16.0, lines.len(), |ui, range| {
                         for n in range {
-                            let mut job = peek::line(lines[n], kind, p, 11.0);
+                            let mut job = peek::line(lines[n], kind, p, duck::NOTE);
                             let num = format!("{:>wide$}  ", n + 1);
-                            let f = egui::text::TextFormat { font_id: FontId::monospace(11.0), color: p.label_3.gamma_multiply(0.7), ..Default::default() };
+                            let f = egui::text::TextFormat { font_id: FontId::monospace(duck::NOTE), color: p.label_3.gamma_multiply(0.7), ..Default::default() };
                             let mut all = egui::text::LayoutJob::default();
                             all.append(&num, 0.0, f);
                             for s in std::mem::take(&mut job.sections) {
@@ -2152,7 +2167,7 @@ impl Folder {
                 }
             }
         }
-        let g = duck::line(ui, &about.join(" · "), 11.0, p.label_3, inner.width());
+        let g = duck::line(ui, &about.join(" · "), duck::NOTE, p.label_3, inner.width());
         ui.painter().galley(pos2(inner.left(), inner.bottom() - g.size().y), g, p.label_3);
     }
 }
@@ -2213,11 +2228,9 @@ fn figure(ui: &Ui, e: &Entry, c: Pos2, size: f32, dim: bool) {
     pics::sheet(ui, kind(e), Rect::from_center_size(c, Vec2::splat(size)), tint);
 }
 
-/// Il fondo di ciò che è scelto fra le icone: il colore principale, scurito finché il bianco ci si legge.
+/// Selezione neutra con bordo nel colore principale.
 fn picked(p: &Palette) -> egui::Color32 {
-    let c = p.accent;
-    let light = 0.299 * f32::from(c.r()) + 0.587 * f32::from(c.g()) + 0.114 * f32::from(c.b());
-    c.lerp_to_gamma(egui::Color32::BLACK, (1.0 - 92.0 / light.max(92.0)).clamp(0.0, 0.6))
+    p.chosen
 }
 
 /// Un riquadro come quelli delle impostazioni.
@@ -2287,7 +2300,7 @@ fn kind(e: &Entry) -> Sheet {
 /// Il nome con ciò che si è cercato in evidenza; di un trovato più sotto, anche dove sta.
 fn named(ui: &Ui, p: &Palette, name: &str, under: &str, words: &[String], c: egui::Color32, room: f32) -> Arc<egui::Galley> {
     if words.is_empty() && under.is_empty() {
-        return duck::line(ui, name, 12.5, c, room);
+        return duck::line(ui, name, duck::NOTE, c, room);
     }
     let mut job = lit(p, name, under, words, c);
     job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
@@ -2312,9 +2325,9 @@ fn lit(p: &Palette, name: &str, under: &str, words: &[String], c: egui::Color32)
             job.append(&text[ch.0..ch.0 + ch.1.len_utf8()], 0.0, f(size, if lit[ch.0] { p.accent_text } else { c }));
         }
     };
-    put(name, 12.5, c);
+    put(name, duck::NOTE, c);
     if !under.is_empty() {
-        put(&format!("  › {under}"), 11.5, p.label_3);
+        put(&format!("  › {under}"), duck::NOTE, p.label_3);
     }
     job
 }

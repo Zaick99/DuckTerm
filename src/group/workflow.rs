@@ -381,10 +381,10 @@ impl Group {
         let mut open = true;
         let r = duck::modal("procedure").frame(pics::dialog_frame(&ctx.global_style())).show(&ctx, |ui| {
             let room = ctx.content_rect().size();
-            ui.set_width((room.x - 60.0).clamp(240.0, 620.0));
-            ui.spacing_mut().item_spacing.y = 10.0;
+            ui.set_width((room.x - 64.0).clamp(160.0, 624.0));
+            ui.spacing_mut().item_spacing.y = duck::GAP;
             pics::hero(ui, p, pics::Art::Many, tr("Lotti e procedure"), tr("Un comando alla volta, prima su una macchina e poi a gruppi: ogni passo lo confermi tu."));
-            ScrollArea::vertical().id_salt("procedures").max_height((room.y - 250.0).max(140.0)).show(ui, |ui| {
+            ScrollArea::vertical().id_salt("procedures").max_height((room.y - if duck::PHONE { 344.0 } else { 256.0 }).max(48.0)).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(duck::GAP, duck::GAP);
                 ui.spacing_mut().interact_size.y = duck::HEIGHT;
                 if self.busy() {
@@ -450,7 +450,6 @@ impl Group {
         };
         let ((n, to), (left, rest)) = (names(&next.tabs), names(&w.untouched));
         let (mut go, mut stop) = (false, false);
-        ui.add_space(4.0);
         ui.horizontal(|ui| {
             duck::chip(ui, &format!("{} ({n})", tr(next.phase)), p.accent).on_hover_text(&to);
             if left > 0 {
@@ -459,11 +458,10 @@ impl Group {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 go = duck::small_primary(ui, p, tr("Conferma passo")).clicked();
                 stop = duck::small(ui, tr("Annulla")).clicked();
-                ui.add(egui::Label::new(RichText::new(&to).size(11.5).color(p.label_2)).truncate());
+                ui.add(egui::Label::new(RichText::new(&to).size(duck::NOTE).color(p.label_2)).truncate());
             });
         });
         duck::code(ui, p, &next.command, true, 56.0);
-        ui.add_space(4.0);
         if go {
             self.advance(members);
         } else if stop {
@@ -480,7 +478,7 @@ impl Group {
                 ui.allocate_ui(egui::vec2(wide, 0.0), |ui| {
                     ui.vertical(|ui| {
                         ui.set_width(wide);
-                        ui.spacing_mut().item_spacing.y = 4.0;
+                        ui.spacing_mut().item_spacing.y = duck::GAP;
                         duck::caption(ui, p, label);
                         add(ui);
                     });
@@ -511,7 +509,6 @@ impl Group {
                 });
             }
             let number = |ui: &mut Ui, v: egui::DragValue| drop(ui.add_sized([84.0, duck::HEIGHT], v));
-            ui.add_space(4.0);
             ui.with_layout(Layout::left_to_right(Align::Min).with_main_wrap(true), |ui| {
                 line(ui, 130.0, tr("Occorrenze minime"), &mut |ui| number(ui, egui::DragValue::new(&mut d.minimum).range(1..=999)));
                 line(ui, 150.0, tr("Limite per jump host"), &mut |ui| number(ui, egui::DragValue::new(&mut d.per_jump).range(1..=999)));

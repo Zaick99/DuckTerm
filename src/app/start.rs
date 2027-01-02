@@ -36,18 +36,20 @@ enum Goal {
 
 /// Quante stanno in una fila, e quanto è larga ognuna.
 fn columns(room: f32) -> (usize, f32) {
-    let n = ((room + GAP) / (200.0 + GAP)).floor().max(1.0);
-    (n as usize, ((room - GAP * (n - 1.0)) / n).floor())
+    let n = ((room + GAP) / (288.0 + GAP)).floor().max(1.0);
+    (n as usize, (room - GAP * (n - 1.0)) / n)
 }
 
 const GAP: f32 = 8.0;
+const SIDE: f32 = 24.0;
+const SECTION: f32 = 32.0;
+const ROW: f32 = 48.0;
 /// Con meno connessioni di così si vedono tutte: le recenti sarebbero un doppione.
 const MANY: usize = 7;
 
 impl Tile<'_> {
     fn show(&self, ui: &mut Ui, p: &Palette, wide: f32) -> egui::Response {
-        let height = if self.note.contains('\n') { 68.0 } else { 52.0 };
-        let (r, resp) = ui.allocate_exact_size(vec2(wide, height), Sense::click_and_drag());
+        let (r, resp) = ui.allocate_exact_size(vec2(wide, ROW), Sense::click_and_drag());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, self.name));
         // Chi cerca ha chiesto la prima, e questa è la prima che si disegna.
         let wanted = ui.data_mut(|d| d.remove_temp::<u64>(first_tile()));
@@ -59,24 +61,24 @@ impl Tile<'_> {
         if resp.gained_focus() {
             resp.scroll_to_me(None);
         }
-        ui.painter().rect(r, duck::PANEL, if hot { p.bg_hover } else if self.first { p.accent_soft } else { p.bg_field_alt.gamma_multiply(duck::cover()) }, line, StrokeKind::Inside);
-        let at = Rect::from_center_size(r.left_center() + vec2(27.0, 0.0), Vec2::splat(24.0));
+        ui.painter().rect(r, duck::PANEL, if hot { p.bg_hover } else { p.bg_field_alt.gamma_multiply(duck::cover()) }, line, StrokeKind::Inside);
+        let at = Rect::from_center_size(r.left_center() + vec2(24.0, 0.0), Vec2::splat(32.0));
         if !glyphs::paint(ui, self.icon, at) {
             ui.painter().text(at.center(), egui::Align2::CENTER_CENTER, self.sign, FontId::proportional(18.0), p.accent);
         }
         if self.first {
             // Il tasto Invio, disegnato: quale si apre si vede prima di premerlo.
-            let c = r.right_center() - vec2(18.0, 0.0);
+            let c = r.right_center() - vec2(16.0, 0.0);
             let s = Stroke::new(1.4_f32, p.accent);
             ui.painter().line(vec![c + vec2(5.0, -5.0), c + vec2(5.0, 2.0), c + vec2(-5.0, 2.0)], s);
             ui.painter().line(vec![c + vec2(-1.5, -1.5), c + vec2(-5.0, 2.0), c + vec2(-1.5, 5.5)], s);
         }
-        let text = Rect::from_min_max(r.min + vec2(50.0, 9.0), r.max - vec2(if self.first { 32.0 } else { 10.0 }, 4.0));
-        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(text).layout(Layout::top_down(Align::Min)));
-        ui.spacing_mut().item_spacing.y = 2.0;
-        ui.add(egui::Label::new(RichText::new(self.name).size(13.0)).truncate().selectable(false));
-        for line in self.note.lines().take(2) {
-            ui.add(egui::Label::new(RichText::new(line).size(11.0).color(p.label_2)).truncate().selectable(false));
+        let width = wide - ROW - if self.first { SECTION } else { GAP };
+        let note = self.note.replace('\n', " · ");
+        let name_color = if self.first { p.accent_text } else { p.label };
+        for (text, size, color, y) in [(self.name, duck::BODY, name_color, 14.0), (note.as_str(), duck::NOTE, p.label_2, 33.0)] {
+            let line = duck::line(ui, text, size, color, width);
+            ui.painter().galley(r.min + vec2(ROW, y - line.size().y / 2.0), line, color);
         }
         resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{}\n{}", self.name, self.note))
     }
@@ -98,9 +100,11 @@ fn take(r: &egui::Response, drag: &mut Option<Thing>, thing: impl FnOnce() -> Th
 
 /// Un titoletto, e sotto le tessere in fila, larghe tutte uguali.
 fn shelf(ui: &mut Ui, p: &Palette, title: &str, add: impl FnOnce(&mut Ui, f32)) {
-    ui.add_space(14.0);
-    ui.label(RichText::new(title.to_uppercase()).size(11.0).color(p.label_3));
-    ui.add_space(2.0);
+    ui.add_space(SECTION);
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), 16.0), Layout::left_to_right(Align::Center), |ui| {
+        ui.add(egui::Label::new(RichText::new(title.to_uppercase()).size(duck::NOTE).color(p.label_3)).truncate());
+    });
+    ui.add_space(GAP);
     let wide = columns(ui.available_width()).1;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(GAP);
@@ -113,20 +117,15 @@ fn whole(needle: &str) -> bool {
     needle.contains('@') || Profile::parse_target(needle).is_some_and(|t| t.port != 22 || t.host.parse::<std::net::IpAddr>().is_ok())
 }
 
-/// Il margine ai due lati della pagina.
-fn side(room: f32) -> f32 {
-    ((room - 700.0) / 2.0).max(18.0)
-}
-
 fn place(q: &Profile) -> String {
     let tags = q.tags.iter().map(|t| format!(" #{t}")).collect::<String>();
-    let security = if matches!(q.kind, Kind::Raw | Kind::Telnet) { format!("⚠ {} · ", tr("Non cifrato")) } else { String::new() };
+    let security = if matches!(q.kind, Kind::Raw | Kind::Telnet) { format!("{} · ", tr("Non cifrato")) } else { String::new() };
     let group = if q.group.is_empty() { String::new() } else { format!(" · {}", q.group) };
     let address = match q.kind {
         Kind::Local => panes::cut(q.place(), 48),
         _ => q.endpoint(),
     };
-    format!("{}\n{security}{}{group}{tags}", address.replace(['\r', '\n'], " "), q.kind.label())
+    format!("{security}{} · {}{group}{tags}", address.replace(['\r', '\n'], " "), q.kind.label())
 }
 
 fn inventory_query(needle: &str) -> bool {
@@ -210,21 +209,21 @@ impl App {
             let low = !duck::PHONE && ui.clip_rect().height() < 360.0;
             let (r, _) = ui.allocate_exact_size(Vec2::splat(if low { 72.0 } else { 112.0 }), Sense::hover());
             egui::Image::new(&self.logo[usize::from(ui.visuals().dark_mode)]).paint_at(ui, r);
-            ui.add_space(6.0);
-            duck::wordmark(ui, p, 30.0);
+            ui.add_space(GAP);
+            duck::wordmark(ui, p, duck::BODY);
             // Mentre si apre, e quando la password è sbagliata, ogni cosa resta al suo posto.
             let busy = matches!(self.safe, Safe::Working(_));
             match &self.unlock_error {
                 _ if busy => duck::caption(ui, p, tr("Apro la cassaforte…")),
-                Some(e) => ui.label(RichText::new(e).size(11.5).color(p.red)),
+                Some(e) => ui.label(RichText::new(e).size(duck::NOTE).color(p.red)),
                 None => duck::caption(ui, p, tr("Le connessioni sono cifrate. Scrivi la password per aprirle.")),
             };
             if let Some(n) = self.waiting.filter(|n| *n > 0) {
                 duck::caption(ui, p, &tf!("Tornano anche le connessioni rimaste aperte: {}", n));
             }
-            ui.add_space(10.0);
+            ui.add_space(16.0);
             let wrong = Id::unique("password sbagliata");
-            let field = TextEdit::singleline(&mut self.unlock).password(true).hint_text(if busy { "" } else { tr("Password") }).desired_width(260.0).margin(Margin::symmetric(10, 8));
+            let field = TextEdit::singleline(&mut self.unlock).password(true).hint_text(if busy { "" } else { tr("Password") }).desired_width(264.0).margin(Margin::symmetric(8, 8));
             let room = ui.available_rect_before_wrap();
             let away = motion::shake(&ctx, wrong, !busy && self.unlock_error.is_some());
             let r = ui.add_enabled_ui(!busy, |ui| ui.place(Rect::from_center_size(egui::pos2(room.center().x + away, room.top() + 16.0), vec2(280.0, 32.0)), field)).inner;
@@ -237,8 +236,8 @@ impl App {
             if r.changed() {
                 self.unlock_error = None;
             }
-            ui.add_space(6.0);
-            let go = ui.add_enabled_ui(!busy, |ui| duck::primary(ui, p, if busy { "" } else { tr("Sblocca") })).inner;
+            ui.add_space(GAP);
+            let go = ui.add_enabled_ui(!busy, |ui| duck::start_button(ui, p, None, if busy { "" } else { tr("Sblocca") }, true, 32.0)).inner;
             if busy {
                 egui::Spinner::new().size(16.0).color(p.on_accent).paint_at(ui, Rect::from_center_size(go.rect.center(), Vec2::splat(16.0)));
             } else if (go.clicked() || enter) && !self.unlock.is_empty() {
@@ -255,26 +254,26 @@ impl App {
         let mut leave = false;
         if i == self.active && self.tabs.len() > 1 && !self.preferring && self.dialog.is_none() && !egui::Popup::is_any_open(&ctx) {
             let page = ui.available_rect_before_wrap();
-            let side = side(page.width());
-            // Stretti come sul telefono si toccano per sbaglio; a destra c'è la barra di scorrimento.
-            let beside = |at: egui::Pos2| side > 40.0 && page.shrink2(vec2(14.0, 0.0)).contains(at) && !page.shrink2(vec2(side - 6.0, 0.0)).contains(at);
+            // Evita la barra di scorrimento e i tocchi accidentali sul telefono.
+            let beside = |at: egui::Pos2| !duck::PHONE && page.width() >= 800.0 && page.shrink2(vec2(GAP, 0.0)).contains(at) && !page.shrink2(vec2(SIDE, 0.0)).contains(at);
             leave = ui.input(|i| i.key_pressed(Key::Escape) || i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(beside));
         }
         let (mut deed, mut fresh, mut drag) = (None, false, None);
         let mut batch = Vec::new();
         // La ricerca sta ferma in cima; scorre solo quello che c'è sotto.
+        ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
         let open = !self.locked();
         if open {
             let area = ui.available_rect_before_wrap();
-            let area = area.shrink2(vec2(side(area.width()), 0.0)).with_min_y(area.top() + 14.0);
+            let area = area.shrink2(vec2(SIDE, 0.0)).with_min_y(area.top() + SIDE);
             ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-                ui.allocate_ui_with_layout(vec2(ui.available_width(), duck::HEIGHT + 6.0), Layout::right_to_left(Align::Center), |ui| {
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), ROW), Layout::right_to_left(Align::Center), |ui| {
                     let new = tr("Nuova connessione…");
-                    fresh = if ui.available_width() < 480.0 { duck::icon_button(ui, p, '\u{ea60}', new, false) } else { duck::primary_with(ui, p, Some('\u{ea60}'), new) }.clicked();
+                    let primary = !matches!(&self.safe, Safe::Open(v) if !v.data.profiles.is_empty());
+                    fresh = duck::start_button(ui, p, Some('\u{ea60}'), new, primary, ROW).clicked();
                     self.ask_bar(ui, grab, i == self.active, &mut deed);
                 });
             });
-            ui.add_space(4.0);
         }
         self.zones.tiles.clear();
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -288,20 +287,20 @@ impl App {
                     ui.scroll_with_delta(vec2(0.0, by));
                 }
             }
-            let side = side(ui.available_width());
+            let side = SIDE;
             let view = ui.clip_rect().height();
             let area = ui.available_rect_before_wrap();
-            let area = Rect::from_min_max(area.min + vec2(side, if open { 0.0 } else { 14.0 }), area.max - vec2(side, 0.0));
+            let area = Rect::from_min_max(area.min + vec2(side, if open { 0.0 } else { SIDE }), area.max - vec2(side, 0.0));
             ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                 if self.locked() {
                     // Il blocco è alto circa 400: poco sopra il centro, dove l'occhio lo mette nel mezzo.
-                    ui.add_space(if duck::PHONE { 26.0 } else { ((view - 400.0) * 0.36).max(12.0) });
+                    ui.add_space(if duck::PHONE { SIDE } else { ((view - 400.0) / 24.0).floor().max(2.0) * GAP });
                     self.lock_face(ui, p, grab);
-                    ui.add_space(12.0);
+                    ui.add_space(16.0);
                 }
                 let goal = self.goal();
                 if open {
-                    self.inventory(ui, &mut batch);
+                    self.inventory(ui, p, &mut batch);
                 }
                 let several = self.several();
                 if several {
@@ -324,14 +323,14 @@ impl App {
                         }
                     });
                 };
+                let results_top = ui.next_widget_position().y;
                 if !several {
                     address(ui, &mut deed, &mut drag);
                 }
                 if !self.locked() && self.quick.trim().is_empty() {
                     self.recent_tiles(ui, p, &mut deed, &mut drag);
                 }
-                // Dal telefono si va altrove: la sua shell sta in fondo.
-                if duck::PHONE && !self.locked() {
+                if !self.locked() {
                     self.saved_tiles(ui, p, &goal, &mut deed, &mut drag);
                 }
                 self.shells(ui, p, &goal, &mut deed, &mut drag);
@@ -340,12 +339,15 @@ impl App {
                 }
                 if !duck::PHONE {
                     self.agent_tiles(ui, p, &mut deed, &mut drag);
-                    self.saved_tiles(ui, p, &goal, &mut deed, &mut drag);
                 }
                 if several {
                     address(ui, &mut deed, &mut drag);
                 }
-                ui.add_space(20.0);
+                if !self.quick.trim().is_empty() && ui.next_widget_position().y == results_top {
+                    ui.add_space(SECTION);
+                    duck::caption(ui, p, tr("Nessun risultato"));
+                }
+                ui.add_space(SIDE);
             });
         });
         if let Some(thing) = drag {
@@ -402,7 +404,7 @@ impl App {
             state.store(ui.ctx(), id);
             ui.memory_mut(|m| m.request_focus(id));
         }
-        let field = TextEdit::singleline(&mut self.quick).id(id).hint_text(tr("Cerca, o scrivi utente@host")).desired_width(f32::INFINITY).margin(Margin::symmetric(10, 8));
+        let field = TextEdit::singleline(&mut self.quick).id(id).hint_text(tr("Cerca, o scrivi utente@host")).desired_width(f32::INFINITY).margin(Margin::symmetric(16, 8)).min_size(vec2(0.0, ROW)).align(egui::Align2::LEFT_CENTER);
         let r = ui.add(field);
         if grab && !duck::PHONE {
             r.request_focus();
@@ -441,25 +443,27 @@ impl App {
         !needle.is_empty() && !self.locked() && self.goal().is_none() && !inventory_query(&needle) && !alike(&needle, &self.profiles(), local::shells(), |_| false).is_empty()
     }
 
-    fn inventory(&mut self, ui: &mut Ui, batch: &mut Vec<Profile>) {
+    fn inventory(&mut self, ui: &mut Ui, p: &Palette, batch: &mut Vec<Profile>) {
         let Safe::Open(v) = &self.safe else { return };
         let filter = self.quick.trim().to_owned();
         if filter.is_empty() {
             if !v.data.filters.is_empty() {
+                ui.add_space(GAP);
                 ui.horizontal_wrapped(|ui| {
                     for (title, query) in &v.data.filters {
-                        if duck::small(ui, title).clicked() { self.quick.clone_from(query); }
+                        if duck::start_button(ui, p, None, title, false, 32.0).clicked() { self.quick.clone_from(query); }
                     }
                 });
             }
             return;
         }
         if !inventory_query(&filter) { return; }
+        ui.add_space(GAP);
         let saved = v.data.filters.contains_key(&filter);
         let mut change = false;
         let chosen: Vec<_> = v.data.profiles.iter().filter(|q| !q.off && q.matches_inventory(&filter)).collect();
         ui.horizontal_wrapped(|ui| {
-            change = duck::small(ui, if saved { tr("Rimuovi filtro") } else { tr("Salva filtro") }).clicked();
+            change = duck::start_button(ui, p, None, if saved { tr("Rimuovi filtro") } else { tr("Salva filtro") }, false, 32.0).clicked();
             ui.label(count(chosen.len()));
         });
         if chosen.len() > 1 {
@@ -470,7 +474,7 @@ impl App {
                         ui.label(format!("{} · {}", q.inventory_label(), place(q).replace('\n', " · ")));
                     }
                     ui.label(tr("L’apertura avvia anche gli script dei profili selezionati."));
-                    if duck::soft(ui, tr("Apri gruppo temporaneo")).clicked() {
+                    if duck::start_button(ui, p, None, tr("Apri gruppo temporaneo"), false, ROW).clicked() {
                         batch.extend(chosen.iter().map(|q| (*q).clone()));
                     }
                 });
@@ -617,10 +621,6 @@ impl App {
                 }
             });
         }
-        if goal.is_none() && !needle.is_empty() && all.is_empty() {
-            ui.add_space(14.0);
-            duck::caption(ui, p, tr("Nessun risultato"));
-        }
         if all.is_empty() {
             return;
         }
@@ -654,6 +654,39 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_grid_keeps_rows_and_sections_aligned() {
+        let ctx = egui::Context::default();
+        let p = duck::palette(true);
+        for width in [390.0, 1300.0] {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 800.0))), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
+                let mut rows = Vec::new();
+                let top = ui.next_widget_position().y;
+                ui.set_width(width - 2.0 * SIDE);
+                for title in ["A", "B"] {
+                    shelf(ui, &p, title, |ui, wide| {
+                        for note in ["SSH", "host\nSSH"] {
+                            let tile = Tile { icon: "", sign: '+', name: title, note, first: false };
+                            rows.push(tile.show(ui, &p, wide).rect);
+                        }
+                    });
+                }
+                assert!(rows.iter().all(|r| r.height() == 48.0));
+                assert_eq!(rows[0].top() - top, 32.0 + 16.0 + 8.0);
+                assert_eq!(rows[2].top() - rows[1].bottom(), 32.0 + 16.0 + 8.0);
+                assert_eq!(rows[0].left(), rows[2].left());
+                if width < 400.0 {
+                    assert_eq!(rows[1].top() - rows[0].bottom(), 8.0);
+                } else {
+                    assert_eq!(rows[1].left() - rows[0].right(), 8.0);
+                }
+            });
+            out.textures_delta.clear();
+        }
+    }
 
     #[test]
     fn inventory_tile_identifies_endpoint_and_scope() {

@@ -209,7 +209,6 @@ impl App {
                     tr("Password della cassaforte")
                 },
             );
-            ui.add_space(-6.0);
             enter = password(ui, &mut d.pw, &mut d.focus);
         }
         if let Some(e) = &d.error {
@@ -307,13 +306,12 @@ impl App {
         let note = if second { tr("Controlla cosa arriva: finché non premi Importa non cambia niente.") } else { tr("Connessioni, gruppi e preferenze da un altro computer.") };
         pics::hero(ui, p, Art::Import, tr("Importa una configurazione"), note);
         ui.vertical_centered(|ui| duck::steps(ui, p, &[tr("File e password"), tr("Controllo")], usize::from(second)));
-        ui.add_space(2.0);
         if let Some((o, counts, local)) = &mut d.preview {
             let n = &counts[usize::from(d.over)];
             pics::tally(ui, p, &[(n.new, tr("Nuove")), (n.replaced, tr("Sostituite")), (n.kept, tr("Lasciate com'erano"))]);
             let room = (ui.ctx().content_rect().height() - 400.0).max(120.0);
             eframe::egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 10.0;
+                ui.spacing_mut().item_spacing.y = duck::GAP;
                 if o.shared {
                     ui.label(tr("Squadra: solo profili SSH senza credenziali"));
                     duck::check(ui, p, &mut d.over, tr("Aggiungi tag e completa i campi vuoti solo a parità di host e porta"));
@@ -389,7 +387,6 @@ impl App {
             let over = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
             let zone = pics::landing(ui, p, found.then_some((&*name, &*place)), tr("Trascina qui il file .duckterm"), over);
             duck::caption(ui, p, tr("Oppure scrivi il percorso"));
-            ui.add_space(-6.0);
             let field = ui.add_enabled(d.job.is_none(), duck::field(&mut d.path).desired_width(f32::INFINITY));
             if zone.clicked() {
                 field.request_focus();
@@ -417,7 +414,7 @@ impl App {
                 });
                 if d.picker.is_some() {
                     ui.spinner();
-                } else if d.job.is_none() && ui.button(tr("Scegli…")).clicked() {
+                } else if d.job.is_none() && duck::soft(ui, tr("Scegli…")).clicked() {
                     d.error = None;
                     d.external = None;
                     d.path.clear();
@@ -433,7 +430,6 @@ impl App {
             });
         }
         duck::caption(ui, p, tr("Password del pacchetto"));
-        ui.add_space(-6.0);
         let enter = ui.add_enabled_ui(d.job.is_none(), |ui| password(ui, &mut d.pw, &mut d.focus)).inner;
         let ready = !d.path.trim().is_empty();
         #[cfg(target_os = "android")]

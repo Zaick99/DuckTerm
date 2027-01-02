@@ -8,37 +8,35 @@ impl App {
         let mut keep = true;
         let r = duck::modal("dialogo").frame(pics::dialog_frame(&ctx.global_style())).show(ctx, |ui| pics::fit(ui, |ui| {
             ui.set_width(dialog_width(ui));
-            ui.spacing_mut().item_spacing.y = 10.0;
+            ui.spacing_mut().item_spacing.y = duck::GAP;
             match &mut d {
                 Dialog::Welcome => {
-                    pics::hero(ui, p, Art::Hello, tr("Benvenuto in DuckTerm"), tr("Da dove vuoi cominciare?"));
-                    ui.spacing_mut().item_spacing.y = duck::GAP;
-                    let size = vec2(ui.available_width(), 68.0);
+                    pics::hero(ui, p, Art::Hello, tr("Proteggi i tuoi dati"), tr("Scegli come salvare le connessioni."));
+                    let size = vec2(ui.available_width(), 72.0);
                     let new = || Dialog::Create { a: String::new(), b: String::new(), then: None, focus: true };
                     let mut n = 0;
                     let mut entry = |ui: &mut Ui, art, title: &str, note: &str| {
                         n += 1;
                         pics::entry(ui, p, art, title, note, size, n == 1, n).clicked()
                     };
-                    if entry(ui, Art::VaultNew, tr("Crea la cassaforte"), tr("Connessioni e password in un file cifrato, che si apre solo con la tua password.")) {
+                    if entry(ui, Art::VaultNew, tr("Crea la cassaforte"), tr("Cifra connessioni e password.")) {
                         self.dialog = Some(new());
                         keep = false;
                     }
-                    if !cfg!(handheld) && entry(ui, Art::Connections, tr("Importa da altri programmi"), tr("OpenSSH, PuTTY e Tabby. Prima si crea la cassaforte in cui metterle.")) {
+                    if !cfg!(handheld) && entry(ui, Art::Connections, tr("Importa profili"), tr("Da OpenSSH, PuTTY o Tabby nella nuova cassaforte.")) {
                         self.bring = true;
                         self.dialog = Some(new());
                         keep = false;
                     }
-                    if entry(ui, Art::Import, tr("Importa una configurazione"), tr("Connessioni, gruppi e preferenze da un altro computer.")) {
+                    if entry(ui, Art::Import, tr("Importa backup"), tr("Connessioni, gruppi e preferenze da un altro computer.")) {
                         self.dialog = Some(Dialog::Import(pack::Import::new(None)));
                         keep = false;
                     }
-                    if entry(ui, Art::Private, tr("Prova in sessione privata"), tr("Testo e cronologia delle console non si salvano.")) {
+                    if entry(ui, Art::Private, tr("Sessione privata"), tr("Testo e cronologia delle console non si salvano.")) {
                         self.set.private_new = true;
                         self.save_settings();
                         keep = false;
                     }
-                    ui.add_space(4.0);
                     duck::caption(ui, p, tr("Senza cassaforte il testo delle console si salva in chiaro su questo computer."));
                     duck::answers(ui, |ui| {
                         if duck::soft(ui, tr("Continua senza cassaforte")).clicked() {
@@ -116,11 +114,9 @@ impl App {
                     pics::hero(ui, p, Art::Key, tr("Chiavi degli agenti"), tr("Stanno nella cassaforte, e arrivano solo agli agenti aperti dalla pagina del +. Vuote: l'agente usa l'accesso che ha già."));
                     for (name, value) in known.iter_mut() {
                         duck::caption(ui, p, name);
-                        ui.add_space(-6.0);
                         duck::secret(ui, duck::field(value).desired_width(f32::INFINITY));
                     }
                     duck::caption(ui, p, tr("Altre variabili, una per riga: NOME=valore"));
-                    ui.add_space(-6.0);
                     ui.add(egui::TextEdit::multiline(more).hint_text("OLLAMA_HOST=127.0.0.1:11434").desired_rows(2).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
                     duck::answers(ui, |ui| {
                         if duck::primary(ui, p, tr("Salva")).clicked() {
@@ -164,14 +160,22 @@ impl App {
                 }
                 Dialog::Broadcast { tab, command, targets, mute } => {
                     let count = targets.iter().filter(|t| t.selected).count();
-                    pics::hero(ui, p, Art::Many, &tf!("Eseguire su {} macchine?", count), "");
+                    let unit = if count == 1 { tr("macchina") } else { tr("macchine") };
+                    let mut head = egui::text::LayoutJob::default();
+                    head.append(&count.to_string(), 0.0, egui::TextFormat::simple(duck::display(duck::VALUE), p.accent_text));
+                    head.append(unit, duck::GAP, egui::TextFormat {
+                        line_height: Some(48.0),
+                        ..egui::TextFormat::simple(duck::display(duck::UNIT), p.label)
+                    });
+                    ui.add(egui::Label::new(head).wrap());
+                    ui.label(tr("Eseguire questo comando?"));
                     let tall = ctx.content_rect().height();
                     duck::code(ui, p, command, true, tall * 0.25);
                     ScrollArea::vertical().id_salt("destinatari").max_height(tall * 0.25).show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.spacing_mut().item_spacing.y = duck::GAP;
                         for target in targets.iter() {
                             let (name, place) = target.label.split_once(" · ").unwrap_or((&target.label, ""));
-                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
                             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Label, true, target.selected, &target.label));
                             let c = if target.selected { p.label } else { p.label_3 };
                             if target.selected {
@@ -179,10 +183,10 @@ impl App {
                             } else {
                                 panes::cross(ui, r.left_center() + vec2(12.0, 0.0), 2.75, c);
                             }
-                            let g = duck::line(ui, name, 13.0, c, r.width() * 0.45);
-                            let x = r.left() + 24.0 + g.size().x + 10.0;
+                            let g = duck::line(ui, name, duck::BODY, c, r.width() * 0.45);
+                            let x = r.left() + 24.0 + g.size().x + 8.0;
                             ui.painter().galley(egui::pos2(r.left() + 24.0, r.center().y - g.size().y / 2.0), g, c);
-                            let g = duck::line(ui, place, 11.5, p.label_2, r.right() - x);
+                            let g = duck::line(ui, place, duck::NOTE, p.label_2, r.right() - x);
                             ui.painter().galley(egui::pos2(x, r.center().y - g.size().y / 2.0), g, p.label_2);
                         }
                     });
@@ -225,7 +229,7 @@ impl App {
                         }),
                         Whose::Form => Some(self.form.p.icon.clone()),
                     };
-                    let mut pick = glyphs::pick(ui, p, filter, &now.unwrap_or_default(), 340.0);
+                    let mut pick = glyphs::pick(ui, p, filter, &now.unwrap_or_default(), 336.0);
                     ui.horizontal(|ui| {
                         if duck::soft(ui, if matches!(of, Whose::Group(_)) { tr("Automatica") } else { tr("Nessuna icona") }).clicked() {
                             pick = Some("");
@@ -369,7 +373,6 @@ impl App {
                     if !text.is_empty() {
                         ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.5).show(ui, |ui| ui.label(text.as_str()));
                     }
-                    ui.add_space(4.0);
                     duck::answers(ui, |ui| {
                         if duck::primary(ui, p, tr("Va bene")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             keep = false;

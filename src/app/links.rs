@@ -85,7 +85,7 @@ impl App {
                         l.open = false;
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.add(egui::Label::new(RichText::new(tf!("Tunnel di {}", title)).size(14.0)).truncate());
+                        ui.add(egui::Label::new(RichText::new(tf!("Tunnel di {}", title)).size(duck::BODY)).truncate());
                     });
                 });
             });
@@ -203,8 +203,8 @@ fn row(ui: &mut Ui, p: &Palette, f: &Forward, tone: egui::Color32, note: &str, b
                         duck::mark(ui, r.center(), 8.0, tone);
                         ui.label(kind_name(f.kind));
                     });
-                    ui.add(egui::Label::new(RichText::new(route(f)).monospace().size(11.0)).wrap());
-                    ui.label(RichText::new(note).size(11.0).color(if bad { p.red } else { p.label_2 }));
+                    ui.add(egui::Label::new(RichText::new(route(f)).monospace().size(duck::NOTE)).wrap());
+                    ui.label(RichText::new(note).size(duck::NOTE).color(if bad { p.red } else { p.label_2 }));
                     ui.horizontal(|ui| {
                         if let Some(s) = saved {
                             let kept = s.contains(f);

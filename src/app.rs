@@ -1857,9 +1857,9 @@ impl App {
                     Privacy::Next => tr("Private solo le prossime sessioni"),
                     Privacy::Off => tr("Testo e cronologia si ricordano"),
                 };
-                ui.painter().text(tile.right_center() + vec2(12.0, -9.0), egui::Align2::LEFT_CENTER, tr("Sessione privata"), duck::display(14.0), p.label);
+                ui.painter().text(tile.right_center() + vec2(12.0, -9.0), egui::Align2::LEFT_CENTER, tr("Sessione privata"), duck::display(duck::BODY), p.label);
                 let tone = if state == Privacy::Off { p.label_2 } else { p.accent_text };
-                let g = duck::line(ui, now, 11.5, tone, r.right() - tile.right() - 18.0);
+                let g = duck::line(ui, now, duck::NOTE, tone, r.right() - tile.right() - 18.0);
                 ui.painter().galley(tile.right_center() + vec2(12.0, 10.0 - g.size().y / 2.0), g, tone);
 
                 duck::menu_title(ui, tr("Le prossime sessioni"));
@@ -1923,7 +1923,7 @@ impl App {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             self.window_buttons(ui, p);
-            ui.add_space(if duck::PHONE { 4.0 } else { 12.0 });
+            ui.add_space(8.0);
             if settings::gear(ui, p, self.preferring).clicked() {
                 self.prefer(!self.preferring);
             }
@@ -1965,15 +1965,15 @@ impl App {
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 self.lights(ui);
-                ui.add_space(4.0);
+                ui.add_space(8.0);
                 // Resta sempre un po' di barra vuota, da cui prendere la finestra.
-                let plus_room = if crowded { 0.0 } else { settings::cell().x + 4.0 };
+                let plus_room = if crowded { 0.0 } else { settings::cell().x + 8.0 };
                 let room = (ui.available_width() - plus_room - if duck::PHONE { 0.0 } else { 40.0 }).max(0.0);
                 ScrollArea::horizontal().max_width(room).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                     ui.horizontal(|ui| self.tab_strip(ui, p, room));
                 });
                 if !crowded {
-                    ui.add_space(4.0);
+                    ui.add_space(8.0);
                     plus = settings::plus(ui, p).clicked();
                 }
             });
@@ -2405,7 +2405,7 @@ impl App {
         let mut done = None;
         let r = duck::modal("domanda").frame(pics::dialog_frame(&ctx.global_style())).show(ctx, |ui| pics::fit(ui, |ui| {
             ui.set_width(dialog_width(ui));
-            ui.spacing_mut().item_spacing.y = 10.0;
+            ui.spacing_mut().item_spacing.y = duck::GAP;
             let art = if !a.choices.is_empty() {
                 Art::Agent
             } else if a.danger {
@@ -2441,9 +2441,9 @@ impl App {
             }
             let mut enter = a.easy && ui.input(|i| i.key_pressed(Key::Enter));
             if !a.choices.is_empty() {
-                Frame::new().fill(p.bg_field_alt).stroke(egui::Stroke::new(1.0_f32, p.separator)).corner_radius(duck::PANEL).inner_margin(4).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.spacing_mut().interact_size.y = duck::HEIGHT + 2.0;
+                Frame::new().fill(p.bg_field_alt).stroke(egui::Stroke::new(1.0_f32, p.separator)).corner_radius(duck::PANEL).inner_margin(8).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = duck::GAP;
+                    ui.spacing_mut().interact_size.y = 48.0;
                     for (key, label) in &a.choices {
                         duck::choice(ui, &mut values[0], key.clone(), label);
                     }
@@ -2458,7 +2458,6 @@ impl App {
             }
             for (i, (label, echo)) in a.fields.iter().enumerate() {
                 duck::caption(ui, p, label);
-                ui.add_space(-6.0);
                 let edit = duck::field(&mut values[i]).desired_width(f32::INFINITY);
                 let r = if *echo { ui.add(edit) } else { duck::secret(ui, edit) };
                 if std::mem::take(fresh) {
@@ -2466,7 +2465,6 @@ impl App {
                 }
                 enter |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             }
-            ui.add_space(6.0);
             duck::answers(ui, |ui| {
                 let yes = if a.danger { duck::danger(ui, p, a.ok) } else { duck::primary(ui, p, a.ok) };
                 if yes.clicked() || enter {
@@ -2578,7 +2576,7 @@ impl App {
 }
 
 fn dialog_width(ui: &Ui) -> f32 {
-    (ui.ctx().content_rect().width() - 60.0).clamp(240.0, 480.0)
+    (ui.ctx().content_rect().width() - 64.0).clamp(160.0, 480.0)
 }
 
 fn answer(tx: oneshot::Sender<Option<Vec<String>>>, v: Option<Vec<String>>) {
@@ -2592,7 +2590,7 @@ fn find_bar(ui: &Ui, p: &Palette, id: u64, t: &mut Term, room: egui::Rect) -> bo
     let edge = if t.s.shared.recording().is_some() { 30.0 } else { 14.0 };
     let wide = (room.width() - edge - 180.0).clamp(60.0, 190.0);
     let (mut step, mut close) = (None, false);
-    let frame = Frame::popup(ui.style()).inner_margin(Margin::symmetric(8, 5)).corner_radius(duck::PANEL);
+    let frame = Frame::popup(ui.style()).inner_margin(Margin::symmetric(8, 8)).corner_radius(duck::PANEL);
     egui::Area::new(id).order(egui::Order::Middle).pivot(egui::Align2::RIGHT_TOP).fixed_pos(room.right_top() + vec2(-edge, 8.0)).constrain_to(room).show(ui.ctx(), |ui| {
         frame.show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -2617,7 +2615,7 @@ fn find_bar(ui: &Ui, p: &Palette, id: u64, t: &mut Term, room: egui::Rect) -> bo
                 let (at, _) = ui.allocate_exact_size(vec2(70.0, 20.0), Sense::hover());
                 if let Some((now, n)) = f.count() {
                     let (text, c) = if n == 0 { (tr("Nessun risultato").to_string(), p.red) } else { (format!("{now} / {n}"), p.label_2) };
-                    let mut job = egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(11.5), c);
+                    let mut job = egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(duck::NOTE), c);
                     job.wrap = egui::text::TextWrapping::truncate_at_width(at.width() - 6.0);
                     let g = ui.painter().layout_job(job);
                     ui.painter().galley(at.right_center() - vec2(g.size().x + 6.0, g.size().y / 2.0), g, c);
@@ -2680,7 +2678,7 @@ fn two_passwords(ui: &mut Ui, p: &Palette, a: &mut String, b: &mut String, focus
         ui.memory_mut(|m| m.request_focus(if a.chars().count() < 8 { first } else { r.id }));
     }
     let late = problem.is_some() && b.chars().count() >= a.chars().count() && !b.is_empty();
-    ui.label(RichText::new(problem.unwrap_or(" ")).size(11.0).color(if late { p.red } else { p.label_2 }));
+    ui.label(RichText::new(problem.unwrap_or(" ")).size(duck::NOTE).color(if late { p.red } else { p.label_2 }));
     let mut out = None;
     duck::answers(ui, |ui| {
         let r = ui.add_enabled_ui(problem.is_none(), |ui| duck::primary(ui, p, ok)).inner;
@@ -2731,7 +2729,7 @@ fn touch_keys(ui: &mut Ui, t: &mut Term, p: &Palette) {
                 let face = r.shrink2(vec2(2.0, 2.0));
                 ui.painter().rect_filled(face, duck::CONTROL, if on { p.accent } else if down { p.bg_pressed } else { p.bg_field_alt });
                 let tone = if on { p.on_accent } else { p.label };
-                ui.painter().text(face.center(), egui::Align2::CENTER_CENTER, name, egui::FontId::proportional(if name.chars().count() > 3 { 11.0 } else { 13.5 }), tone);
+                ui.painter().text(face.center(), egui::Align2::CENTER_CENTER, name, egui::FontId::proportional(duck::NOTE), tone);
                 // Tenuto premuto si ripete, come su una tastiera vera.
                 let mut hit = resp.clicked();
                 if matches!(k, Press(_)) && down {
@@ -2903,8 +2901,7 @@ impl eframe::App for App {
             CentralPanel::default().frame(Frame::new().fill(p.solid)).show(ui, |_| {});
             return;
         }
-        // Un po' d'aria fra la barra e quello che c'è sotto.
-        let body = Frame::new().fill(p.bg_content).inner_margin(Margin { top: 3, ..Margin::ZERO });
+        let body = Frame::new().fill(p.bg_content).inner_margin(Margin::ZERO);
         CentralPanel::default().frame(body).show(ui, |ui| if self.preferring { self.settings_page(ui, &p) } else { self.panes(ui, &p) });
         if self.settle && !self.preferring && !ctx.input(|i| i.pointer.any_down()) {
             self.settle = false;

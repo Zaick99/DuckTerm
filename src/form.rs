@@ -253,11 +253,10 @@ pub struct Look<'a> {
 pub fn show(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
     let mut want = None;
     let (page, side) = f.turned();
-    let pad = if ui.available_width() < 520.0 { 12.0 } else { 24.0 };
-    let pad = ((ui.available_width() - 720.0) / 2.0).max(pad);
+    let pad = 24.0;
     // Le azioni restano in vista mentre i campi scorrono.
     if page > 0 {
-        let frame = Frame::new().fill(k.p.bg_content).inner_margin(Margin::symmetric(0, 10));
+        let frame = Frame::new().fill(k.p.bg_content).inner_margin(Margin::symmetric(0, 8));
         Panel::bottom(egui::Id::unique("azioni")).frame(frame).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.add_space(pad);
@@ -275,8 +274,8 @@ pub fn show(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want>
                 ui.add_space(pad);
                 ui.vertical(|ui| {
                     ui.set_width((ui.available_width() - pad).max(120.0));
-                    ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-                    ui.add_space(10.0);
+                    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                    ui.add_space(8.0);
                     let from = motion::mark(ui);
                     let w = if page == 0 { saved(ui, f, k) } else { fields(ui, f, k, grab) };
                     want = want.take().or(w);
@@ -328,7 +327,6 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look) -> Option<Want> {
             }
         });
     });
-    ui.add_space(6.0);
     let needle = f.filter.to_lowercase();
     let mut list: Vec<&Profile> = k.profiles.iter().filter(|q| q.matches_inventory(&needle)).collect();
     list.sort_by_key(|q| (q.group.is_empty(), q.group.to_lowercase(), q.group.clone()));
@@ -344,7 +342,6 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look) -> Option<Want> {
         let turn = if named { head(ui, k, group, part.len(), open, &mut want) } else { 1.0 };
         duck::reveal(ui, ui.scope_id().with(("dentro", group)), turn, |ui| {
             // Lo spazio in cui la prima fila si solleva sotto il mouse.
-            ui.add_space(4.0);
             duck::pairs(ui, |ui, wide| {
                 for q in part {
                     let from = motion::mark(ui);
@@ -364,22 +361,22 @@ fn saved(ui: &mut Ui, f: &mut Form, k: &mut Look) -> Option<Want> {
 fn empty(ui: &mut Ui, f: &mut Form, k: &Look) {
     let p = k.p;
     ui.vertical_centered(|ui| {
-        ui.add_space(26.0);
+        ui.add_space(32.0);
         let wide = 5.0 * 54.0;
-        let (r, _) = ui.allocate_exact_size(vec2(wide, 58.0), Sense::hover());
+        let (r, _) = ui.allocate_exact_size(vec2(wide, 56.0), Sense::hover());
         for (n, kind) in [Kind::Telnet, Kind::Ssh, Kind::Local, Kind::Serial, Kind::Raw].into_iter().enumerate() {
             let from = motion::mark(ui);
             let at = egui::Rect::from_center_size(r.left_center() + vec2(54.0 * (n as f32 + 0.5), 0.0), egui::Vec2::splat(if n == 2 { 56.0 } else { 44.0 }));
             pics::art(ui, p, pics::kind(kind), at);
             motion::enter(ui, egui::Id::unique(("vuoto", n)), 0, from, vec2(0.0, 22.0), 0.06 * n as f64);
         }
-        ui.add_space(12.0);
-        ui.label(RichText::new(tr("Ancora nessuna connessione")).font(duck::display(17.0)));
+        ui.add_space(16.0);
+        ui.label(RichText::new(tr("Ancora nessuna connessione")).font(duck::display(duck::BODY)));
         duck::caption(ui, p, if matches!(k.safe, Safe::Open(_)) { tr("Server, apparati di rete, porte seriali: una volta salvati si aprono con un clic.") } else { tr("La cassaforte cifrata si crea al primo salvataggio.") });
         if let Some(e) = k.unlock_error {
-            ui.label(RichText::new(e).size(11.0).color(p.red));
+            ui.label(RichText::new(e).size(duck::NOTE).color(p.red));
         }
-        ui.add_space(10.0);
+        ui.add_space(8.0);
         if duck::primary_with(ui, p, Some('\u{ea60}'), tr("Nuova connessione")).clicked() {
             f.blank();
         }
@@ -408,7 +405,7 @@ fn head(ui: &mut Ui, k: &mut Look, group: &str, count: usize, open: bool, want: 
             *want = Some(Want::OpenGroup(group.into()));
         }
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            ui.add(egui::Label::new(RichText::new(format!("{name}  {count}")).size(12.5).color(p.label_2)).truncate().selectable(false));
+            ui.add(egui::Label::new(RichText::new(format!("{name}  {count}")).size(duck::NOTE).color(p.label_2)).truncate().selectable(false));
         });
     });
     if resp.clicked() {
@@ -436,19 +433,19 @@ fn entry(ui: &mut Ui, f: &mut Form, k: &mut Look, q: &Profile, wide: f32) -> Opt
     let mut want = None;
     // Col dito trascinare l'elenco lo scorre.
     let sense = if duck::PHONE { Sense::click() } else { Sense::click_and_drag() };
-    let (r, mut resp, over) = duck::card(ui, p, vec2(wide, 70.0), f.from.as_ref() == Some(&q.name) && f.open, &q.name, sense);
+    let (r, mut resp, over) = duck::card(ui, p, vec2(wide, 48.0), f.from.as_ref() == Some(&q.name) && f.open, &q.name, sense);
     k.zones.push((q.group.clone(), r.intersect(ui.clip_rect())));
     if resp.drag_started() {
         want = Some(Want::Drag(q.name.clone()));
     }
-    let knob = egui::Rect::from_center_size(r.right_center() - vec2(28.0, 0.0), vec2(32.0, 16.0));
+    let knob = egui::Rect::from_center_size(r.right_center() - vec2(24.0, 0.0), vec2(32.0, 16.0));
     let mut side = ui.new_child(egui::UiBuilder::new().id_salt(("acceso", &q.name)).max_rect(knob));
     side.spacing_mut().interact_size = knob.size();
     let tip = if q.off { tr("Spenta: il gruppo si apre senza di lei") } else { tr("Spegnila per lasciarla fuori dal gruppo senza cancellarla") };
     if duck::switch(&mut side, p, !q.off, 16.0, &q.name).on_hover_text(tip).clicked() {
         want = Some(Want::Switch(q.name.clone()));
     }
-    let go = egui::Rect::from_center_size(knob.left_center() - vec2(24.0, 0.0), egui::Vec2::splat(30.0));
+    let go = egui::Rect::from_center_size(knob.left_center() - vec2(24.0, 0.0), egui::Vec2::splat(32.0));
     let play = ui.interact(go, ui.scope_id().with(("avvia", &q.name)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     play.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{} {}", tr("Apri"), q.name)));
     let hot = duck::hover(ui, &play);
@@ -461,11 +458,11 @@ fn entry(ui: &mut Ui, f: &mut Form, k: &mut Look, q: &Profile, wide: f32) -> Opt
     if q.off {
         dim.set_opacity(0.45);
     }
-    let tile = egui::Rect::from_center_size(r.left_center() + vec2(35.0, 0.0), egui::Vec2::splat(42.0 + 2.0 * over));
+    let tile = egui::Rect::from_center_size(r.left_center() + vec2(24.0, 0.0), egui::Vec2::splat(32.0 + 2.0 * over));
     face(&dim, p, q, tile);
-    let mut text = egui::Rect::from_min_max(egui::pos2(tile.right() + 12.0, r.top() + 17.0), egui::pos2(go.left() - 6.0, r.bottom() - 8.0));
+    let mut text = egui::Rect::from_min_max(egui::pos2(r.left() + 48.0, r.top() + 8.0), egui::pos2(go.left() - 8.0, r.bottom() - 8.0));
     if let Some(x) = k.probes.get(&q.name) {
-        let at = egui::pos2(text.min.x + 4.0, r.top() + 26.0);
+        let at = egui::pos2(text.min.x + 4.0, r.top() + 16.0);
         match &x.end {
             Some((v, say)) => {
                 duck::mark(ui, at, 8.0, tone(p, *v));
@@ -474,12 +471,12 @@ fn entry(ui: &mut Ui, f: &mut Form, k: &mut Look, q: &Profile, wide: f32) -> Opt
             // Dipinta soltanto: messa come elemento riporterebbe qui la riga dopo.
             None => egui::Spinner::new().paint_at(ui, egui::Rect::from_center_size(at, vec2(10.0, 10.0))),
         }
-        text.min.x += 14.0;
+        text.min.x += 16.0;
     }
     let mut at = dim.new_child(egui::UiBuilder::new().max_rect(text).layout(Layout::top_down(Align::Min)));
-    at.spacing_mut().item_spacing.y = 3.0;
-    at.add(egui::Label::new(RichText::new(q.inventory_label()).size(13.5)).truncate().selectable(false));
-    at.add(egui::Label::new(RichText::new(format!("{} · {}", q.kind.label(), &q.endpoint())).size(11.0).color(p.label_2)).truncate().selectable(false));
+    at.spacing_mut().item_spacing.y = 0.0;
+    at.add(egui::Label::new(RichText::new(q.inventory_label()).size(duck::BODY)).truncate().selectable(false));
+    at.add(egui::Label::new(RichText::new(format!("{} · {}", q.kind.label(), &q.endpoint())).size(duck::NOTE).color(p.label_2)).truncate().selectable(false));
     if resp.clicked() {
         f.show(q.clone());
     }
@@ -521,14 +518,14 @@ fn face(ui: &Ui, p: &Palette, q: &Profile, r: egui::Rect) {
 
 pub fn line(ui: &mut Ui, p: &Palette, label: &str, add: impl FnOnce(&mut Ui)) {
     ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 3.0;
+        ui.spacing_mut().item_spacing.y = duck::GAP;
         duck::caption(ui, p, label);
         add(ui);
     });
 }
 
 pub fn edit<'a>(s: &'a mut String, hint: &'a str) -> TextEdit<'a> {
-    duck::field(s).hint_text(hint).desired_width(f32::INFINITY).margin(Margin::symmetric(10, 8))
+    duck::field(s).hint_text(hint).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 8))
 }
 
 /// Chi entra, e con cosa. Vero se si è premuto Invio.
@@ -581,7 +578,7 @@ pub fn access(ui: &mut Ui, p: &Palette, q: &mut Profile) -> bool {
                 }
             } else {
                 let paste = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(s) | egui::Event::Text(s) if embedded_key(s))));
-                let field = TextEdit::multiline(&mut q.key).hint_text("~/.ssh/id_ed25519").desired_rows(2).desired_width(f32::INFINITY).margin(Margin::symmetric(10, 8)).font(egui::TextStyle::Monospace);
+                let field = TextEdit::multiline(&mut q.key).hint_text("~/.ssh/id_ed25519").desired_rows(2).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 8)).font(egui::TextStyle::Monospace);
                 let response = ui.add(field.password(paste));
                 duck::forget_undo(ui.ctx(), response.id);
             }
@@ -606,14 +603,14 @@ fn embedded_keys_never_use_the_path_editor() {
 /// Il tipo di una connessione che c'è già: gli stessi disegni della creazione, in una fila sola.
 fn protocol(ui: &mut Ui, f: &mut Form, p: &Palette) {
     let before = f.p.kind;
-    let wide = ((ui.available_width() - 6.0 * (Kind::ALL.len() - 1) as f32) / Kind::ALL.len() as f32).floor();
+    let wide = ((ui.available_width() - 8.0 * (Kind::ALL.len() - 1) as f32) / Kind::ALL.len() as f32).floor();
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.spacing_mut().item_spacing.x = duck::GAP;
         for &kind in Kind::ALL {
-            let (r, resp, k) = duck::card(ui, p, vec2(wide, 68.0), kind == before, kind.label(), Sense::click());
+            let (r, resp, k) = duck::card(ui, p, vec2(wide, 72.0), kind == before, kind.label(), Sense::click());
             pics::art(ui, p, pics::kind(kind), egui::Rect::from_center_size(r.center_top() + vec2(0.0, 26.0), egui::Vec2::splat(34.0 + 2.0 * k)));
             let c = p.label_2.lerp_to_gamma(p.label, if kind == before { 1.0 } else { k });
-            let g = duck::line(ui, kind.label(), 11.5, c, wide - 8.0);
+            let g = duck::line(ui, kind.label(), duck::NOTE, c, wide - 8.0);
             ui.painter().galley(egui::pos2(r.center().x - g.size().x / 2.0, r.bottom() - 7.0 - g.size().y), g, c);
             if resp.clicked() {
                 f.select_kind(kind);
@@ -624,13 +621,12 @@ fn protocol(ui: &mut Ui, f: &mut Form, p: &Palette) {
 
 fn details(ui: &mut Ui, f: &mut Form, p: &Palette, grab: bool, default_shell: &str) -> bool {
     // Le tendine alte quanto i campi che hanno accanto.
-    ui.spacing_mut().interact_size.y = duck::HEIGHT + 3.0;
+    ui.spacing_mut().interact_size.y = duck::HEIGHT;
     let mut enter = false;
     let place = if f.p.kind == Kind::Local { ('\u{ea85}', "Shell") } else { ('\u{eb2d}', tr("Dove")) };
     duck::section(ui, p, place.0, place.1, |ui| {
     if f.stage == Stage::Edit {
         protocol(ui, f, p);
-        ui.add_space(2.0);
     }
     // Anche la cronologia di annullamento dei campi appartiene al protocollo.
     ui.push_id(f.p.kind as u8, |ui| match f.p.kind {
@@ -723,7 +719,8 @@ fn details(ui: &mut Ui, f: &mut Form, p: &Palette, grab: bool, default_shell: &s
                     line(ui, p, tr("Fine del prompt (vuoto: automatica)"), |ui| drop(ui.add(edit(&mut a.prompt, "❯"))));
                     ui.horizontal_wrapped(|ui| {
                         ui.label(tr("Ritardo iniziale"));
-                        ui.add(DragValue::new(&mut a.delay_ms).range(0..=60_000).suffix(" ms").speed(25));
+                        ui.add(DragValue::new(&mut a.delay_ms).range(0..=60_000).speed(25));
+                        duck::caption(ui, p, "ms");
                     });
                     duck::check(ui, p, &mut a.restore, tr("Esegui anche al ripristino delle schede salvate"));
                     ui.label(tr("Attende il prompt prima di ogni riga. Se digiti, le righe successive vengono annullate."));
@@ -763,7 +760,7 @@ fn passport(ui: &mut Ui, f: &mut Form, k: &Look) -> Option<Want> {
     let p = k.p;
     let mut want = None;
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 84.0), Sense::hover());
-    ui.painter().rect(r, duck::CARD, p.accent_soft, egui::Stroke::new(1.0_f32, duck::alpha(p.accent, 0x60)), egui::StrokeKind::Inside);
+    ui.painter().rect(r, duck::CARD, p.bg_field_alt, egui::Stroke::new(1.0_f32, duck::alpha(p.accent, 0x60)), egui::StrokeKind::Inside);
     let tile = egui::Rect::from_center_size(r.left_center() + vec2(44.0, 0.0), egui::Vec2::splat(56.0));
     face(ui, p, &f.p, tile);
     let mut end = r.right() - 14.0;
@@ -805,7 +802,7 @@ fn passport(ui: &mut Ui, f: &mut Form, k: &Look) -> Option<Want> {
         note = format!("{note} · {} {}", Way::Jump.label(), q.jump.trim());
     }
     let ink = if empty && q.name.trim().is_empty() { p.label_2 } else { p.label };
-    for (text, size, y, c) in [(title.as_str(), 15.0, -10.0, ink), (note.as_str(), 11.5, 11.0, p.label_2)] {
+    for (text, size, y, c) in [(title.as_str(), duck::BODY, -10.0, ink), (note.as_str(), duck::NOTE, 11.0, p.label_2)] {
         let g = duck::line(ui, text, size, c, end - tile.right() - 14.0);
         ui.painter().galley(tile.right_center() + vec2(14.0, y - g.size().y / 2.0), g, c);
     }
@@ -821,7 +818,6 @@ fn heading(ui: &mut Ui, f: &Form, p: &Palette) {
         Stage::Edit => return,
     };
     ui.vertical_centered(|ui| duck::steps(ui, p, &[tr("Tipo"), tr("Dettagli"), tr("Nome e gruppo")], at));
-    ui.add_space(6.0);
 }
 
 /// Cosa fa un tipo di connessione, in poche parole.
@@ -838,7 +834,6 @@ fn about(k: Kind) -> &'static str {
 /// Il primo passo: i tipi a riquadri, in righe da due. Sceglierne uno porta avanti.
 fn kinds(ui: &mut Ui, f: &mut Form, p: &Palette) {
     let mut pick = None;
-    ui.add_space(4.0);
     duck::pairs(ui, |ui, wide| {
         let last = Kind::ALL.len() - 1;
         for (n, &kind) in Kind::ALL.iter().enumerate() {
@@ -862,7 +857,7 @@ fn group_pick(ui: &mut Ui, f: &mut Form, k: &Look) -> Option<Want> {
     let mut want = None;
     let shown = if f.p.group.is_empty() { tr("Nessun gruppo") } else { f.p.group.as_str() }.to_owned();
     ui.scope(|ui| {
-        ui.spacing_mut().interact_size.y = duck::HEIGHT + 2.0;
+        ui.spacing_mut().interact_size.y = duck::HEIGHT;
         duck::combo("gruppo").width(ui.available_width()).height(320.0).selected_text(shown).show_ui(ui, |ui| {
             duck::menu_padding(ui);
             if duck::option_with(ui, f.p.group.is_empty(), tr("Nessun gruppo"), Some(&duck::sign('\u{f00ad}'))).clicked() {
@@ -938,7 +933,7 @@ fn identity(ui: &mut Ui, f: &mut Form, k: &Look) -> Option<Want> {
 fn fields(ui: &mut Ui, f: &mut Form, k: &mut Look, grab: bool) -> Option<Want> {
     let p = k.p;
     let was = f.p.clone();
-    ui.spacing_mut().item_spacing.y = 10.0;
+    ui.spacing_mut().item_spacing.y = duck::GAP;
     if f.from.is_some() && k.profiles.contains(&f.p) {
         f.stage = Stage::Edit;
         f.live = false;
@@ -1072,9 +1067,9 @@ fn probe(ui: &mut Ui, f: &Form, k: &Look, saved: bool) -> Option<Want> {
     let mut want = None;
     let x = if saved { k.probes.get(&f.p.name) } else { k.probes.get("").filter(|_| f.tried.as_ref().is_some_and(|q| same_door(q, &f.p))) }?;
     if let Some(a) = &x.ask {
-        Frame::new().fill(p.bg_field_alt).stroke(egui::Stroke::new(1.0_f32, if a.danger { p.red } else { p.separator })).corner_radius(duck::CARD).inner_margin(12).show(ui, |ui| {
+        Frame::new().fill(p.bg_field_alt).stroke(egui::Stroke::new(1.0_f32, if a.danger { p.red } else { p.separator })).corner_radius(duck::CARD).inner_margin(16).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new(&a.title).size(13.5).strong());
+            ui.label(RichText::new(&a.title).font(duck::display(duck::BODY)));
             let most = ui.ctx().content_rect().height() * 0.35;
             ScrollArea::vertical().id_salt("impronta").max_height(most).show(ui, |ui| duck::ask_text(ui, &a.text));
             duck::answers(ui, |ui| {
@@ -1135,7 +1130,7 @@ fn serial(ui: &mut Ui, f: &mut Form, p: &Palette) {
             });
         });
         line(ui, p, " ", |ui| {
-            if ui.button(tr("Aggiorna")).clicked() {
+            if duck::soft(ui, tr("Aggiorna")).clicked() {
                 f.ports = None;
             }
         });
@@ -1197,7 +1192,7 @@ fn toggle(ui: &mut Ui, p: &Palette, on: &mut bool, from: Option<&str>, name: &st
         ui.allocate_ui(vec2(room, 0.0), |ui| {
             ui.vertical(|ui| {
                 ui.set_width(room);
-                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.spacing_mut().item_spacing.y = duck::GAP;
                 ui.label(name);
                 match given {
                     Some(g) => drop(duck::caption(ui, p, &tf!("dal gruppo «{}»", g))),
@@ -1220,12 +1215,17 @@ fn number(ui: &mut Ui, p: &Palette, name: &str, note: &str, n: &mut u32, range: 
         ui.allocate_ui(vec2(room, 0.0), |ui| {
             ui.vertical(|ui| {
                 ui.set_width(room);
-                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.spacing_mut().item_spacing.y = duck::GAP;
                 ui.label(name);
                 duck::caption(ui, p, note);
             });
         });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| drop(ui.add_sized([72.0, 28.0], DragValue::new(n).range(range).suffix(unit))));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if !unit.is_empty() {
+                duck::caption(ui, p, unit.trim());
+            }
+            ui.add_sized([64.0, 32.0], DragValue::new(n).range(range));
+        });
     });
 }
 
@@ -1238,7 +1238,6 @@ pub fn options(ui: &mut Ui, p: &Palette, q: &mut Profile, o: &mut Options) {
         return login(ui, p, q);
     }
     duck::pills(ui, p, &["Network", "Session", "Login", "Algorithms", "Tunnel"], o.page);
-    ui.add_space(4.0);
     // Una alla volta, ognuna alta quanto le serve.
     let page = *o.page;
     let from = motion::mark(ui);
@@ -1261,7 +1260,7 @@ fn effective(ui: &mut Ui, q: &mut Profile, base: Option<&Profile>) {
             let source = if inherited { tr("Gruppo") } else if q.$field == blank.$field { tr("Predefinito") } else { tr("Profilo") };
             ui.horizontal_wrapped(|ui| {
                 ui.label(format!("{}: {} · {}", $label, actual.$field, source));
-                if q.$field != blank.$field && ui.small_button(tr("Ripristina")).clicked() { q.$field = blank.$field; }
+                if q.$field != blank.$field && duck::small(ui, tr("Ripristina")).clicked() { q.$field = blank.$field; }
             });
         }};
     }
@@ -1288,7 +1287,7 @@ fn trail(ui: &mut Ui, p: &Palette, q: &Profile) {
         Way::Socks | Way::Http => Some(('\u{eb01}', or(&q.proxy.host, "proxy"))),
     };
     let stops: Vec<(char, String)> = std::iter::once(('\u{f0322}', tr("Questo computer").to_owned())).chain(mid).chain([('\u{eb50}', or(&q.host, "server"))]).collect();
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 68.0), Sense::hover());
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::hover());
     let names = stops.iter().map(|s| s.1.as_str()).collect::<Vec<_>>().join(" → ");
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &names));
     let step = (r.width() / stops.len() as f32).min(200.0);
@@ -1300,9 +1299,9 @@ fn trail(ui: &mut Ui, p: &Palette, q: &Profile) {
     }
     for (i, (icon, name)) in stops.iter().enumerate() {
         let through = i > 0 && i + 1 < stops.len();
-        ui.painter().circle(at(i), 18.0, if through { p.accent_soft } else { p.bg_pressed }, egui::Stroke::new(1.0_f32, if through { p.accent } else { p.border }));
+        ui.painter().circle(at(i), 18.0, if through { p.chosen } else { p.bg_pressed }, egui::Stroke::new(1.0_f32, if through { p.accent } else { p.border }));
         ui.painter().text(at(i), egui::Align2::CENTER_CENTER, *icon, duck::glyph(16.0), if through { p.accent } else { p.label });
-        let g = duck::line(ui, name, 11.5, p.label_2, step - 10.0);
+        let g = duck::line(ui, name, duck::NOTE, p.label_2, step - 10.0);
         ui.painter().galley(egui::pos2(at(i).x - g.size().x / 2.0, r.bottom() - g.size().y - 2.0), g, p.label_2);
     }
 }
@@ -1367,7 +1366,7 @@ fn road(ui: &mut Ui, p: &Palette, q: &mut Profile, o: &Options) {
 fn session(ui: &mut Ui, p: &Palette, q: &mut Profile, o: &Options) {
     let from = |f: fn(&Profile) -> bool| o.base.filter(|b| f(b.1)).map(|b| b.0);
     toggle(ui, p, &mut q.clear, from(|b| b.clear), tr("Pulisci lo schermo dopo l'accesso"), "");
-    ui.spacing_mut().item_spacing.y = 7.0;
+    ui.spacing_mut().item_spacing.y = duck::GAP;
     ui.separator();
     toggle(ui, p, &mut q.quiet, from(|b| b.quiet), tr("Nascondi banner e MOTD"), tr("Avvisi e messaggio del giorno: si vede solo il prompt"));
     ui.separator();
@@ -1440,7 +1439,7 @@ fn algorithms(ui: &mut Ui, p: &Palette, q: &mut Profile) {
                 let short = n.split('@').next().unwrap_or(n);
                 let short = if all.iter().filter(|x| x.split('@').next() == Some(short)).count() > 1 { n } else { short };
                 let c = if on { p.accent_text } else { p.label_3 };
-                let b = egui::Button::new(RichText::new(short).monospace().size(10.5).color(c)).fill(if on { p.accent_soft } else { egui::Color32::TRANSPARENT }).stroke(egui::Stroke::new(1.0_f32, if on { p.accent } else { p.border })).corner_radius(duck::CONTROL);
+                let b = egui::Button::new(RichText::new(short).monospace().size(duck::NOTE).color(c)).fill(if on { p.chosen } else { egui::Color32::TRANSPARENT }).stroke(egui::Stroke::new(1.0_f32, if on { p.accent } else { p.border })).corner_radius(duck::CONTROL);
                 let mut r = ui.add(b);
                 r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, n));
                 if weak(n) {

@@ -217,16 +217,20 @@ pub const PANEL: CornerRadius = CornerRadius::same(8);
 /// Le schede da scegliere e i menu.
 pub const CARD: CornerRadius = CornerRadius::same(10);
 /// Lo spazio fra una scheda e l'altra.
-pub const GAP: f32 = 10.0;
+pub const GAP: f32 = 8.0;
+
+pub fn grid(value: f32) -> f32 {
+    (value / GAP).ceil() * GAP
+}
 
 /// La barra in alto: celle alte quanto lei, divise da filetti.
 /// Sul telefono resta alta quanto serve al dito.
 /// Schermo piccolo e dita al posto del mouse. `--features phone` lo mostra anche su un computer.
 pub const PHONE: bool = cfg!(any(handheld, feature = "phone"));
-pub const BAR: f32 = if PHONE { 46.0 } else { 34.0 };
+pub const BAR: f32 = if PHONE { 48.0 } else { 40.0 };
 
 /// Sul telefono il dito vuole bersagli più alti del mouse.
-pub const HEIGHT: f32 = if PHONE { 40.0 } else { 30.0 };
+pub const HEIGHT: f32 = if PHONE { 40.0 } else { 32.0 };
 
 pub fn install(ctx: &egui::Context) {
     fonts(ctx);
@@ -294,21 +298,28 @@ fn style(s: &mut egui::Style, p: &Palette) {
     // Solo ciò che galleggia sopra alla pagina fa ombra.
     v.popup_shadow = egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if v.dark_mode { 0x90 } else { 0x30 }) };
     v.window_shadow = v.popup_shadow;
-    for (t, size) in [(TextStyle::Heading, 17.0), (TextStyle::Body, 13.0), (TextStyle::Button, 13.0), (TextStyle::Small, 11.0)] {
-        s.text_styles.insert(t, FontId::proportional(size));
+    for (t, size) in [(TextStyle::Heading, BODY), (TextStyle::Body, BODY), (TextStyle::Button, NOTE), (TextStyle::Small, NOTE)] {
+        let font = if t == TextStyle::Heading { display(size) } else { FontId::proportional(size) };
+        s.text_styles.insert(t, font);
     }
-    s.text_styles.insert(TextStyle::Monospace, FontId::monospace(12.0));
-    s.spacing.item_spacing = vec2(8.0, 6.0);
-    s.spacing.button_padding = vec2(10.0, 6.0);
-    s.spacing.interact_size.y = if PHONE { 36.0 } else { 26.0 };
-    s.spacing.menu_margin = Margin::same(6);
+    s.text_styles.insert(TextStyle::Monospace, FontId::monospace(BODY));
+    s.spacing.item_spacing = Vec2::splat(GAP);
+    s.spacing.button_padding = vec2(8.0, 8.0);
+    s.spacing.interact_size.y = HEIGHT;
+    s.spacing.menu_margin = Margin::same(8);
     // La rotella scorre anche ciò che va solo di lato, come la fila delle schede.
     s.always_scroll_the_only_direction = true;
 }
 
+/// Scala tipografica dell'interfaccia, in punti logici. Il terminale usa il font del profilo.
+pub const NOTE: f32 = 13.0;
+pub const BODY: f32 = 17.0;
+pub const UNIT: f32 = 28.0;
+pub const VALUE: f32 = 72.0;
+
 /// Il grassetto del terminale.
 pub const BOLD: &str = "mono-bold";
-const NAME: &str = "nome";
+const NAME: &str = "semibold";
 const ICONS: &str = "icone";
 
 /// Special Gothic per l'interfaccia e Martian Mono per il terminale; i simboli dei prompt e dei
@@ -319,7 +330,7 @@ fn fonts(ctx: &egui::Context) {
         ("text", include_bytes!("../assets/fonts/SpecialGothic-Regular.ttf")),
         ("mono", include_bytes!("../assets/fonts/MartianMono-Regular.ttf")),
         (BOLD, include_bytes!("../assets/fonts/MartianMono-Bold.ttf")),
-        (NAME, include_bytes!("../assets/fonts/ArchivoBlack-Regular.ttf")),
+        (NAME, include_bytes!("../assets/fonts/Archivo-SemiBold.ttf")),
         ("symbols", include_bytes!("../assets/fonts/SymbolsNerdFont-Regular.ttf")),
     ];
     for (n, b) in all {
@@ -406,7 +417,22 @@ pub fn primary(ui: &mut Ui, p: &Palette, text: &str) -> Response {
 }
 
 pub fn primary_with(ui: &mut Ui, p: &Palette, icon: Option<char>, text: &str) -> Response {
-    push(ui, icon, text, Look { size: 13.0, pad: 14.0, tall: HEIGHT, least: 96.0, fill: p.accent, down: p.accent_dark, line: Color32::TRANSPARENT, fg: p.on_accent })
+    push(ui, icon, text, Look { size: NOTE, pad: 16.0, tall: HEIGHT, least: 96.0, fill: p.accent, down: p.accent_dark, line: Color32::TRANSPARENT, fg: p.on_accent })
+}
+
+pub fn start_button(ui: &mut Ui, p: &Palette, icon: Option<char>, text: &str, primary: bool, tall: f32) -> Response {
+    let (fill, down, line, fg) = if primary {
+        (p.accent, p.accent_dark, Color32::TRANSPARENT, p.on_accent)
+    } else {
+        (p.bg_field_alt, p.over, p.border, p.label)
+    };
+    if let Some(c) = icon && ui.available_width() < 480.0 {
+        let r = push(ui, None, "", Look { size: NOTE, pad: 0.0, tall, least: tall, fill, down, line, fg });
+        ui.painter().text(r.rect.center(), egui::Align2::CENTER_CENTER, c, glyph(16.0), fg);
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
+        return r.on_hover_text(text);
+    }
+    push(ui, icon, text, Look { size: NOTE, pad: 16.0, tall, least: if primary { 96.0 } else { 0.0 }, fill, down, line, fg })
 }
 
 pub fn danger(ui: &mut Ui, p: &Palette, text: &str) -> Response {
@@ -414,7 +440,7 @@ pub fn danger(ui: &mut Ui, p: &Palette, text: &str) -> Response {
 }
 
 pub fn danger_with(ui: &mut Ui, p: &Palette, icon: Option<char>, text: &str) -> Response {
-    push(ui, icon, text, Look { size: 13.0, pad: 14.0, tall: HEIGHT, least: if icon.is_some() { 0.0 } else { 96.0 }, fill: alpha(p.red, 0x2B), down: alpha(p.red, 0x59), line: Color32::TRANSPARENT, fg: p.red })
+    push(ui, icon, text, Look { size: NOTE, pad: 16.0, tall: HEIGHT, least: if icon.is_some() { 0.0 } else { 96.0 }, fill: alpha(p.red, 0x2B), down: alpha(p.red, 0x59), line: Color32::TRANSPARENT, fg: p.red })
 }
 
 /// Un tasto: si accende sotto il mouse e si abbassa quando lo si preme.
@@ -441,7 +467,7 @@ fn push(ui: &mut Ui, icon: Option<char>, text: &str, k: Look) -> Response {
 
 /// Lo stesso, per la barra.
 pub fn small_primary(ui: &mut Ui, p: &Palette, text: &str) -> Response {
-    let b = egui::Button::new(RichText::new(text).size(12.0).color(p.on_accent)).stroke(Stroke::NONE).min_size(vec2(0.0, 22.0));
+    let b = egui::Button::new(RichText::new(text).size(NOTE).color(p.on_accent)).stroke(Stroke::NONE).min_size(vec2(0.0, 22.0));
     ui.scope(|ui| {
         let w = &mut ui.visuals_mut().widgets;
         for (x, fill) in [(&mut w.inactive, p.accent), (&mut w.hovered, p.accent.lerp_to_gamma(p.accent_dark, 0.5)), (&mut w.active, p.accent_dark)] {
@@ -461,7 +487,7 @@ pub fn soft(ui: &mut Ui, text: &str) -> Response {
 
 pub fn soft_with(ui: &mut Ui, icon: Option<char>, text: &str) -> Response {
     let p = palette(ui.visuals().dark_mode);
-    push(ui, icon, text, Look { size: 13.0, pad: 12.0, tall: HEIGHT, least: 0.0, fill: p.bg_field_alt, down: p.over, line: p.border, fg: p.label })
+    push(ui, icon, text, Look { size: NOTE, pad: 16.0, tall: HEIGHT, least: 0.0, fill: p.bg_field_alt, down: p.over, line: p.border, fg: p.label })
 }
 
 /// Un tasto di sola icona; il nome compare fermandocisi sopra.
@@ -479,16 +505,16 @@ pub fn icon_button(ui: &mut Ui, p: &Palette, icon: char, name: &str, bad: bool) 
 /// Un comando, com'è: nel suo riquadro, col carattere del terminale e le parti distinte dal colore. Senza
 /// `shell` è testo qualunque, e non si colora.
 pub fn code(ui: &mut Ui, p: &Palette, text: &str, shell: bool, most: f32) {
-    let frame = egui::Frame::new().fill(p.bg_field_alt).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(PANEL).inner_margin(Margin::symmetric(12, 10));
+    let frame = egui::Frame::new().fill(p.bg_field_alt).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(PANEL).inner_margin(Margin::symmetric(16, 8));
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         egui::ScrollArea::vertical().id_salt("codice").max_height(most).auto_shrink([false, true]).show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 if shell {
-                    ui.add(egui::Label::new(RichText::new("❯").monospace().size(13.0).color(p.accent)).selectable(false));
+                    ui.add(egui::Label::new(RichText::new("❯").monospace().size(NOTE).color(p.accent)).selectable(false));
                 }
-                let job = if shell { shell_job(text, p) } else { egui::text::LayoutJob::simple(text.into(), FontId::monospace(12.5), p.label, 0.0) };
+                let job = if shell { shell_job(text, p) } else { egui::text::LayoutJob::simple(text.into(), FontId::monospace(BODY), p.label, 0.0) };
                 ui.add(egui::Label::new(job).wrap().selectable(true));
             });
         });
@@ -498,7 +524,7 @@ pub fn code(ui: &mut Ui, p: &Palette, text: &str, shell: bool, most: f32) {
 /// I colori di un comando. Il testo resta identico: chi conferma deve leggere ciò che parte davvero.
 fn shell_job(text: &str, p: &Palette) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
-    let mut put = |s: &str, c: Color32| job.append(s, 0.0, egui::TextFormat::simple(FontId::monospace(13.0), c));
+    let mut put = |s: &str, c: Color32| job.append(s, 0.0, egui::TextFormat::simple(FontId::monospace(BODY), c));
     let mut first = true;
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
@@ -512,7 +538,7 @@ fn shell_job(text: &str, p: &Palette) -> egui::text::LayoutJob {
             (len(&|c| "<>".contains(c)), p.label_3)
         } else if c == '"' || c == '\'' {
             first = false;
-            (rest[1..].find(c).map_or(rest.len(), |i| i + 2), p.green)
+            (rest[1..].find(c).map_or(rest.len(), |i| i + 2), p.label_2)
         } else {
             let n = len(&|c| !c.is_whitespace() && !"|;&()<>\"'".contains(c));
             let word = &rest[..n];
@@ -537,7 +563,7 @@ fn shell_job(text: &str, p: &Palette) -> egui::text::LayoutJob {
 /// Un tasto basso che resta premuto finché ciò che mostra è aperto.
 pub fn toggle(ui: &mut Ui, text: &str, on: bool) -> Response {
     let p = palette(ui.visuals().dark_mode);
-    let look = Look { size: 11.5, pad: 9.0, tall: if PHONE { 28.0 } else { 21.0 }, least: 0.0, fill: if on { p.accent_soft } else { p.bg_field_alt }, down: p.over, line: if on { p.accent } else { p.border }, fg: if on { p.accent_text } else { p.label } };
+    let look = Look { size: NOTE, pad: 8.0, tall: if PHONE { 32.0 } else { 24.0 }, least: 0.0, fill: if on { p.chosen } else { p.bg_field_alt }, down: p.over, line: if on { p.accent } else { p.border }, fg: if on { p.accent_text } else { p.label } };
     let r = push(ui, None, text, look);
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, text));
     r
@@ -547,9 +573,9 @@ pub fn toggle(ui: &mut Ui, text: &str, on: bool) -> Response {
 /// `stay` il menu resta aperto scegliendo, per chi ne cambia più d'una.
 pub fn drop(ui: &mut Ui, text: &str, dot: Option<Color32>, stay: bool, add: impl FnOnce(&mut Ui)) -> Response {
     let p = palette(ui.visuals().dark_mode);
-    let g = ui.painter().layout_no_wrap(text.into(), FontId::proportional(11.5), p.label);
+    let g = ui.painter().layout_no_wrap(text.into(), FontId::proportional(NOTE), p.label);
     let lead = if dot.is_some() { 13.0 } else { 0.0 };
-    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + lead + 33.0, if PHONE { 28.0 } else { 21.0 }), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + lead + 33.0, if PHONE { 32.0 } else { 24.0 }), Sense::click());
     let popup = egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     let open = popup.is_open();
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, text));
@@ -577,12 +603,12 @@ pub fn answers<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// Una riga che mette in guardia.
 pub fn warning(ui: &mut Ui, p: &Palette, text: &str) {
-    let frame = egui::Frame::new().fill(alpha(p.red, 0x14)).stroke(Stroke::new(1.0_f32, alpha(p.red, 0x50))).corner_radius(PANEL).inner_margin(Margin::symmetric(12, 8));
+    let frame = egui::Frame::new().fill(alpha(p.red, 0x14)).stroke(Stroke::new(1.0_f32, alpha(p.red, 0x50))).corner_radius(PANEL).inner_margin(Margin::symmetric(16, 8));
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_top(|ui| {
             ui.label(RichText::new('\u{ea6c}').font(glyph(14.0)).color(p.red));
-            ui.vertical(|ui| ui.label(RichText::new(text).size(12.0)));
+            ui.vertical(|ui| ui.label(RichText::new(text).size(BODY)));
         });
     });
 }
@@ -597,12 +623,10 @@ pub fn card(ui: &mut Ui, p: &Palette, size: Vec2, on: bool, name: &str, sense: S
     let (k, low) = (hover(ui, &resp), pressed(ui, &resp));
     let chosen = ui.ctx().animate_bool_with_time_and_easing(resp.id.with("scelta"), on, 0.2, motion::out);
     let at = r.translate(vec2(0.0, -2.0 * k * (1.0 - low))).shrink(1.5 * low);
-    let line = p.border.lerp_to_gamma(p.accent, chosen.max(k * 0.75));
+    let line = p.border.lerp_to_gamma(p.accent, if resp.has_focus() { 1.0 } else { chosen.max(k * 0.75) });
     let fill = p.bg_field_alt.gamma_multiply(cover()).lerp_to_gamma(p.bg_hover, k);
     ui.painter().rect(at, CARD, fill, Stroke::new(1.0 + 0.5 * chosen, line), egui::StrokeKind::Inside);
-    if chosen > 0.0 {
-        ui.painter().rect_filled(at, CARD, p.accent_soft.gamma_multiply(chosen));
-    }
+
     (at, resp.on_hover_cursor(CursorIcon::PointingHand), k)
 }
 
@@ -623,21 +647,20 @@ pub fn pairs(ui: &mut Ui, add: impl FnOnce(&mut Ui, f32)) {
 
 /// Un'icona sul suo fondo.
 pub fn plate(ui: &Ui, p: &Palette, r: egui::Rect, icon: char) {
-    ui.painter().rect_filled(r, r.height() * 0.24, p.accent_soft);
-    ui.painter().text(r.center(), Align2::CENTER_CENTER, icon, glyph(r.height() * 0.5), p.accent);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, icon, glyph(r.height() * 0.5), p.label_2);
 }
 
 /// Un riquadro di campi, col suo segno e il suo titolo.
 pub fn section<R>(ui: &mut Ui, p: &Palette, icon: char, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let frame = egui::Frame::new().fill(p.bg_field_alt.gamma_multiply(cover())).stroke(Stroke::new(1.0_f32, p.separator)).corner_radius(CARD).inner_margin(Margin::symmetric(16, 14));
+    let frame = egui::Frame::new().fill(p.bg_field_alt.gamma_multiply(cover())).stroke(Stroke::new(1.0_f32, p.separator)).corner_radius(CARD).inner_margin(Margin::symmetric(16, 16));
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
             plate(ui, p, r, icon);
-            ui.label(RichText::new(title).font(display(13.0)));
+            ui.label(RichText::new(title).font(display(NOTE)));
         });
-        ui.add_space(4.0);
+        ui.add_space(GAP);
         add(ui)
     })
     .inner
@@ -645,7 +668,7 @@ pub fn section<R>(ui: &mut Ui, p: &Palette, icon: char, title: &str, add: impl F
 
 /// Un riquadro che si apre premendo la sua testata; chiuso, dice cosa c'è dentro.
 pub fn fold_section(ui: &mut Ui, p: &Palette, icon: char, title: &str, about: &str, open: &mut bool, add: impl FnOnce(&mut Ui)) {
-    let frame = egui::Frame::new().fill(p.bg_field_alt.gamma_multiply(cover())).stroke(Stroke::new(1.0_f32, p.separator)).corner_radius(CARD).inner_margin(Margin::symmetric(16, 14));
+    let frame = egui::Frame::new().fill(p.bg_field_alt.gamma_multiply(cover())).stroke(Stroke::new(1.0_f32, p.separator)).corner_radius(CARD).inner_margin(Margin::symmetric(16, 16));
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
@@ -659,7 +682,7 @@ pub fn fold_section(ui: &mut Ui, p: &Palette, icon: char, title: &str, about: &s
         let turn = motion::slide(ui.ctx(), me, to, to, 0.22, motion::out);
         ui.painter().rect_filled(r.expand2(vec2(8.0, 5.0)), PANEL, p.bg_hover.gamma_multiply(k));
         plate(ui, p, egui::Rect::from_center_size(r.left_center() + vec2(13.0, 0.0), Vec2::splat(26.0)), icon);
-        for (text, font, y, c) in [(title, display(13.0), -8.0, p.label), (about, FontId::proportional(11.5), 9.0, p.label_2)] {
+        for (text, font, y, c) in [(title, display(NOTE), -8.0, p.label), (about, FontId::proportional(NOTE), 9.0, p.label_2)] {
             let mut job = egui::text::LayoutJob::simple_singleline(text.into(), font, c);
             job.wrap = egui::text::TextWrapping::truncate_at_width((r.width() - 64.0).max(0.0));
             let g = ui.painter().layout_job(job);
@@ -667,7 +690,7 @@ pub fn fold_section(ui: &mut Ui, p: &Palette, icon: char, title: &str, about: &s
         }
         arrow(ui, r.right_center() - vec2(8.0, 0.0), turn, p.label_2.lerp_to_gamma(p.accent, k.max(turn)));
         reveal(ui, me.with("dentro"), turn, |ui| {
-            ui.add_space(6.0);
+            ui.add_space(GAP);
             add(ui);
         });
     });
@@ -694,39 +717,19 @@ pub fn steps(ui: &mut Ui, p: &Palette, names: &[&str], at: usize) {
             let v = [vec2(-4.5, 0.0), vec2(-1.5, 3.0), vec2(4.5, -3.5)].map(|d| c + d);
             ui.painter().line(v.to_vec(), Stroke::new(2.0_f32, p.on_accent));
         } else {
-            ui.painter().text(c, Align2::CENTER_CENTER, i + 1, FontId::proportional(12.0), p.label_2.lerp_to_gamma(p.on_accent, k));
+            ui.painter().text(c, Align2::CENTER_CENTER, i + 1, FontId::proportional(NOTE), p.label_2.lerp_to_gamma(p.on_accent, k));
         }
         let tone = p.label_2.lerp_to_gamma(p.label, now);
-        let g = line(ui, name, 11.5, tone, step - 6.0);
+        let g = line(ui, name, NOTE, tone, step - 6.0);
         ui.painter().galley(egui::pos2(c.x - g.size().x / 2.0, r.bottom() - g.size().y), g, tone);
     }
 }
 
-/// Rettangolo dagli angoli tondi che sfuma dall'alto al basso.
-fn fade(ui: &Ui, r: egui::Rect, radius: f32, top: Color32, bottom: Color32) {
-    let at = |y: f32| top.lerp_to_gamma(bottom, ((y - r.top()) / r.height()).clamp(0.0, 1.0));
-    let mut m = egui::Mesh::default();
-    m.colored_vertex(r.center(), at(r.center().y));
-    let inner = r.shrink(radius);
-    const STEPS: u32 = 6;
-    for (k, c) in [inner.right_bottom(), inner.left_bottom(), inner.left_top(), inner.right_top()].into_iter().enumerate() {
-        for i in 0..=STEPS {
-            let v = c + radius * Vec2::angled(std::f32::consts::FRAC_PI_2 * (k as f32 + i as f32 / STEPS as f32));
-            m.colored_vertex(v, at(v.y));
-        }
-    }
-    let n = 4 * (STEPS + 1);
-    for i in 0..n {
-        m.add_triangle(0, 1 + i, 1 + (i + 1) % n);
-    }
-    ui.painter().add(m);
-}
-
-/// Il fondo di una scheda: quella attiva sfuma nel colore `tone`, con la linea sotto.
+/// Una sola linea sotto la scheda attiva.
 pub fn lit(ui: &Ui, p: &Palette, r: egui::Rect, tone: Color32, on: bool, hover: bool) {
     const ROUND: f32 = 4.0;
     if on {
-        fade(ui, r, ROUND, alpha(tone, 0x08), alpha(tone, 0x40));
+        ui.painter().rect_filled(r, CONTROL, p.bg_field_alt);
         let line = egui::Rect::from_min_max(r.left_bottom() + vec2(ROUND, -2.0), r.right_bottom() - vec2(ROUND, 0.0));
         ui.painter().rect_filled(line, 1, tone);
     } else if hover {
@@ -772,9 +775,9 @@ pub fn arrow(ui: &Ui, at: egui::Pos2, turn: f32, c: Color32) {
     ui.painter().line(vec![v(-2.0, -4.0), v(2.0, 0.0), v(-2.0, 4.0)], Stroke::new(1.5_f32, c));
 }
 
-/// La barra è alta: le voci dei suoi menu no.
+/// Le voci dei menu condividono la stessa altezza su desktop e telefono.
 pub fn menu_padding(ui: &mut Ui) {
-    ui.spacing_mut().interact_size.y = if PHONE { 42.0 } else { 31.0 };
+    ui.spacing_mut().interact_size.y = 48.0;
     ui.spacing_mut().button_padding = vec2(8.0, 0.0);
 }
 
@@ -788,8 +791,8 @@ fn cascade(ui: &Ui, id: egui::Id, from: egui::layers::ShapeIdx, r: egui::Rect) {
 pub fn menu_title(ui: &mut Ui, text: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
     let c = palette(ui.visuals().dark_mode).label_2;
-    let g = line(ui, text, 11.5, c, r.width() - 20.0);
-    ui.painter().galley(r.left_center() + vec2(10.0, -g.size().y / 2.0), g, c);
+    let g = line(ui, text, NOTE, c, r.width() - 20.0);
+    ui.painter().galley(r.left_center() + vec2(8.0, -g.size().y / 2.0), g, c);
 }
 
 /// Una voce di menu: l'icona, il nome e i tasti che fanno lo stesso.
@@ -811,13 +814,13 @@ fn row(ui: &mut Ui, icon: char, label: &str, keys: &str, bad: bool) -> Response 
     let (k, low) = (hover(ui, &resp), pressed(ui, &resp));
     let (fill, hot) = if bad { (alpha(p.red, 0x26), p.red) } else { (p.over, p.accent) };
     ui.painter().rect_filled(r.shrink(low), FIELD, fill.gamma_multiply(k));
-    ui.painter().text(r.left_center() + vec2(19.0, 0.0), Align2::CENTER_CENTER, icon, glyph(15.0), p.label_2.lerp_to_gamma(hot, k));
-    let g = ui.painter().layout_no_wrap(keys.into(), FontId::proportional(11.0), p.label_3);
+    ui.painter().text(r.left_center() + vec2(16.0, 0.0), Align2::CENTER_CENTER, icon, glyph(15.0), p.label_2.lerp_to_gamma(hot, k));
+    let g = ui.painter().layout_no_wrap(keys.into(), FontId::proportional(NOTE), p.label_3);
     let end = g.size().x + if keys.is_empty() { 8.0 } else { 20.0 };
-    ui.painter().galley(r.right_center() - vec2(g.size().x + 10.0, g.size().y / 2.0), g, p.label_3);
+    ui.painter().galley(r.right_center() - vec2(g.size().x + 8.0, g.size().y / 2.0), g, p.label_3);
     let c = if bad { p.label.lerp_to_gamma(p.red, k) } else { p.label };
-    let g = line(ui, label, 13.0, c, r.width() - 38.0 - end);
-    ui.painter().galley(r.left_center() + vec2(38.0, -g.size().y / 2.0), g, c);
+    let g = line(ui, label, NOTE, c, r.width() - 40.0 - end);
+    ui.painter().galley(r.left_center() + vec2(40.0, -g.size().y / 2.0), g, c);
     cascade(ui, ui.scope_id().with(label), from, r);
     resp
 }
@@ -829,7 +832,7 @@ pub type Quick<'a> = (char, &'a str, &'a str, bool);
 pub fn quick(ui: &mut Ui, all: &[Quick]) -> Option<usize> {
     let p = palette(ui.visuals().dark_mode);
     let mut hit = None;
-    let tall = if PHONE { 58.0 } else { 50.0 };
+    let tall = if PHONE { 64.0 } else { 56.0 };
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::hover());
     let wide = r.width() / all.len() as f32;
     for (i, (icon, name, keys, on)) in all.iter().enumerate() {
@@ -843,7 +846,7 @@ pub fn quick(ui: &mut Ui, all: &[Quick]) -> Option<usize> {
         let dim = if *on { 1.0 } else { 0.38 };
         ui.painter().text(cell.center() - vec2(0.0, 8.0 + k), Align2::CENTER_CENTER, icon, glyph(18.0 - 1.5 * low), p.label.lerp_to_gamma(p.accent, k).gamma_multiply(dim));
         let c = p.label_2.lerp_to_gamma(p.label, k).gamma_multiply(dim);
-        let g = line(ui, name, 10.5, c, cell.width() - 4.0);
+        let g = line(ui, name, NOTE, c, cell.width() - 4.0);
         ui.painter().galley(egui::pos2(cell.center().x - g.size().x / 2.0, cell.bottom() - 7.0 - g.size().y), g, c);
         motion::enter(ui, id.with("arriva"), 0, from, vec2(0.0, 8.0), 0.025 * i as f64);
         if resp.clicked() {
@@ -869,17 +872,17 @@ pub fn option(ui: &mut Ui, on: bool, label: &str) -> Response {
 /// Lo stesso, con qualcosa dipinto davanti al nome.
 pub fn option_with(ui: &mut Ui, on: bool, label: &str, lead: Option<&dyn Fn(&Ui, egui::Rect)>) -> Response {
     let p = palette(ui.visuals().dark_mode);
-    let left = if lead.is_some() { 38.0 } else { 10.0 };
+    let left = if lead.is_some() { 40.0 } else { 8.0 };
     // Dentro un elenco stretto è la voce più lunga a dire quanto è largo.
-    let need = if ui.wrap_mode() == egui::TextWrapMode::Extend { ui.painter().layout_no_wrap(label.into(), FontId::proportional(13.0), p.label).size().x + left + 30.0 } else { 0.0 };
+    let need = if ui.wrap_mode() == egui::TextWrapMode::Extend { ui.painter().layout_no_wrap(label.into(), FontId::proportional(NOTE), p.label).size().x + left + 32.0 } else { 0.0 };
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(need), ui.spacing().interact_size.y), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
     let (k, low) = (hover(ui, &resp), pressed(ui, &resp));
     ui.painter().rect_filled(r.shrink(low), FIELD, p.over.gamma_multiply(k));
     if let Some(paint) = lead {
-        paint(ui, egui::Rect::from_center_size(r.left_center() + vec2(19.0, 0.0), Vec2::splat(16.0)));
+        paint(ui, egui::Rect::from_center_size(r.left_center() + vec2(16.0, 0.0), Vec2::splat(16.0)));
     }
-    let g = line(ui, label, 13.0, p.label, r.width() - left - 28.0);
+    let g = line(ui, label, NOTE, p.label, r.width() - left - 32.0);
     ui.painter().galley(r.left_center() + vec2(left, -g.size().y / 2.0), g, p.label);
     tick(ui, r, on);
     resp
@@ -912,10 +915,12 @@ pub fn tick(ui: &Ui, r: egui::Rect, on: bool) {
 pub fn combo(id: impl std::hash::Hash + std::fmt::Debug) -> egui::ComboBox<'static> {
     let style = |s: &mut egui::Style| {
         egui::containers::menu::menu_style(s);
+        s.spacing.interact_size.y = 48.0;
+        s.spacing.item_spacing = Vec2::splat(GAP);
         s.spacing.button_padding = vec2(8.0, 0.0);
     };
     // L'altezza di serie taglia l'ultima voce già con sette righe, e niente dice che si scorre.
-    egui::ComboBox::from_id_salt(id).height(320.0).popup_style(style.into()).icon(|ui, r, w, _| arrow(ui, r.center(), 1.0, w.fg_stroke.color))
+    egui::ComboBox::from_id_salt(id).height(400.0).popup_style(style.into()).icon(|ui, r, w, _| arrow(ui, r.center(), 1.0, w.fg_stroke.color))
 }
 
 fn folded() -> egui::Id {
@@ -926,9 +931,9 @@ fn folded() -> egui::Id {
 /// con `fold`; scegliere qualunque altra voce lo chiude.
 pub fn menu<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     menu_padding(ui);
-    ui.set_width(278.0);
-    ui.spacing_mut().item_spacing.y = 1.0;
-    let most = (ui.ctx().content_rect().height() - 70.0).max(120.0);
+    ui.set_width((ui.ctx().content_rect().width() - 48.0).clamp(120.0, 288.0));
+    ui.spacing_mut().item_spacing.y = GAP;
+    let most = (ui.ctx().content_rect().height() - 72.0).max(120.0);
     let out = egui::ScrollArea::vertical().max_height(most).min_scrolled_height(most).show(ui, add).inner;
     let fold = ui.data_mut(|d| d.remove_temp::<bool>(folded())).is_some();
     if !fold && ui.input(|i| i.pointer.any_click()) && ui.rect_contains_pointer(ui.min_rect()) {
@@ -992,13 +997,13 @@ pub fn fold(ui: &mut Ui, icon: char, label: &str, add: impl FnOnce(&mut Ui)) {
     let from = motion::mark(ui);
     let k = hover(ui, &resp);
     ui.painter().rect_filled(r, FIELD, p.over.gamma_multiply(k.max(turn * 0.5)));
-    ui.painter().text(r.left_center() + vec2(19.0, 0.0), Align2::CENTER_CENTER, icon, glyph(15.0), p.label_2.lerp_to_gamma(p.accent, k.max(turn)));
-    let g = line(ui, label, 13.0, p.label, r.width() - 66.0);
-    ui.painter().galley(r.left_center() + vec2(38.0, -g.size().y / 2.0), g, p.label);
+    ui.painter().text(r.left_center() + vec2(16.0, 0.0), Align2::CENTER_CENTER, icon, glyph(15.0), p.label_2.lerp_to_gamma(p.accent, k.max(turn)));
+    let g = line(ui, label, NOTE, p.label, r.width() - 66.0);
+    ui.painter().galley(r.left_center() + vec2(40.0, -g.size().y / 2.0), g, p.label);
     arrow(ui, r.right_center() - vec2(14.0, 0.0), turn, p.label_2.lerp_to_gamma(p.accent, turn));
     cascade(ui, me, from, r);
     reveal(ui, me, turn, |ui| {
-        let body = egui::Frame::new().inner_margin(Margin { left: 14, ..Margin::ZERO }).show(ui, |ui| {
+        let body = egui::Frame::new().inner_margin(Margin { left: 16, ..Margin::ZERO }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui);
         });
@@ -1056,7 +1061,7 @@ pub fn mark(ui: &Ui, at: egui::Pos2, size: f32, c: Color32) {
 /// Per le azioni accanto a un testo, dove uno normale sposterebbe la riga.
 pub fn small(ui: &mut Ui, text: &str) -> Response {
     let p = palette(ui.visuals().dark_mode);
-    push(ui, None, text, Look { size: 11.5, pad: 9.0, tall: if PHONE { 28.0 } else { 21.0 }, least: 0.0, fill: p.bg_field_alt, down: p.over, line: p.border, fg: p.label })
+    push(ui, None, text, Look { size: NOTE, pad: 8.0, tall: if PHONE { 32.0 } else { 24.0 }, least: 0.0, fill: p.bg_field_alt, down: p.over, line: p.border, fg: p.label })
 }
 
 /// Linguette con la pastiglia che scorre da quella vecchia alla nuova.
@@ -1082,7 +1087,7 @@ pub fn pills(ui: &mut Ui, p: &Palette, labels: &[&str], chosen: &mut usize) -> b
         }
         // Il testo cambia colore mentre la pastiglia ci passa sotto, non prima.
         let c = if r.hovered() { p.label } else { p.label_2 }.lerp_to_gamma(p.on_accent, under(at, i));
-        ui.painter().text(cell.center(), Align2::CENTER_CENTER, l, FontId::proportional(13.0), c);
+        ui.painter().text(cell.center(), Align2::CENTER_CENTER, l, FontId::proportional(NOTE), c);
     }
     changed
 }
@@ -1096,7 +1101,7 @@ pub fn choose(ui: &mut Ui, p: &Palette, id: &str, items: &[(char, &str)], chosen
     ui.painter().rect(r, CARD, p.bg_field, Stroke::new(1.0_f32, p.separator), egui::StrokeKind::Inside);
     let at = motion::slide(ui.ctx(), id, *chosen as f32, *chosen as f32, 0.34, motion::back);
     let pill = egui::Rect::from_min_size(r.min + vec2(at * step, 0.0), vec2(step, TALL)).intersect(r).shrink(3.0);
-    ui.painter().rect(pill, PANEL, p.accent_soft, Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Inside);
+    ui.painter().rect(pill, PANEL, p.chosen, Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Inside);
     let mut changed = false;
     for (i, (icon, name)) in items.iter().enumerate() {
         let cell = egui::Rect::from_min_size(r.min + vec2(step * i as f32, 0.0), vec2(step, TALL));
@@ -1109,7 +1114,7 @@ pub fn choose(ui: &mut Ui, p: &Palette, id: &str, items: &[(char, &str)], chosen
         let (on, k) = (under(at, i), hover(ui, &resp));
         ui.painter().text(cell.center() - vec2(0.0, 9.0 + k), Align2::CENTER_CENTER, icon, glyph(17.0), p.label_2.lerp_to_gamma(p.label, k).lerp_to_gamma(p.accent, on));
         let c = p.label_2.lerp_to_gamma(p.label, k.max(on));
-        let g = line(ui, name, 11.5, c, step - 8.0);
+        let g = line(ui, name, NOTE, c, step - 8.0);
         ui.painter().galley(egui::pos2(cell.center().x - g.size().x / 2.0, cell.bottom() - 9.0 - g.size().y), g, c);
     }
     changed
@@ -1131,7 +1136,7 @@ fn under(at: f32, i: usize) -> f32 {
 /// Una scelta fra poche in una riga bassa: larga quanto le parole.
 pub fn segments(ui: &mut Ui, p: &Palette, items: &[(String, &str)], chosen: &mut usize) {
     let h = if PHONE { 30.0 } else { 20.0 };
-    let texts: Vec<_> = items.iter().map(|x| ui.painter().layout_no_wrap(x.0.clone(), FontId::proportional(11.5), Color32::PLACEHOLDER)).collect();
+    let texts: Vec<_> = items.iter().map(|x| ui.painter().layout_no_wrap(x.0.clone(), FontId::proportional(NOTE), Color32::PLACEHOLDER)).collect();
     let (all, _) = ui.allocate_exact_size(vec2(texts.iter().map(|g| g.size().x + 16.0).sum(), h), Sense::hover());
     ui.painter().rect_filled(all, CONTROL, p.bg_field_alt);
     let mut x = all.left();
@@ -1164,17 +1169,17 @@ pub fn segments(ui: &mut Ui, p: &Palette, items: &[(String, &str)], chosen: &mut
 /// Stato: un quadratino del suo colore e il testo, su un velo dello stesso colore.
 pub fn chip(ui: &mut Ui, text: &str, tone: Color32) -> Response {
     let fg = ui.visuals().text_color();
-    let g = ui.painter().layout_no_wrap(text.into(), FontId::proportional(11.5), fg);
+    let g = ui.painter().layout_no_wrap(text.into(), FontId::proportional(NOTE), fg);
     let (r, resp) = ui.allocate_exact_size(g.size() + vec2(27.0, 6.0), Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
-    ui.painter().rect_filled(r, CONTROL, alpha(tone, 0x1C));
+    ui.painter().rect_filled(r, CONTROL, palette(ui.visuals().dark_mode).bg_field_alt);
     mark(ui, r.left_center() + vec2(11.0, 0.0), 6.0, tone);
     ui.painter().galley(r.left_top() + vec2(20.0, 3.0), g, fg);
     resp
 }
 
 pub fn caption(ui: &mut Ui, p: &Palette, text: &str) -> Response {
-    ui.label(RichText::new(text).size(11.5).color(p.label_2))
+    ui.label(RichText::new(text).size(NOTE).color(p.label_2))
 }
 
 /// Il testo di una domanda della sessione; un'impronta si legge a gruppi di quattro, nel carattere
@@ -1183,7 +1188,7 @@ pub fn ask_text(ui: &mut Ui, text: &str) {
     for part in text.split('\n') {
         let Some(at) = part.find("SHA256:") else {
             if part.is_empty() {
-                ui.add_space(4.0);
+                ui.add_space(GAP);
             } else {
                 ui.label(part);
             }
@@ -1196,7 +1201,7 @@ pub fn ask_text(ui: &mut Ui, text: &str) {
         }
         let code: Vec<char> = print["SHA256:".len()..].chars().collect();
         let groups = code.chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join(" ");
-        let l = egui::Label::new(egui::RichText::new(format!("SHA256: {groups}")).monospace().size(11.5)).wrap().selectable(false).sense(Sense::click());
+        let l = egui::Label::new(egui::RichText::new(format!("SHA256: {groups}")).monospace().size(NOTE)).wrap().selectable(false).sense(Sense::click());
         if ui.add(l).on_hover_text(crate::lang::tr("Clic per copiarla")).on_hover_cursor(CursorIcon::PointingHand).clicked() {
             ui.ctx().copy_text(print.into());
         }
@@ -1214,6 +1219,6 @@ mod tests {
             assert_eq!(job.sections.iter().map(|s| s.byte_range.end.0 - s.byte_range.start.0).sum::<usize>(), c.len());
         }
         let job = super::shell_job("sudo rm -f 'x'", &p);
-        assert!(job.sections[0].format.color == p.accent_text && job.sections.last().unwrap().format.color == p.green);
+        assert!(job.sections[0].format.color == p.accent_text && job.sections.last().unwrap().format.color == p.label_2);
     }
 }

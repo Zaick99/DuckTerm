@@ -120,12 +120,12 @@ impl Face {
     /// Il nome, e accanto se c'è un agente.
     fn job(&self, fg: Color32, accent: Color32) -> egui::text::LayoutJob {
         let mut j = egui::text::LayoutJob::default();
-        j.append(&self.name, 0.0, egui::TextFormat::simple(FontId::proportional(13.0), fg));
+        j.append(&self.name, 0.0, egui::TextFormat::simple(FontId::proportional(duck::NOTE), fg));
         if self.leads {
             j.append("\u{f01a5}", 8.0, egui::TextFormat { valign: egui::Align::Center, ..egui::TextFormat::simple(duck::glyph(13.0), accent) });
-            j.append(tr("orchestratore"), 4.0, egui::TextFormat::simple(FontId::proportional(11.0), accent));
+            j.append(tr("orchestratore"), 4.0, egui::TextFormat::simple(FontId::proportional(duck::NOTE), accent));
         } else if self.agent {
-            j.append(&format!("● {}", tr("agente")), 8.0, egui::TextFormat::simple(FontId::proportional(11.0), accent));
+            j.append(&format!("● {}", tr("agente")), 8.0, egui::TextFormat::simple(FontId::proportional(duck::NOTE), accent));
         }
         j
     }
@@ -680,7 +680,7 @@ impl App {
                     let (name, dot, icon) = self.look(&self.tabs[i], p);
                     let on = id == one;
                     let fg = if on { p.accent_text } else { p.label_2 };
-                    let g = duck::line(ui, &name, 13.0, fg, 150.0);
+                    let g = duck::line(ui, &name, duck::NOTE, fg, 150.0);
                     let lead = if icon.is_empty() { 0.0 } else { 21.0 } + if dot.is_some() { 13.0 } else { 0.0 };
                     let (c, _) = ui.allocate_exact_size(vec2((g.size().x + lead + 24.0).max(64.0), r.height()), Sense::hover());
                     let q = ui.interact(c, Id::unique(("passa", id)), Sense::click());
@@ -994,7 +994,7 @@ impl App {
         paint.rect_filled(r, ROUND, p.solid);
         paint.rect(r, ROUND, duck::alpha(p.accent, 0x1C), Stroke::new(2.0_f32, p.accent), StrokeKind::Inside);
         glyphs::paint_on(&paint, &d.face.icon, Rect::from_center_size(r.center() - vec2(0.0, 20.0), Vec2::splat(32.0)));
-        paint.text(r.center() + vec2(0.0, 14.0), egui::Align2::CENTER_CENTER, &d.face.name, FontId::proportional(14.0), p.label);
+        paint.text(r.center() + vec2(0.0, 14.0), egui::Align2::CENTER_CENTER, &d.face.name, FontId::proportional(duck::BODY), p.label);
     }
 
     /// La testata di un riquadro: si prende per spostarlo.
@@ -1041,7 +1041,7 @@ impl App {
                 }
             }
             let room = (title.right() - x).max(0.0);
-            let g = duck::line(ui, &name, 12.0, fg, room);
+            let g = duck::line(ui, &name, duck::NOTE, fg, room);
             let end = x + g.size().x;
             ui.painter().galley(pos2(x, r.center().y - g.size().y / 2.0), g, fg);
             if matches!(&self.tabs[i].page, Page::Term(t) if t.leads.is_some()) && end + 22.0 < x + room {
@@ -1582,7 +1582,7 @@ impl App {
         paint.rect_filled(r, duck::CONTROL, p.solid);
         d.face.paint(&ui, p, float, true, false);
         let Some(say) = say else { return };
-        let g = paint.layout_no_wrap(say, FontId::proportional(12.0), p.label);
+        let g = paint.layout_no_wrap(say, FontId::proportional(duck::NOTE), p.label);
         let size = g.size() + vec2(16.0, 8.0);
         let screen = ctx.content_rect();
         let min = pos2(float.left().min(screen.right() - size.x).max(screen.left()), (float.bottom() + 4.0).min(screen.bottom() - size.y));
@@ -1602,14 +1602,14 @@ impl App {
             let hot = warm(Id::unique(("lato", side == Side::Left)), drop == Some(&Drop::Alone(side)));
             let away = if side == Side::Left { -1.0 } else { 1.0 } * (1.0 - k) * (r.width() + 12.0);
             let r = r.translate(vec2(away, 0.0));
-            paint.rect(r, duck::CARD, p.solid.lerp_to_gamma(p.accent_soft, hot), Stroke::NONE, StrokeKind::Inside);
+            paint.rect(r, duck::CARD, p.solid.lerp_to_gamma(p.chosen, hot), Stroke::NONE, StrokeKind::Inside);
             let edge = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
             // Il tratteggio scorre: è un posto che aspetta qualcosa.
             let run = (now * 14.0).rem_euclid(10.0) as f32;
             paint.extend(egui::Shape::dashed_line_with_offset(&edge, Stroke::new(1.0 + hot, p.border.lerp_to_gamma(p.accent, 0.5 + 0.5 * hot)), &[6.0], &[4.0], run));
             let c = r.center() - vec2(0.0, 14.0);
             super::pics::opening(&paint, p, c, hot, now);
-            let g = paint.layout(if own.is_some() { tr("Apri il gruppo") } else { tr("Apri da sola") }.into(), FontId::proportional(12.0), p.label, r.width() - 12.0);
+            let g = paint.layout(if own.is_some() { tr("Apri il gruppo") } else { tr("Apri da sola") }.into(), FontId::proportional(duck::NOTE), p.label, r.width() - 12.0);
             paint.galley(pos2(c.x - g.size().x / 2.0, c.y + 34.0), g, p.label);
         }
         let beat = ((now * 3.2).sin() * 0.5 + 0.5) as f32;
@@ -2089,7 +2089,7 @@ fn guide(ui: &Ui, p: &Palette, area: Rect, d: &Divider, at: f32, s: Snap) {
     let r = if s == Snap::Line { area } else { d.rect };
     let ends = if d.stacked { [pos2(r.left(), at), pos2(r.right(), at)] } else { [pos2(at, r.top()), pos2(at, r.bottom())] };
     paint.extend(egui::Shape::dashed_line(&ends, Stroke::new(1.5_f32, p.accent), 6.0, 4.0));
-    let g = paint.layout_no_wrap(if s == Snap::Half { tr("a metà") } else { tr("allineato") }.into(), FontId::proportional(11.5), p.on_accent);
+    let g = paint.layout_no_wrap(if s == Snap::Half { tr("a metà") } else { tr("allineato") }.into(), FontId::proportional(duck::NOTE), p.on_accent);
     let c = if d.stacked { pos2(d.rect.center().x, at) } else { pos2(at, d.rect.center().y) };
     let r = Rect::from_center_size(c, g.size() + vec2(16.0, 6.0));
     paint.rect_filled(r, duck::CONTROL, p.accent);
